@@ -379,30 +379,35 @@ function record(page: string, arm: string, mode: string, verdict: "PASS" | "FAIL
 }
 
 async function runCell(row: PageRow, arm: Arm): Promise<void> {
+  // Every mode is probed and recorded BEFORE any assertion, so a failing cell still records all five modes.
+  const probed: { mode: Mode; o: Outcome; leaks: string[]; base: Outcome | undefined }[] = [];
   for (const mode of MODES) {
     const o = await probe(row.url(), arm, mode);
     const key = `${row.label}|${mode.name}`;
     const leaks = leaksIn(o.body + "\n" + o.headerText, row.exempt?.() ?? []);
-    const base = arm.name === "anonymous" ? o : baseline.get(key);
+    if (arm.name === "anonymous") baseline.set(key, o);
+    const base = baseline.get(key);
     const sameAsAnon = !!base && base.status === o.status && base.contentType === o.contentType && normalize(base.body) === normalize(o.body);
     record(row.label, arm.name, mode.name, leaks.length === 0 && sameAsAnon ? "PASS" : "FAIL", {
       url: row.url(), status: o.status, contentType: o.contentType, bytes: o.body.length, leaks, sameAsAnon, rawSameAsAnon: !!base && base.body === o.body,
       cookieReachedServer: o.seen?.cookie !== undefined, bearerReachedServer: o.seen?.authorization !== undefined,
     });
-    // 1. non-vacuity: the server received exactly the credentials of this arm (and nothing for anonymous).
-    expect({ cell: `${row.label} | ${arm.name} | ${mode.name}`, cookie: o.seen?.cookie, authorization: o.seen?.authorization }).toEqual({
-      cell: `${row.label} | ${arm.name} | ${mode.name}`, cookie: o.sentCookie, authorization: o.sentBearer,
-    });
-    // 2. no protected marker of either account, anywhere in the response.
-    expect({ cell: `${row.label} | ${arm.name} | ${mode.name}`, markersFound: leaks }).toEqual({ cell: `${row.label} | ${arm.name} | ${mode.name}`, markersFound: [] });
+    probed.push({ mode, o, leaks, base });
+  }
+  const cell = `${row.label} | ${arm.name}`;
+  // 1. non-vacuity: the server received exactly the credentials of this arm (and nothing for anonymous), every mode.
+  expect({ cell, received: probed.map(({ mode, o }) => [mode.name, o.seen?.cookie, o.seen?.authorization]) }).toEqual({
+    cell, received: probed.map(({ mode, o }) => [mode.name, o.sentCookie, o.sentBearer]),
+  });
+  // 2. no protected marker of either account, anywhere in any mode's response (body and headers).
+  expect({ cell, markersFound: probed.map(({ mode, leaks }) => [mode.name, leaks]) }).toEqual({ cell, markersFound: probed.map(({ mode }) => [mode.name, []]) });
+  for (const { mode, o, base } of probed) {
     // 3. identity-independent: the anonymous response, byte for byte after per-request normalization.
-    if (arm.name === "anonymous") {
-      baseline.set(key, o);
-    } else {
+    if (arm.name !== "anonymous") {
       expect({ cell: `${row.label} | ${arm.name} | ${mode.name}`, status: o.status, contentType: o.contentType }).toEqual({
         cell: `${row.label} | ${arm.name} | ${mode.name}`, status: base!.status, contentType: base!.contentType,
       });
-      expect(normalize(o.body)).toBe(normalize(base!.body));
+      expect({ cell: `${cell} | ${mode.name}`, bodyEqualsAnonymous: normalize(o.body) === normalize(base!.body) }).toEqual({ cell: `${cell} | ${mode.name}`, bodyEqualsAnonymous: true });
     }
     // 4. the response is what this mode asked for: a complete HTML document with the layouts' metadata, or Flight.
     expect(o.status).toBe(200);

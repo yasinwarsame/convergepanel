@@ -51,6 +51,10 @@ const PINNED: Record<string, { count: number; why: string }> = {
   "__tests__/authSurface/authSurfaceStatic.spec.ts": { count: 6, why: "L-8.1 bans: no verifier call, no minting call (zero-site pins) and their test names" },
   "__tests__/authSurface/cookieRetirementStatic.spec.ts": { count: 9, why: "R1 M3 static oracle: the banned-identifier list, its regex backstop and the evasion fixtures" },
   "docs/__tests__/bootstrapProbeInvariant.spec.ts": { count: 2, why: "a negative ban regex on the set-role route (no legacy helper, no cookie path)" },
+  "__tests__/gateC/serverRenderBehavioural.spec.ts": {
+    count: 3,
+    why: "Gate C fixtures: the firebase-admin SDK (not an app export) mints A's/B's legacy cookies on the Auth EMULATOR and verifies them valid / revoked — non-vacuity of the cookie arms, never a mock",
+  },
   "docs/__tests__/systemAdminRevocationLanguage.spec.ts": { count: 1, why: "a historical overstated sentence used as a scanner CONTROL fixture (FIXED_ELSEWHERE), not an expectation of behaviour" },
 };
 
