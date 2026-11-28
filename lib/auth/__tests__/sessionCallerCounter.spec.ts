@@ -185,7 +185,7 @@ describe("counterKey — closed enum, no injection", () => {
     expect(await wrapped(req())).toBe(response);
     expect(mockSet).not.toHaveBeenCalled();
     // No key is known when the key itself could not be built: the log carries the reason only.
-    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "error" }]]);
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count lost", { reason: "error" }]]);
   });
 });
 
@@ -357,14 +357,14 @@ describe("failure containment", () => {
     mockSetBehaviour = b;
     const response = await okHandler();
     expect(await withSessionCallerCounter("GET", async () => response)(req({ Cookie: "__session=SECRETVALUE" }))).toBe(response);
-    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "error", key: "GET__cookie_only__2xx" }]]);
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count lost", { reason: "error", bucket: "GET__cookie_only__2xx" }]]);
   });
 
   it("Firestore unavailable: same Response, reason=unavailable", async () => {
     mockDbAvailable = false;
     const response = await okHandler();
     expect(await withSessionCallerCounter("GET", async () => response)(req())).toBe(response);
-    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "unavailable", key: "GET__neither__2xx" }]]);
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count lost", { reason: "unavailable", bucket: "GET__neither__2xx" }]]);
   });
 
   it("hung write: response returned within the 250 ms bound (+ slack), reason=timeout", async () => {
@@ -375,7 +375,7 @@ describe("failure containment", () => {
     const elapsed = performance.now() - t0;
     expect(elapsed).toBeGreaterThanOrEqual(240);
     expect(elapsed).toBeLessThan(600);
-    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "timeout", key: "GET__neither__2xx" }]]);
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count indeterminate", { reason: "timeout", bucket: "GET__neither__2xx" }]]);
   });
 
   it("slow (60 ms) write: awaited, no failure logged", async () => {

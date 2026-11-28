@@ -1,8 +1,9 @@
 /**
  * D-Z7 Gate A — temporary AGGREGATE caller counter for `/api/auth/session` (GET, POST, DELETE).
  *
- * Purpose: before `GET /api/auth/session` is retired, measure whether Production traffic depends on cookie-only
- * authentication there, compared with the app's normal POST/DELETE traffic. TEMPORARY: inert by default, active only
+ * Purpose: before `GET /api/auth/session` is retired, observe request occurrence and credential presence there,
+ * compared with the app's normal POST/DELETE traffic. It establishes neither caller identity, nor successful
+ * authentication, nor dependence on the endpoint. TEMPORARY: inert by default, active only
  * inside the code-constant window in ./sessionCallerCounterConfig.ts, and scheduled for removal by a failing test.
  *
  * WHAT IS STORED — nothing but fixed-enum counts. One Firestore document per UTC day,
@@ -47,12 +48,12 @@ export const COUNTED_METHODS = ["GET", "HEAD", "POST", "DELETE"] as const;
 export type CountedMethod = (typeof COUNTED_METHODS)[number];
 
 /**
- * Credential PRESENCE category.
+ * Credential PRESENCE category — what credential FORMS the request carried, nothing more.
  * - bearer_only / cookie_only / both / neither: as named, with "bearer" meaning the strict /^Bearer\s+\S+/i form.
  * - other_auth_only / other_auth_and_cookie: an Authorization header is present (non-blank) but is NOT the strict
- *   Bearer form (e.g. "Basic …", "Bearer" with no token). Kept separate so a malformed bearer caller is visible,
- *   but for the dependence decision it carries no usable bearer credential, so other_auth_and_cookie counts as
- *   cookie-dependent and other_auth_only as credential-less.
+ *   Bearer form (e.g. "Basic …", "Bearer" with no token). Kept separate so a malformed bearer caller is visible.
+ *   other_auth_and_cookie establishes only that a cookie and a non-Bearer Authorization header were both present.
+ * No category establishes that any credential was valid, that the request authenticated, or who sent it.
  */
 export const CREDENTIAL_CATEGORIES = [
   "bearer_only",
@@ -67,6 +68,10 @@ export type CredentialCategory = (typeof CREDENTIAL_CATEGORIES)[number];
 export const STATUS_CLASSES = ["2xx", "3xx", "4xx", "5xx", "other"] as const;
 export type StatusClass = (typeof STATUS_CLASSES)[number];
 
+/**
+ * unavailable / error: the count is LOST (no write was issued, or the write was rejected).
+ * timeout: the count is INDETERMINATE — the write was not confirmed within the budget and may still land later.
+ */
 type FailureReason = "unavailable" | "error" | "timeout";
 
 const BEARER_PRESENT = /^Bearer\s+\S+/i;
@@ -135,10 +140,18 @@ export function windowExpireAt(): Date {
   return new Date(parseUtc(SESSION_CALLER_COUNTER_WINDOW.endUtc) + SESSION_CALLER_COUNTER_ANALYSIS_MS);
 }
 
-/** `key`, when known, is the closed-enum counter key that was lost; no other field is ever logged. */
-function logFailure(reason: FailureReason, key?: string): void {
+export const COUNTER_LOG_LOST = "[session-caller-counter] count lost";
+export const COUNTER_LOG_INDETERMINATE = "[session-caller-counter] count indeterminate";
+
+/**
+ * `bucket`, when known, is the closed-enum counter key affected; no other field is ever logged. The field is named
+ * `bucket` (not `key`) because lib/logger.ts redacts any field whose name contains "key"/"secret"/"token"/"password";
+ * the sanitizer is deliberately left untouched.
+ */
+function logFailure(reason: FailureReason, bucket?: string): void {
   try {
-    logger.warn("[session-caller-counter] count not recorded", key === undefined ? { reason } : { reason, key });
+    const message = reason === "timeout" ? COUNTER_LOG_INDETERMINATE : COUNTER_LOG_LOST;
+    logger.warn(message, bucket === undefined ? { reason } : { reason, bucket });
   } catch {
     // Logging must never be the thing that breaks a response.
   }

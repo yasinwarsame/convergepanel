@@ -250,12 +250,15 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
     expect(storeText).not.toMatch(MARKER_RE);
     expect(storeText).not.toContain(UID);
     const counterLogs = mockLogCalls.slice(logsWithoutCounter).filter((c) => String(c[1]).includes("session-caller-counter"));
+    expect(counterLogs).toHaveLength(mode === "ok" || mode === "slow" ? 0 : 1);
     for (const c of counterLogs) {
       expect(c[0]).toBe("logger.warn");
-      expect(c.slice(1)).toStrictEqual([
-        "[session-caller-counter] count not recorded",
-        { reason: expect.stringMatching(/^(unavailable|error|timeout)$/), key: `${s.recorded}__${s.cred}__${String(expected.status)[0]}xx` },
-      ]);
+      const bucket = `${s.recorded}__${s.cred}__${String(expected.status)[0]}xx`;
+      const expectedLog =
+        mode === "hang"
+          ? ["[session-caller-counter] count indeterminate", { reason: "timeout", bucket }]
+          : ["[session-caller-counter] count lost", { reason: mode === "unavailable" ? "unavailable" : "error", bucket }];
+      expect(c.slice(1)).toStrictEqual(expectedLog);
     }
     const allLogs = JSON.stringify([...mockLogCalls, ...consoleCalls], (_k, v) => (v instanceof Error ? { message: v.message, code: (v as { code?: unknown }).code } : v));
     expect(allLogs).not.toMatch(MARKER_RE);
