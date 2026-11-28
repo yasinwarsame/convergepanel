@@ -7,7 +7,7 @@
  *
  * WHAT IS STORED — nothing but fixed-enum counts. One Firestore document per UTC day,
  * `opsSessionCallerCounts/auth-session_<YYYY-MM-DD>`, merged with
- *   { endpoint: "/api/auth/session", day: "<YYYY-MM-DD>", schemaVersion: 1, expireAt: <Date>,
+ *   { endpoint: "/api/auth/session", day: "<YYYY-MM-DD>", schemaVersion: 1, expireAt: <day 00:00Z + 7 days>,
  *     counts: { "<METHOD>__<cred>__<statusClass>": FieldValue.increment(1) } }
  * Every component of the key comes from a closed enum below; no request-derived string is ever placed in a key, a
  * value, a document id or a log call. There is no per-request record.
@@ -33,13 +33,17 @@ import {
   SESSION_CALLER_COUNTER_COLLECTION,
   SESSION_CALLER_COUNTER_ENDPOINT,
   SESSION_CALLER_COUNTER_MAX_WINDOW_MS,
-  SESSION_CALLER_COUNTER_RETENTION_AFTER_END_MS,
+  SESSION_CALLER_COUNTER_RETENTION_AFTER_DAY_MS,
   SESSION_CALLER_COUNTER_SCHEMA_VERSION,
   SESSION_CALLER_COUNTER_WINDOW,
   SESSION_CALLER_COUNTER_WRITE_TIMEOUT_MS,
 } from "./sessionCallerCounterConfig";
 
-export const COUNTED_METHODS = ["GET", "POST", "DELETE"] as const;
+/**
+ * HEAD is recorded separately: Next.js serves HEAD through the exported GET handler when no HEAD export exists, so the
+ * GET wrapper sees both. `request.method` is only ever compared to the literal "HEAD"; it is never stored.
+ */
+export const COUNTED_METHODS = ["GET", "HEAD", "POST", "DELETE"] as const;
 export type CountedMethod = (typeof COUNTED_METHODS)[number];
 
 /**
@@ -123,13 +127,15 @@ export function counterDocId(nowMs: number): string {
   return `auth-session_${utcDay(nowMs)}`;
 }
 
-function expireAt(): Date {
-  return new Date(parseUtc(SESSION_CALLER_COUNTER_WINDOW.endUtc) + SESSION_CALLER_COUNTER_RETENTION_AFTER_END_MS);
+/** Per-document expiry: the start of the document's own UTC day + 7 days. */
+export function expireAtForDay(nowMs: number): Date {
+  return new Date(Date.parse(`${utcDay(nowMs)}T00:00:00.000Z`) + SESSION_CALLER_COUNTER_RETENTION_AFTER_DAY_MS);
 }
 
-function logFailure(reason: FailureReason): void {
+/** `key`, when known, is the closed-enum counter key that was lost; no other field is ever logged. */
+function logFailure(reason: FailureReason, key?: string): void {
   try {
-    logger.warn("[session-caller-counter] count not recorded", { reason });
+    logger.warn("[session-caller-counter] count not recorded", key === undefined ? { reason } : { reason, key });
   } catch {
     // Logging must never be the thing that breaks a response.
   }
@@ -139,7 +145,7 @@ function writeIncrement(key: string, nowMs: number): Promise<void> {
   return Promise.resolve().then(async () => {
     const db = adminDb;
     if (!db) {
-      logFailure("unavailable");
+      logFailure("unavailable", key);
       return;
     }
     await db
@@ -150,7 +156,7 @@ function writeIncrement(key: string, nowMs: number): Promise<void> {
           endpoint: SESSION_CALLER_COUNTER_ENDPOINT,
           day: utcDay(nowMs),
           schemaVersion: SESSION_CALLER_COUNTER_SCHEMA_VERSION,
-          expireAt: expireAt(),
+          expireAt: expireAtForDay(nowMs),
           counts: { [key]: FieldValue.increment(1) },
         },
         { merge: true },
@@ -158,12 +164,18 @@ function writeIncrement(key: string, nowMs: number): Promise<void> {
   });
 }
 
+/** The method recorded for a call into the `method` wrapper: GET is split into GET and HEAD, nothing else changes. */
+export function recordedMethod(method: CountedMethod, requestMethod: unknown): CountedMethod {
+  return method === "GET" && requestMethod === "HEAD" ? "HEAD" : method;
+}
+
 async function recordBounded(method: CountedMethod, request: Request & { cookies?: { get(name: string): { value?: string } | undefined } }, status: number | null): Promise<void> {
+  let key: string | undefined;
   try {
     const nowMs = Date.now();
     const authorization = request.headers.get("authorization");
     const cookieValue = request.cookies?.get(SESSION_COOKIE_NAME)?.value;
-    const key = counterKey(method, classifyCredentialPresence(authorization, cookieValue), statusClassOf(status));
+    key = counterKey(recordedMethod(method, request.method), classifyCredentialPresence(authorization, cookieValue), statusClassOf(status));
     const write = writeIncrement(key, nowMs);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
@@ -181,12 +193,12 @@ async function recordBounded(method: CountedMethod, request: Request & { cookies
     if (outcome === "timeout") {
       // The late write may still settle; make sure a late rejection is never unhandled.
       write.catch(() => undefined);
-      logFailure("timeout");
+      logFailure("timeout", key);
     } else if (outcome === "error") {
-      logFailure("error");
+      logFailure("error", key);
     }
   } catch {
-    logFailure("error");
+    logFailure("error", key);
   }
 }
 

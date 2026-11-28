@@ -82,6 +82,8 @@ import {
   COUNTED_METHODS,
   CREDENTIAL_CATEGORIES,
   isSessionCallerCounterActive,
+  expireAtForDay,
+  recordedMethod,
   statusClassOf,
   STATUS_CLASSES,
   withSessionCallerCounter,
@@ -158,11 +160,11 @@ describe("statusClassOf", () => {
 });
 
 describe("counterKey — closed enum, no injection", () => {
-  it("produces exactly the 3 × 6 × 5 enum product and nothing else", () => {
+  it("produces exactly the 4 × 6 × 5 enum product and nothing else", () => {
     const keys = new Set<string>();
     for (const m of COUNTED_METHODS) for (const c of CREDENTIAL_CATEGORIES) for (const s of STATUS_CLASSES) keys.add(counterKey(m, c, s));
-    expect(keys.size).toBe(90);
-    for (const k of keys) expect(k).toMatch(/^(GET|POST|DELETE)__[a-z_]+__(2xx|3xx|4xx|5xx|other)$/);
+    expect(keys.size).toBe(120);
+    for (const k of keys) expect(k).toMatch(/^(GET|HEAD|POST|DELETE)__[a-z_]+__(2xx|3xx|4xx|5xx|other)$/);
   });
 
   it.each([
@@ -182,7 +184,29 @@ describe("counterKey — closed enum, no injection", () => {
     const wrapped = withSessionCallerCounter("__proto__" as never, async () => response);
     expect(await wrapped(req())).toBe(response);
     expect(mockSet).not.toHaveBeenCalled();
-    expect(mockLoggerWarn).toHaveBeenCalledWith("[session-caller-counter] count not recorded", { reason: "error" });
+    // No key is known when the key itself could not be built: the log carries the reason only.
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "error" }]]);
+  });
+});
+
+describe("HEAD is recorded as its own method", () => {
+  it.each([
+    ["GET", "HEAD", "HEAD"],
+    ["GET", "GET", "GET"],
+    ["GET", "head", "GET"],
+    ["GET", "__proto__", "GET"],
+    ["GET", undefined, "GET"],
+    ["POST", "HEAD", "POST"],
+    ["DELETE", "HEAD", "DELETE"],
+  ])("wrapper %s + request.method %p → %s", (m, rm, expected) => {
+    expect(recordedMethod(m as never, rm)).toBe(expected);
+  });
+
+  it("a HEAD request through the GET wrapper is counted under HEAD", async () => {
+    const response = await okHandler();
+    const r = new NextRequest("http://localhost/api/auth/session", { method: "HEAD", headers: { Cookie: "__session=x" } });
+    expect(await withSessionCallerCounter("GET", async () => response)(r)).toBe(response);
+    expect(Object.keys(mockSet.mock.calls[0][0].counts)).toStrictEqual(["HEAD__cookie_only__2xx"]);
   });
 });
 
@@ -253,16 +277,20 @@ describe("write shape", () => {
     expect(mockCollection).toHaveBeenCalledWith("opsSessionCallerCounts");
     expect(mockDoc).toHaveBeenCalledWith("auth-session_2026-12-02");
     expect(mockSet).toHaveBeenCalledTimes(1);
-    expect(mockSet.mock.calls[0]).toEqual([
+    expect(mockSet.mock.calls[0]).toStrictEqual([
       {
         endpoint: "/api/auth/session",
         day: "2026-12-02",
         schemaVersion: 1,
-        expireAt: new Date(END_MS + 7 * DAY),
+        expireAt: new Date(Date.parse("2026-12-02T00:00:00.000Z") + 7 * DAY),
         counts: { GET__both__2xx: { __increment: 1 } },
       },
       { merge: true },
     ]);
+    // toStrictEqual already rejects an extra undefined-valued field; pin the exact key sets as well.
+    expect(Object.keys(mockSet.mock.calls[0][0])).toStrictEqual(["endpoint", "day", "schemaVersion", "expireAt", "counts"]);
+    expect(Object.keys(mockSet.mock.calls[0][0].counts)).toStrictEqual(["GET__both__2xx"]);
+    expect(Object.keys(mockSet.mock.calls[0][1])).toStrictEqual(["merge"]);
     expect(JSON.stringify(mockSet.mock.calls)).not.toMatch(/SHOULD_NOT_APPEAR/);
   });
 
@@ -272,6 +300,12 @@ describe("write shape", () => {
     nowMs = Date.parse("2026-12-04T00:00:00.000Z");
     await withSessionCallerCounter("POST", okHandler)(req());
     expect(mockDoc.mock.calls).toEqual([["auth-session_2026-12-03"], ["auth-session_2026-12-04"]]);
+    // expireAt is per document: its own UTC day 00:00Z + 7 days, independent of the window end.
+    expect(mockSet.mock.calls.map((c) => c[0].expireAt)).toStrictEqual([
+      new Date("2026-12-10T00:00:00.000Z"),
+      new Date("2026-12-11T00:00:00.000Z"),
+    ]);
+    expect(expireAtForDay(Date.parse("2026-12-07T23:59:59.999Z"))).toStrictEqual(new Date("2026-12-14T00:00:00.000Z"));
   });
 
   it("counts the actual returned status class", async () => {
@@ -286,15 +320,14 @@ describe("failure containment", () => {
     mockSetBehaviour = b;
     const response = await okHandler();
     expect(await withSessionCallerCounter("GET", async () => response)(req({ Cookie: "__session=SECRETVALUE" }))).toBe(response);
-    expect(mockLoggerWarn).toHaveBeenCalledTimes(1);
-    expect(mockLoggerWarn).toHaveBeenCalledWith("[session-caller-counter] count not recorded", { reason: "error" });
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "error", key: "GET__cookie_only__2xx" }]]);
   });
 
   it("Firestore unavailable: same Response, reason=unavailable", async () => {
     mockDbAvailable = false;
     const response = await okHandler();
     expect(await withSessionCallerCounter("GET", async () => response)(req())).toBe(response);
-    expect(mockLoggerWarn).toHaveBeenCalledWith("[session-caller-counter] count not recorded", { reason: "unavailable" });
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "unavailable", key: "GET__neither__2xx" }]]);
   });
 
   it("hung write: response returned within the 250 ms bound (+ slack), reason=timeout", async () => {
@@ -305,7 +338,7 @@ describe("failure containment", () => {
     const elapsed = performance.now() - t0;
     expect(elapsed).toBeGreaterThanOrEqual(240);
     expect(elapsed).toBeLessThan(600);
-    expect(mockLoggerWarn).toHaveBeenCalledWith("[session-caller-counter] count not recorded", { reason: "timeout" });
+    expect(mockLoggerWarn.mock.calls).toStrictEqual([["[session-caller-counter] count not recorded", { reason: "timeout", key: "GET__neither__2xx" }]]);
   });
 
   it("slow (60 ms) write: awaited, no failure logged", async () => {

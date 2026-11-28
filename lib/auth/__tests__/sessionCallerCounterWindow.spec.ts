@@ -105,7 +105,11 @@ describe("counter access and containment", () => {
   it("the counter module reads no request property other than the Authorization header and the __session cookie", () => {
     const src = readFileSync(join(ROOT, "lib/auth/sessionCallerCounter.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     const requestReads = src.match(/request\.[\w.?]+(\([^)]*\))?/g) ?? [];
-    expect([...new Set(requestReads)].sort()).toEqual(['request.cookies?.get(SESSION_COOKIE_NAME)', 'request.headers.get("authorization")'].sort());
+    expect([...new Set(requestReads)].sort()).toEqual(['request.cookies?.get(SESSION_COOKIE_NAME)', 'request.headers.get("authorization")', "request.method"].sort());
     expect(src).not.toMatch(/posthog|sentry|captureException|fetch\(/i);
+    // request.method is only ever compared with the literal "HEAD".
+    expect(src.match(/request\.method/g)).toHaveLength(1);
+    expect(src).toContain("recordedMethod(method, request.method)");
+    expect(src).toMatch(/requestMethod === "HEAD" \? "HEAD" : method/);
   });
 });

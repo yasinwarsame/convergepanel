@@ -190,28 +190,31 @@ async function snapshot(res: Response) {
   return { status: res.status, statusText: res.statusText, headers, setCookie, body: await res.text() };
 }
 
-type Scenario = { method: "GET" | "POST" | "DELETE"; label: string; headers: Record<string, string>; cred: string; body?: string };
+/** `method` = the exported handler invoked; `http` = the request method; `recorded` = the expected counter method. */
+type Scenario = { method: "GET" | "POST" | "DELETE"; http: string; recorded: string; label: string; headers: Record<string, string>; cred: string; body?: string };
 const SCENARIOS: Scenario[] = [];
 for (const c of HEADER_CASES) {
-  SCENARIOS.push({ method: "GET", label: c.name, headers: c.headers, cred: c.cred });
-  SCENARIOS.push({ method: "DELETE", label: c.name, headers: c.headers, cred: c.cred });
+  SCENARIOS.push({ method: "GET", http: "GET", recorded: "GET", label: c.name, headers: c.headers, cred: c.cred });
+  // Next.js serves HEAD through the GET export when no HEAD export exists.
+  SCENARIOS.push({ method: "GET", http: "HEAD", recorded: "HEAD", label: `HEAD ${c.name}`, headers: c.headers, cred: c.cred });
+  SCENARIOS.push({ method: "DELETE", http: "DELETE", recorded: "DELETE", label: c.name, headers: c.headers, cred: c.cred });
 }
-for (const c of HEADER_CASES) for (const b of POST_BODIES) SCENARIOS.push({ method: "POST", label: `${c.name} / ${b.name}`, headers: c.headers, cred: c.cred, body: b.body });
+for (const c of HEADER_CASES) for (const b of POST_BODIES) SCENARIOS.push({ method: "POST", http: "POST", recorded: "POST", label: `${c.name} / ${b.name}`, headers: c.headers, cred: c.cred, body: b.body });
 
 const MARKER_RE = /MARKER|c0ffee|beef|HHHHHHHH|TOKEN_|BASIC_|UID_|PROTO_|CTOR_|DUP\d/;
-const ALLOWED_KEY = /^(GET|POST|DELETE)__(bearer_only|cookie_only|both|neither|other_auth_only|other_auth_and_cookie)__(2xx|3xx|4xx|5xx|other)$/;
+const ALLOWED_KEY = /^(GET|HEAD|POST|DELETE)__(bearer_only|cookie_only|both|neither|other_auth_only|other_auth_and_cookie)__(2xx|3xx|4xx|5xx|other)$/;
 
 describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as StoreMode[])("store mode %s", (mode) => {
   const scenarios = mode === "hang" ? SCENARIOS.filter((_, i) => i % 7 === 0) : SCENARIOS; // hang costs 250 ms each
 
   it.each(scenarios.map((s) => [`${s.method} ${s.label}`, s] as const))("%s: identical response with counter active vs removed", async (_n, s) => {
     mockStoreMode = mode;
-    const expected = await snapshot(await removed[s.method](makeReq(s.method, s.headers, s.body)));
+    const expected = await snapshot(await removed[s.method](makeReq(s.http, s.headers, s.body)));
     const logsWithoutCounter = mockLogCalls.length;
     expect(mockStoreCalls).toHaveLength(0); // the removed variant never touches the store
 
     const t0 = performance.now();
-    const actualRes = await active[s.method](makeReq(s.method, s.headers, s.body));
+    const actualRes = await active[s.method](makeReq(s.http, s.headers, s.body));
     const elapsed = performance.now() - t0;
     expect(await snapshot(actualRes)).toEqual(expected);
     expect(elapsed).toBeLessThan(mode === "hang" ? 600 : 200);
@@ -227,18 +230,18 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
         ["set", expect.anything(), { merge: true }],
       ]);
       const data = sets[0][1] as Record<string, unknown>;
-      expect(Object.keys(data).sort()).toEqual(["counts", "day", "endpoint", "expireAt", "schemaVersion"]);
+      expect(Object.keys(data)).toStrictEqual(["endpoint", "day", "schemaVersion", "expireAt", "counts"]);
       expect(data.endpoint).toBe("/api/auth/session");
       expect(data.day).toBe("2026-12-02");
       expect(data.schemaVersion).toBe(1);
-      expect(data.expireAt).toEqual(new Date(Date.parse(END) + 7 * DAY));
+      expect(data.expireAt).toStrictEqual(new Date(Date.parse("2026-12-02T00:00:00.000Z") + 7 * DAY));
       const counts = data.counts as Record<string, unknown>;
       expect(Object.getPrototypeOf(counts)).toBe(Object.prototype);
       const keys = Object.keys(counts);
       expect(keys).toHaveLength(1);
       expect(keys[0]).toMatch(ALLOWED_KEY);
       const statusClass = `${String(expected.status)[0]}xx`;
-      expect(keys[0]).toBe(`${s.method}__${s.cred}__${statusClass}`);
+      expect(keys[0]).toBe(`${s.recorded}__${s.cred}__${statusClass}`);
       expect(counts[keys[0]]).toEqual({ __increment: 1 });
     }
 
@@ -249,7 +252,10 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
     const counterLogs = mockLogCalls.slice(logsWithoutCounter).filter((c) => String(c[1]).includes("session-caller-counter"));
     for (const c of counterLogs) {
       expect(c[0]).toBe("logger.warn");
-      expect(c.slice(1)).toEqual(["[session-caller-counter] count not recorded", { reason: expect.stringMatching(/^(unavailable|error|timeout)$/) }]);
+      expect(c.slice(1)).toStrictEqual([
+        "[session-caller-counter] count not recorded",
+        { reason: expect.stringMatching(/^(unavailable|error|timeout)$/), key: `${s.recorded}__${s.cred}__${String(expected.status)[0]}xx` },
+      ]);
     }
     const allLogs = JSON.stringify([...mockLogCalls, ...consoleCalls], (_k, v) => (v instanceof Error ? { message: v.message, code: (v as { code?: unknown }).code } : v));
     expect(allLogs).not.toMatch(MARKER_RE);
@@ -268,8 +274,8 @@ describe("inert outside the window or outside Production", () => {
     if (env === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = env as string;
     for (const s of SCENARIOS.filter((_, i) => i % 5 === 0)) {
-      const expected = await snapshot(await removed[s.method](makeReq(s.method, s.headers, s.body)));
-      expect(await snapshot(await active[s.method](makeReq(s.method, s.headers, s.body)))).toEqual(expected);
+      const expected = await snapshot(await removed[s.method](makeReq(s.http, s.headers, s.body)));
+      expect(await snapshot(await active[s.method](makeReq(s.http, s.headers, s.body)))).toEqual(expected);
     }
     expect(mockStoreCalls).toHaveLength(0);
     expect(mockLogCalls.filter((c) => String(c[1]).includes("session-caller-counter"))).toHaveLength(0);
