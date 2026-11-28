@@ -16,9 +16,10 @@
  * no later than `endUtc + 14 days` (also enforced there).
  *
  * RETENTION (owner ruling). EVERY document of a window carries the SAME `expireAt = endUtc + ANALYSIS (7 days)`, so no
- * observation is deleted before analysis can complete, and the earliest document lives at most window (<= 7 days) +
- * 7 days = 14 days. A Firestore TTL policy on `opsSessionCallerCounts.expireAt` is a PRECONDITION of activation (none
- * exists today); without it the owner deletes the documents by hand no later than endUtc + 7 days.
+ * observation is deleted before analysis can complete; documents EXPIRE at endUtc + 7 days (physical TTL deletion is
+ * typically within ~24 h after, not guaranteed, and is verified at expireAt + 72 h). An ACTIVE Firestore TTL policy on
+ * `opsSessionCallerCounts.expireAt` is a HARD activation precondition (none exists today); owner-authorized manual
+ * deletion is only the escalation if documents remain at the +72 h check.
  */
 
 export const SESSION_CALLER_COUNTER_WINDOW = {
