@@ -234,7 +234,7 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
       expect(data.endpoint).toBe("/api/auth/session");
       expect(data.day).toBe("2026-12-02");
       expect(data.schemaVersion).toBe(1);
-      expect(data.expireAt).toStrictEqual(new Date(Date.parse("2026-12-02T00:00:00.000Z") + 7 * DAY));
+      expect(data.expireAt).toStrictEqual(new Date(Date.parse(END) + 7 * DAY)); // window end + analysis period
       const counts = data.counts as Record<string, unknown>;
       expect(Object.getPrototypeOf(counts)).toBe(Object.prototype);
       const keys = Object.keys(counts);

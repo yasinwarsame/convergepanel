@@ -7,7 +7,7 @@
  *
  * WHAT IS STORED — nothing but fixed-enum counts. One Firestore document per UTC day,
  * `opsSessionCallerCounts/auth-session_<YYYY-MM-DD>`, merged with
- *   { endpoint: "/api/auth/session", day: "<YYYY-MM-DD>", schemaVersion: 1, expireAt: <day 00:00Z + 7 days>,
+ *   { endpoint: "/api/auth/session", day: "<YYYY-MM-DD>", schemaVersion: 1, expireAt: <window end + 7 days>,
  *     counts: { "<METHOD>__<cred>__<statusClass>": FieldValue.increment(1) } }
  * Every component of the key comes from a closed enum below; no request-derived string is ever placed in a key, a
  * value, a document id or a log call. There is no per-request record.
@@ -33,7 +33,7 @@ import {
   SESSION_CALLER_COUNTER_COLLECTION,
   SESSION_CALLER_COUNTER_ENDPOINT,
   SESSION_CALLER_COUNTER_MAX_WINDOW_MS,
-  SESSION_CALLER_COUNTER_RETENTION_AFTER_DAY_MS,
+  SESSION_CALLER_COUNTER_ANALYSIS_MS,
   SESSION_CALLER_COUNTER_SCHEMA_VERSION,
   SESSION_CALLER_COUNTER_WINDOW,
   SESSION_CALLER_COUNTER_WRITE_TIMEOUT_MS,
@@ -127,9 +127,12 @@ export function counterDocId(nowMs: number): string {
   return `auth-session_${utcDay(nowMs)}`;
 }
 
-/** Per-document expiry: the start of the document's own UTC day + 7 days. */
-export function expireAtForDay(nowMs: number): Date {
-  return new Date(Date.parse(`${utcDay(nowMs)}T00:00:00.000Z`) + SESSION_CALLER_COUNTER_RETENTION_AFTER_DAY_MS);
+/**
+ * Window-wide expiry: the SAME instant for every document of the window — window end + the analysis period — so a
+ * day-1 observation is never deleted before the window closes and analysis completes (owner ruling).
+ */
+export function windowExpireAt(): Date {
+  return new Date(parseUtc(SESSION_CALLER_COUNTER_WINDOW.endUtc) + SESSION_CALLER_COUNTER_ANALYSIS_MS);
 }
 
 /** `key`, when known, is the closed-enum counter key that was lost; no other field is ever logged. */
@@ -156,7 +159,7 @@ function writeIncrement(key: string, nowMs: number): Promise<void> {
           endpoint: SESSION_CALLER_COUNTER_ENDPOINT,
           day: utcDay(nowMs),
           schemaVersion: SESSION_CALLER_COUNTER_SCHEMA_VERSION,
-          expireAt: expireAtForDay(nowMs),
+          expireAt: windowExpireAt(),
           counts: { [key]: FieldValue.increment(1) },
         },
         { merge: true },

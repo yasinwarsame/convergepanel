@@ -15,9 +15,10 @@
  * as the counter code exists, which forces the scheduled removal commit. When the window is set, the deadline must be
  * no later than `endUtc + 14 days` (also enforced there).
  *
- * RETENTION. Each counter document carries `expireAt = <its own UTC day, 00:00Z> + 7 days`. A Firestore TTL policy on
- * `opsSessionCallerCounts.expireAt` is a PRECONDITION of activation (see the Gate A design record); without it the
- * owner deletes the documents by hand.
+ * RETENTION (owner ruling). EVERY document of a window carries the SAME `expireAt = endUtc + ANALYSIS (7 days)`, so no
+ * observation is deleted before analysis can complete, and the earliest document lives at most window (<= 7 days) +
+ * 7 days = 14 days. A Firestore TTL policy on `opsSessionCallerCounts.expireAt` is a PRECONDITION of activation (none
+ * exists today); without it the owner deletes the documents by hand no later than endUtc + 7 days.
  */
 
 export const SESSION_CALLER_COUNTER_WINDOW = {
@@ -30,8 +31,8 @@ export const SESSION_CALLER_COUNTER_REMOVE_BY_UTC = "2027-01-31T00:00:00.000Z";
 
 export const SESSION_CALLER_COUNTER_MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const SESSION_CALLER_COUNTER_REMOVAL_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
-/** Each daily document expires this long after the start of its own UTC day. */
-export const SESSION_CALLER_COUNTER_RETENTION_AFTER_DAY_MS = 7 * 24 * 60 * 60 * 1000;
+/** Analysis period after the window ends; every document of the window expires at endUtc + this. */
+export const SESSION_CALLER_COUNTER_ANALYSIS_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Hard upper bound on how long a counted request may wait for the counter write. */
 export const SESSION_CALLER_COUNTER_WRITE_TIMEOUT_MS = 250;

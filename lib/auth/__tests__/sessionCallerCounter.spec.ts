@@ -82,7 +82,7 @@ import {
   COUNTED_METHODS,
   CREDENTIAL_CATEGORIES,
   isSessionCallerCounterActive,
-  expireAtForDay,
+  windowExpireAt,
   recordedMethod,
   statusClassOf,
   STATUS_CLASSES,
@@ -282,7 +282,7 @@ describe("write shape", () => {
         endpoint: "/api/auth/session",
         day: "2026-12-02",
         schemaVersion: 1,
-        expireAt: new Date(Date.parse("2026-12-02T00:00:00.000Z") + 7 * DAY),
+        expireAt: new Date(END_MS + 7 * DAY),
         counts: { GET__both__2xx: { __increment: 1 } },
       },
       { merge: true },
@@ -300,18 +300,55 @@ describe("write shape", () => {
     nowMs = Date.parse("2026-12-04T00:00:00.000Z");
     await withSessionCallerCounter("POST", okHandler)(req());
     expect(mockDoc.mock.calls).toEqual([["auth-session_2026-12-03"], ["auth-session_2026-12-04"]]);
-    // expireAt is per document: its own UTC day 00:00Z + 7 days, independent of the window end.
-    expect(mockSet.mock.calls.map((c) => c[0].expireAt)).toStrictEqual([
-      new Date("2026-12-10T00:00:00.000Z"),
-      new Date("2026-12-11T00:00:00.000Z"),
-    ]);
-    expect(expireAtForDay(Date.parse("2026-12-07T23:59:59.999Z"))).toStrictEqual(new Date("2026-12-14T00:00:00.000Z"));
+    // Owner ruling: every document of a window shares expireAt = window end + 7 days.
+    expect(mockSet.mock.calls.map((c) => c[0].expireAt)).toStrictEqual([new Date(END_MS + 7 * DAY), new Date(END_MS + 7 * DAY)]);
+  });
+
+  it("all documents of a window share one expireAt; the earliest survives until end + 7 days and lives at most 14 days", async () => {
+    const instants = [START_MS, START_MS + 1, START_MS + 3 * DAY + 5, END_MS - 1];
+    for (const t of instants) {
+      nowMs = t;
+      await withSessionCallerCounter("GET", okHandler)(req());
+    }
+    expect(mockDoc.mock.calls.map((c) => c[0])).toStrictEqual(["auth-session_2026-12-01", "auth-session_2026-12-01", "auth-session_2026-12-04", "auth-session_2026-12-07"]);
+    const expiries = mockSet.mock.calls.map((c) => (c[0].expireAt as Date).getTime());
+    expect(new Set(expiries)).toStrictEqual(new Set([END_MS + 7 * DAY]));
+    expect(windowExpireAt()).toStrictEqual(new Date(END_MS + 7 * DAY));
+    // The day-1 document is not deleted before the window ends + the analysis period...
+    expect(Math.min(...expiries)).toBeGreaterThanOrEqual(END_MS + 7 * DAY);
+    // ...and the earliest document's lifetime is bounded by window (<= 7 d) + 7 d.
+    expect(Math.max(...expiries) - START_MS).toBeLessThanOrEqual(14 * DAY);
   });
 
   it("counts the actual returned status class", async () => {
     await withSessionCallerCounter("POST", async () => new Response("", { status: 401 }))(req());
     await withSessionCallerCounter("DELETE", async () => new Response("", { status: 503 }))(req({ Cookie: "__session=a" }));
     expect(mockSet.mock.calls.map((c) => Object.keys(c[0].counts))).toEqual([["POST__neither__4xx"], ["DELETE__cookie_only__5xx"]]);
+  });
+});
+
+describe("concurrency: one atomic merge-increment per request", () => {
+  it("N concurrent requests produce N independent set(…, {merge:true}) increments — no read, transaction or update", async () => {
+    const N = 25;
+    const response = await okHandler();
+    const wrapped = withSessionCallerCounter("POST", async () => response);
+    // The fake document exposes ONLY set(): a get(), update() or runTransaction() would throw and be logged as an error.
+    const results = await Promise.all(Array.from({ length: N }, () => wrapped(req({ Cookie: "__session=a" }))));
+    expect(results.every((r) => r === response)).toBe(true);
+    expect(mockSet).toHaveBeenCalledTimes(N);
+    for (const call of mockSet.mock.calls) {
+      expect(call[1]).toStrictEqual({ merge: true });
+      expect(call[0].counts).toStrictEqual({ POST__cookie_only__2xx: { __increment: 1 } });
+    }
+    expect(mockLoggerWarn).not.toHaveBeenCalled();
+  });
+
+  it("source: the write path is a single set with merge and FieldValue.increment; no get/update/transaction/batch", () => {
+    const src = require("fs").readFileSync(require("path").join(__dirname, "..", "sessionCallerCounter.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    expect(src.match(/\.set\(/g)).toHaveLength(1);
+    expect(src).toMatch(/\{ merge: true \}/);
+    expect(src).toMatch(/FieldValue\.increment\(1\)/);
+    expect(src).not.toMatch(/\.get\(\)|\.update\(|runTransaction|\.batch\(|\.create\(/);
   });
 });
 

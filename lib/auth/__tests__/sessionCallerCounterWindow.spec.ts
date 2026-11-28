@@ -13,6 +13,7 @@
 import { readFileSync, readdirSync, statSync } from "fs";
 import { join } from "path";
 import {
+  SESSION_CALLER_COUNTER_ANALYSIS_MS,
   SESSION_CALLER_COUNTER_COLLECTION,
   SESSION_CALLER_COUNTER_MAX_WINDOW_MS,
   SESSION_CALLER_COUNTER_REMOVAL_GRACE_MS,
@@ -40,6 +41,10 @@ describe("counter window configuration", () => {
   it("the maximum window constant is exactly 7 days and the write timeout is at most 250 ms", () => {
     expect(SESSION_CALLER_COUNTER_MAX_WINDOW_MS).toBe(7 * DAY);
     expect(SESSION_CALLER_COUNTER_REMOVAL_GRACE_MS).toBe(14 * DAY);
+    // Retention: window (<= 7 d) + analysis (7 d) <= 14 d, and data expiry never outlasts the removal grace.
+    expect(SESSION_CALLER_COUNTER_ANALYSIS_MS).toBe(7 * DAY);
+    expect(SESSION_CALLER_COUNTER_MAX_WINDOW_MS + SESSION_CALLER_COUNTER_ANALYSIS_MS).toBeLessThanOrEqual(14 * DAY);
+    expect(SESSION_CALLER_COUNTER_ANALYSIS_MS).toBeLessThanOrEqual(SESSION_CALLER_COUNTER_REMOVAL_GRACE_MS);
     expect(SESSION_CALLER_COUNTER_WRITE_TIMEOUT_MS).toBeGreaterThan(0);
     expect(SESSION_CALLER_COUNTER_WRITE_TIMEOUT_MS).toBeLessThanOrEqual(250);
   });
