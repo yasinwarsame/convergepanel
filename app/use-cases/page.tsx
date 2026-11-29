@@ -5,7 +5,7 @@ import { PAGES } from "@/lib/pseo/pages";
 export const metadata: Metadata = {
   title: "AI Verification Use Cases | ConvergePanel",
   description:
-    "Explore how creators, journalists, researchers, analysts, and teams use ConvergePanel to verify claims, fact-check AI answers, review video, build audit trails, and compare AI models.",
+    "Explore how creators, journalists, researchers, analysts, and teams use ConvergePanel to cross-check claims and AI answers across AI models, review video, build audit trails, and compare models.",
   alternates: { canonical: "https://convergepanel.com/use-cases" },
 };
 
@@ -53,7 +53,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "ai-answer-verification",
     label: "AI Answer Verification",
-    description: "Fact-check ChatGPT and other AI outputs for hallucinations, weak sources, missing context, and blind spots.",
+    description: "Cross-check ChatGPT and other AI outputs against other models to surface possible hallucinations, weak sourcing, missing context, and blind spots.",
     tailwindText: "text-indigo-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -162,7 +162,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "creator-workflows",
     label: "Creator Workflows",
-    description: "Fact-checking and source verification for YouTubers, podcasters, and content teams before publishing.",
+    description: "Multi-model claim review for YouTubers, podcasters, and content teams before publishing.",
     tailwindText: "text-pink-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -214,7 +214,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "research-quality",
     label: "Deep Research & Verification",
-    description: "Run multi-model research, verify claims and sources, surface disagreement, and produce a documented synthesis. Generate and verify in one workflow — not two separate tools.",
+    description: "Run multi-model research, compare model answers on claims, see the sources models cite, surface disagreement, and produce a documented synthesis. Research and review in one workflow — not two separate tools.",
     tailwindText: "text-emerald-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -309,7 +309,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "cybersecurity-threat-intelligence",
     label: "Cybersecurity & Threat Intelligence",
-    description: "Review cyber threat claims, fact-check threat reports, and validate security advisories using multiple AI models.",
+    description: "Review cyber threat claims and cross-check threat reports and security advisories across multiple AI models.",
     tailwindText: "text-fuchsia-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -349,7 +349,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "customer-support-knowledge-base",
     label: "Customer Support & Knowledge Base",
-    description: "Verify help center answers, audit knowledge base articles, and fact-check support content for accuracy using multiple AI models.",
+    description: "Compare help center answers, knowledge base articles, and support content across multiple AI models to find gaps and disagreements.",
     tailwindText: "text-green-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -369,7 +369,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "sales-enablement-account-research",
     label: "Sales Enablement & Account Research",
-    description: "Fact-check battlecards, verify account research, and pressure-test competitive claims before they reach a prospect.",
+    description: "Cross-check battlecards and account research across AI models, and pressure-test competitive claims before they reach a prospect.",
     tailwindText: "text-rose-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
@@ -666,7 +666,7 @@ export default function UseCasesIndex() {
         </h1>
         <p className="text-lg text-cp-muted">
           How creators, journalists, researchers, analysts, founders, and teams use ConvergePanel
-          to verify claims, fact-check AI answers, review video, build audit trails, and surface
+          to cross-check claims and AI answers across models, review video, build audit trails, and surface
           model disagreement before acting on AI output.
         </p>
       </div>
@@ -726,7 +726,7 @@ export default function UseCasesIndex() {
           Compare AI models, surface disagreement, and verify before you act
         </p>
         <p className="mb-6 text-sm text-cp-muted">
-          Claim verification, AI answer fact-checking, video review, audit trails, and multi-model research. Free tier available.
+          Claim verification, multi-model review of AI answers, video review, audit trails, and multi-model research. Free tier available.
         </p>
         <Link
           href="/signup"
