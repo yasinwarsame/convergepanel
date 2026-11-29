@@ -206,10 +206,15 @@ const ALLOWED_KEY = /^(GET|HEAD|POST|DELETE)__(bearer_only|cookie_only|both|neit
 
 describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as StoreMode[])("store mode %s", (mode) => {
   const scenarios = mode === "hang" ? SCENARIOS.filter((_, i) => i % 7 === 0) : SCENARIOS; // hang costs 250 ms each
+  // Counter-ADDED latency per scenario (active minus the same request through the counter-removed route).
+  const added: number[] = [];
 
   it.each(scenarios.map((s) => [`${s.method} ${s.label}`, s] as const))("%s: identical response with counter active vs removed", async (_n, s) => {
     mockStoreMode = mode;
-    const expected = await snapshot(await removed[s.method](makeReq(s.http, s.headers, s.body)));
+    const r0 = performance.now();
+    const removedRes = await removed[s.method](makeReq(s.http, s.headers, s.body));
+    const removedMs = performance.now() - r0;
+    const expected = await snapshot(removedRes);
     const logsWithoutCounter = mockLogCalls.length;
     expect(mockStoreCalls).toHaveLength(0); // the removed variant never touches the store
 
@@ -217,7 +222,11 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
     const actualRes = await active[s.method](makeReq(s.http, s.headers, s.body));
     const elapsed = performance.now() - t0;
     expect(await snapshot(actualRes)).toEqual(expected);
-    expect(elapsed).toBeLessThan(mode === "hang" ? 600 : 200);
+    added.push(elapsed - removedMs);
+    // Per request: only a gross ceiling (the 250 ms write budget + scheduling tolerance). A single wall-clock sample
+    // also contains runner stalls (CI measured ~178 ms of stall on a 40 ms write), so the latency CONTRACT is asserted
+    // on the median below and, with baseline subtraction and percentiles, in lib/auth/__tests__/sessionCallerCounterLatency.spec.ts.
+    expect(elapsed).toBeLessThan(600);
 
     // Store shape: exactly the fixed schema with one enum key — or nothing for unavailable / sync throw.
     const sets = mockStoreCalls.filter((c) => c[0] === "set");
@@ -263,6 +272,21 @@ describe.each(["ok", "reject", "throw_sync", "hang", "slow", "unavailable"] as S
     const allLogs = JSON.stringify([...mockLogCalls, ...consoleCalls], (_k, v) => (v instanceof Error ? { message: v.message, code: (v as { code?: unknown }).code } : v));
     expect(allLogs).not.toMatch(MARKER_RE);
     expect(allLogs).not.toContain(UID);
+  });
+
+  it("median counter-added latency matches the store behaviour (awaited write, 250 ms budget)", () => {
+    expect(added).toHaveLength(scenarios.length);
+    const sorted = [...added].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    if (mode === "slow") {
+      expect(median).toBeGreaterThanOrEqual(35); // the 40 ms write is awaited
+      expect(median).toBeLessThan(90);
+    } else if (mode === "hang") {
+      expect(median).toBeGreaterThanOrEqual(240); // cut off at the 250 ms budget, not earlier
+      expect(median).toBeLessThan(300); // and not later
+    } else {
+      expect(median).toBeLessThan(20); // ok / reject / throw_sync / unavailable: negligible
+    }
   });
 });
 
