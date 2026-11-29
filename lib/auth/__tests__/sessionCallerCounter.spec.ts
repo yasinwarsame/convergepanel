@@ -211,10 +211,16 @@ describe("HEAD is recorded as its own method", () => {
 });
 
 describe("activation window", () => {
-  it("default config window (the real constant) is inert", () => {
+  it("the real config window is exactly the owner-approved 2026-12-02 → 2026-12-09 window, inert outside it", () => {
     const real = jest.requireActual("@/lib/auth/sessionCallerCounterConfig");
+    expect(real.SESSION_CALLER_COUNTER_WINDOW).toStrictEqual({ startUtc: "2026-12-02T00:00:00.000Z", endUtc: "2026-12-09T00:00:00.000Z" });
     mockWindow = real.SESSION_CALLER_COUNTER_WINDOW;
-    for (const t of [0, START_MS, END_MS, Date.parse("2027-01-01T00:00:00Z")]) expect(isSessionCallerCounterActive(t)).toBe(false);
+    const s = Date.parse("2026-12-02T00:00:00Z");
+    const e = Date.parse("2026-12-09T00:00:00Z");
+    for (const t of [0, START_MS, s - 1, e, e + DAY, Date.parse("2027-01-01T00:00:00Z")]) expect(isSessionCallerCounterActive(t)).toBe(false);
+    for (const t of [s, s + DAY, e - 1]) expect(isSessionCallerCounterActive(t)).toBe(true);
+    process.env.VERCEL_ENV = "preview";
+    expect(isSessionCallerCounterActive(s + DAY)).toBe(false);
   });
 
   it.each([

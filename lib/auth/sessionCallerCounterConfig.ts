@@ -23,12 +23,12 @@
  */
 
 export const SESSION_CALLER_COUNTER_WINDOW = {
-  startUtc: "1970-01-01T00:00:00.000Z",
-  endUtc: "1970-01-01T00:00:00.000Z",
+  startUtc: "2026-12-02T00:00:00.000Z",
+  endUtc: "2026-12-09T00:00:00.000Z",
 } as const;
 
 /** The counter code must be gone by this instant whether or not it was ever activated. */
-export const SESSION_CALLER_COUNTER_REMOVE_BY_UTC = "2027-01-31T00:00:00.000Z";
+export const SESSION_CALLER_COUNTER_REMOVE_BY_UTC = "2026-12-23T00:00:00.000Z";
 
 export const SESSION_CALLER_COUNTER_MAX_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export const SESSION_CALLER_COUNTER_REMOVAL_GRACE_MS = 14 * 24 * 60 * 60 * 1000;
