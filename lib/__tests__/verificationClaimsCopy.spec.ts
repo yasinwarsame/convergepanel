@@ -117,4 +117,10 @@ describe("DH-84: the Terms still disclaim primary-source verification", () => {
     expect(terms).toMatch(/The Service is a software tool only\./);
     expect(terms).toMatch(/it does not verify facts against primary sources on your behalf\./);
   });
+
+  it("use-cases index does not promise a fixed five-model panel (owner wording 2026-11-30)", () => {
+    const uc = readFileSync(join(process.cwd(), "app/use-cases/page.tsx"), "utf8");
+    expect(uc).not.toMatch(/across five AI models/);
+    expect(uc).toContain("across multiple AI models, examine where their answers agree or differ, and review the supporting sources they provide");
+  });
 });

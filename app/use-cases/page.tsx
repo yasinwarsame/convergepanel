@@ -23,7 +23,7 @@ const HUB_GROUPS: HubGroup[] = [
   {
     id: "claim-verification",
     label: "Claim Verification",
-    description: "Verify specific claims, quotes, and statistics across five AI models before publishing or acting.",
+    description: "Compare specific claims, quotes, and statistics across multiple AI models, examine where their answers agree or differ, and review the supporting sources they provide.",
     tailwindText: "text-blue-600",
     tailwindBg: "bg-cp-raised",
     tailwindBorder: "border-cp-border",
