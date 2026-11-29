@@ -5,6 +5,12 @@
  *   - 100 ms store: p99 added within the jittered latency (+ scheduling slack), well under the budget;
  *   - 300 ms store: every write exceeds the 250 ms budget, so added latency is capped at ~250 ms (never 300+).
  * Set CP_COUNTER_LATENCY_REPORT=1 to print the p50/p99 table. Local timings only; not a Production measurement.
+ *
+ * Statistics (PR #331/#342 CI): with n = 20/40/60, `pct(sorted, 99)` IS the single largest sample, so every bound was a
+ * one-sample maximum, and one isolated runner stall (CI: +98..+179 ms on one sample; reproduced locally under CPU+heap
+ * contention: 0 ms store max 51.0 ms with median 1.4 ms and next-largest 11.0 ms) failed the case. The upper bounds are
+ * therefore asserted on the SECOND-largest sample (one isolated stall tolerated, two are not), with the SAME limits as
+ * before, plus median ceilings so a smaller systematic regression is still caught.
  */
 
 import { NextRequest } from "next/server";
@@ -57,7 +63,7 @@ function pct(sorted: number[], p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
-async function measure(latency: number, n: number): Promise<{ p50: number; p99: number; max: number }> {
+async function measure(latency: number, n: number): Promise<{ p50: number; p99: number; max: number; secondMax: number }> {
   mockLatencyMs = latency;
   const added: number[] = [];
   for (let i = 0; i < n; i++) {
@@ -70,7 +76,7 @@ async function measure(latency: number, n: number): Promise<{ p50: number; p99: 
     added.push(performance.now() - t0 - base);
   }
   added.sort((a, b) => a - b);
-  return { p50: pct(added, 50), p99: pct(added, 99), max: added[added.length - 1] };
+  return { p50: pct(added, 50), p99: pct(added, 99), max: added[added.length - 1], secondMax: added[added.length - 2] };
 }
 
 const report: string[] = [];
@@ -82,20 +88,23 @@ describe("added response latency under store latency (local, mock store)", () =>
   it("0 ms store: negligible", async () => {
     const m = await measure(0, 60);
     report.push(`store 0 ms   (n=60): p50 ${m.p50.toFixed(1)}  p99 ${m.p99.toFixed(1)}  max ${m.max.toFixed(1)}`);
-    expect(m.p99).toBeLessThan(50);
+    expect(m.p50).toBeLessThan(10);
+    expect(m.secondMax).toBeLessThan(50);
   });
 
   it("100 ms store: about the write latency, under the budget", async () => {
     const m = await measure(100, 40);
     report.push(`store 100 ms (n=40): p50 ${m.p50.toFixed(1)}  p99 ${m.p99.toFixed(1)}  max ${m.max.toFixed(1)}`);
     expect(m.p50).toBeGreaterThanOrEqual(75);
-    expect(m.p99).toBeLessThan(200);
+    expect(m.p50).toBeLessThan(130);
+    expect(m.secondMax).toBeLessThan(200);
   });
 
   it("300 ms store: capped at the 250 ms budget", async () => {
     const m = await measure(300, 20);
     report.push(`store 300 ms (n=20): p50 ${m.p50.toFixed(1)}  p99 ${m.p99.toFixed(1)}  max ${m.max.toFixed(1)}`);
     expect(m.p50).toBeGreaterThanOrEqual(240);
-    expect(m.max).toBeLessThan(320);
+    expect(m.p50).toBeLessThan(275);
+    expect(m.secondMax).toBeLessThan(320);
   }, 20_000);
 });
