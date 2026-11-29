@@ -46,7 +46,7 @@ export default function PrivacyPage() {
             the AI models return (shortened for storage when they are very long), the combined report and, where they
             apply, the review and governance records for the run. For Claim Verification, it includes the claim you
             submit (up to 2,000 characters) and each AI model&apos;s structured result. This policy does not promise
-            that this content is deleted within any fixed period.
+            that this content is deleted within any fixed period. For Video Verification, see section 5.
           </p>
         </section>
 
@@ -103,8 +103,9 @@ export default function PrivacyPage() {
             frame images are transmitted to our servers for the duration of the analysis request. Frame
             data is sent to third-party AI model providers (including OpenAI, Anthropic, and Google) for
             analysis and is subject to their respective privacy policies. After analysis is complete,
-            frame data is discarded. Only the analysis results, metadata, and model verdicts are stored
-            in your account.
+            frame data is discarded. We store the analysis results, the file name you selected, the video
+            metadata your browser provides, each AI model&apos;s verdict and findings, and your account email
+            with the result. We do not store your video file or the extracted frames.
           </p>
           <p className="text-cp-muted">
             We do not share, sell, or use your video content or verification results for any purpose

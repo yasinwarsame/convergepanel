@@ -89,4 +89,15 @@ describe("PC-1 statements are true of the code (oracle reads the real sources)",
       .filter((f) => f !== path.join("lib", "plans.ts") && src(f).includes("historyRetentionDays"));
     expect(readers).toEqual([]);
   });
+
+  it("PC-1 Option A: video disclosure names the stored file name and account email, and no video or frames are stored", () => {
+    expect(privacy).toContain("For Video Verification, see section 5.");
+    expect(privacy).toContain("the file name you selected");
+    expect(privacy).toContain("your account email");
+    expect(privacy).toContain("We do not store your video file or the extracted frames.");
+    const video = src("app/api/verify-video/route.ts");
+    expect(video).toMatch(/userEmail,/);
+    expect(video).toMatch(/fileName,/);
+    expect(video).toMatch(/no\*\* frame blobs or base64/);
+  });
 });
