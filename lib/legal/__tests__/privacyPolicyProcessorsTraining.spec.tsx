@@ -47,7 +47,11 @@ describe("provider training wording (owner ruling B: qualified only)", () => {
   });
   it("states only the verified Gemini and X.AI facts", () => {
     expect(privacy).toContain("For Google (Gemini), we use the paid service, under which Google states that it does not use prompts to improve its products.");
-    expect(privacy).toContain("For X.AI, our account is not enrolled in data sharing, and zero data retention is not enabled, so X.AI's standard 30-day retention applies.");
+    // R3-NIT-8: the 30-day figure is attributed to X.AI's published terms, not to our account console.
+    expect(privacy).toContain(
+      "For X.AI, our account is not enrolled in data sharing and zero data retention is not enabled for it; X.AI's published terms state that it keeps API requests and responses for 30 days."
+    );
+    expect(privacy).not.toMatch(/so X\.AI's standard 30-day retention applies/);
   });
   it("makes no categorical claim about every provider account's training setting", () => {
     expect(privacy).not.toMatch(/not opted in to any provider/i);
@@ -79,9 +83,22 @@ describe("Deep Research recipients (MAJOR-1)", () => {
   it("the combined report is triggered automatically for non-adaptive runs with at least two answers", () => {
     expect(src("app/page.tsx")).toMatch(/successfulCount >= 2 && !\(data as any\)\.adaptive\)[\s\S]{0,300}generateSynthesisAutomatically\(/);
   });
-  it("discloses the Gemini path: question only to classify; question and answers to compare and summarise", () => {
-    expect(privacy).toContain("your question is sent to Google (Gemini) to classify it");
-    expect(privacy).toContain("your question and the models' answers are sent to Google (Gemini) to compare and summarise them");
+  it("discloses the Gemini order: every question classified first, before the path is chosen; answers only on structured runs (R3-MINOR-2)", () => {
+    expect(privacy).toContain(
+      "For accounts using our structured result formats, every question is first sent to Google (Gemini) to classify it, before the processing path is chosen; your context is not included in this step."
+    );
+    expect(privacy).toContain(
+      "If the run then uses a structured format, your question and the models' answers are also sent to Google (Gemini) to compare and summarise them; otherwise the run continues as a standard run, including the combined report described above."
+    );
+    expect(privacy).not.toMatch(/structured result formats instead/i);
+  });
+  it("execution order in code: classification (question only) happens inside planning, before routing decides the path", () => {
+    const orch = src("lib/adaptiveSchema/orchestrate.ts");
+    expect(orch).toMatch(/const classification = await classifyQuery\(question\);\s*const routing = routeClassifiedQuery\(classification\);/);
+    const route = src("app/api/run-panel/route.ts");
+    expect(route).toMatch(/if \(adaptiveSchemasAdmission\.admitted\) \{[\s\S]{0,200}planAdaptiveRun\(trimmedQuestion, selectedModels as ModelId\[\], context\)/);
+    expect(route).toMatch(/Adaptive planning failed, continuing with legacy prompt/);
+    expect(src("lib/adaptiveSchema/classifier.ts")).toMatch(/export async function classifyQuery\(query: string\)/);
   });
   it("the Gemini classifier receives only the question; comparison and synthesis receive the answers", () => {
     expect(src("lib/adaptiveSchema/classifier.ts")).toMatch(/callGemini\(trimmedQuery, null, GEMINI_API_KEY/);
@@ -138,12 +155,55 @@ describe("processors match the deployed integrations", () => {
   });
   it("names Vercel, and the real senders of each email: Firebase (auth), Resend (invitations), Microsoft 365 (support)", () => {
     expect(privacy).toMatch(/Vercel: Hosting/);
-    expect(privacy).toContain("Firebase (Google) sends verification and password-reset emails; Resend sends workspace invitation emails, including the invitee's address; Microsoft 365 handles email you send to support.");
+    expect(privacy).toContain(
+      "Firebase (Google) sends verification and password-reset emails; Resend sends workspace invitation emails, including the invitee's address, the workspace name and the inviter's name; Microsoft 365 handles email you send to support."
+    );
+    const inv = src("lib/email/workspaceInvitations.ts");
+    expect(inv).toMatch(/const payload = \{ from: TRANSACTIONAL_EMAIL_FROM, to: args\.to, subject, html, text \};/);
+    expect(inv).toMatch(/workspaceName: args\.workspaceName, inviterName: args\.inviterName/);
     expect(privacy).not.toMatch(/Resend sends account/i);
     expect(src("lib/client/emailVerificationSend.ts")).toMatch(/sendEmailVerification\(/);
     expect(src("app/reset-password/page.tsx")).toMatch(/sendPasswordResetEmail\(/);
     const resendUsers = filesMatching([...listFiles("lib"), ...listFiles("app")], /api\.resend\.com|from "resend"|RESEND_API_KEY/).filter((f) => f !== "lib/env.ts");
     expect(resendUsers).toEqual(["lib/email/workspaceInvitations.ts"]);
+  });
+});
+
+describe("video payload to providers (R3-MAJOR-1)", () => {
+  it("discloses frames plus the technical details, always-sent vs when-present, and what is not sent", () => {
+    expect(privacy).toContain("Only extracted frame images, the file name you selected and the video's technical details are transmitted to our servers");
+    expect(privacy).toContain("The frames and the technical details are sent to OpenAI, Anthropic and Google for every video, whichever models you select");
+    expect(privacy).toContain(
+      "The technical details always include the duration, resolution, codec, frame rate, file size, format and whether the video has audio, and, when the file contains them, its creation date, encoding software and camera or device model, together with our automated observations about these details."
+    );
+    expect(privacy).toContain("The file name, the video file itself and its audio are not sent to these providers.");
+  });
+  it("the provider prompt carries exactly those fields; optional ones fall back to 'Not available'; no file name", () => {
+    const p = src("lib/video/videoVerificationPrompt.ts");
+    for (const f of ["metadata.duration", "metadata.width", "metadata.height", "metadata.codec", "metadata.frameRate", "metadata.fileSize", "metadata.format", "metadata.hasAudio"]) {
+      expect(p).toMatch(new RegExp("\\$\\{\\(?" + f.replace(".", "\\.")));
+    }
+    expect(p).toContain('${metadata.createdAt || "Not available"}');
+    expect(p).toContain('${metadata.encodingSoftware || "Not available"}');
+    expect(p).toContain('${metadata.cameraModel || "Not available"}');
+    expect(p).toMatch(/metadataAnalysis\.flags\.map/);
+    expect(p).not.toMatch(/fileName/);
+  });
+  it("the provider calls send only the prompt text and JPEG frames (no video file, no audio)", () => {
+    const v = src("lib/video/visionCalls.ts");
+    expect(v).toMatch(/data:image\/jpeg;base64,\$\{f\.base64\}/);
+    expect(v).toMatch(/media_type: "image\/jpeg"|media_type: 'image\/jpeg'/);
+    expect(v).toMatch(/mimeType: "image\/jpeg"/);
+    expect(v).not.toMatch(/input_audio|audio\/|video\/mp4|video_url/);
+    expect(src("lib/video/videoVerificationExecution.ts")).toMatch(/const prompt = buildVideoVerificationPrompt\(metadata, metadataAnalysis, frames\.length\);/);
+  });
+});
+
+describe("account-admin audit snapshots (R3-MINOR-3)", () => {
+  it("createUserSnapshot keeps plan, Stripe identifiers and entitlements; override keeps a staff reason", () => {
+    const a = src("lib/admin/auditLog.ts");
+    for (const k of ["plan:", "stripeCustomerId:", "stripeSubscriptionId:", "currentPeriodEnd:", "entitlements:"]) expect(a).toContain(k);
+    expect(src("app/api/admin/users/[uid]/override/route.ts")).toMatch(/metadata: \{ plan: validatedPlan, reason,/);
   });
 });
 
@@ -158,7 +218,11 @@ describe("claim record contents (round-2 MINOR-4)", () => {
 describe("audit retention (MAJOR-2)", () => {
   it("discloses every audit content class, no automatic expiry, and that account deletion does not remove them", () => {
     expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date and are not removed by account deletion.");
-    expect(privacy).toContain("Not every entry holds every item, but today audit entries can include");
+    expect(privacy).toContain("Different audit and activity records keep different information, and not every entry holds every item.");
+    expect(privacy).toContain(
+      "When our staff change your account, plan or subscription, the record also keeps before-and-after snapshots of your plan, billing and subscription details, including Stripe customer and subscription identifiers, and the staff member's free-text note."
+    );
+    expect(privacy).toContain("Staff notes are written by our staff, not by you, but are kept in the same way as the rest of the record.");
     expect(privacy).toContain("the first 200 characters of a question or claim you submitted");
     expect(privacy).toContain("email addresses and account identifiers");
     expect(privacy).toContain("your full research question (in team workspace entries)");

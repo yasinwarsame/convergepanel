@@ -107,10 +107,14 @@ export default function PrivacyPage() {
           <p className="text-cp-muted mb-3">
             When you use video verification, your video file is processed in your browser. ConvergePanel
             does not upload, store, or retain your complete video files on our servers. Only extracted
-            frame images are transmitted to our servers for the duration of the analysis request. Frame
-            data is sent to OpenAI, Anthropic and Google for every video, whichever models you select, for
-            analysis and is subject to their respective privacy policies. After analysis is complete,
-            frame data is discarded. We store the analysis results, the file name you selected, the video
+            frame images, the file name you selected and the video&apos;s technical details are transmitted to our
+            servers for the duration of the analysis request. The frames and the technical details are sent to
+            OpenAI, Anthropic and Google for every video, whichever models you select, for analysis and are subject to
+            their respective privacy policies. The technical details always include the duration, resolution, codec,
+            frame rate, file size, format and whether the video has audio, and, when the file contains them, its
+            creation date, encoding software and camera or device model, together with our automated observations
+            about these details. The file name, the video file itself and its audio are not sent to these providers.
+            After analysis is complete, frame data is discarded. We store the analysis results, the file name you selected, the video
             metadata your browser provides, each AI model&apos;s verdict and findings, and your account email
             with the result. We do not store your video file or the extracted frames.
           </p>
@@ -142,15 +146,18 @@ export default function PrivacyPage() {
               Perplexity. Deep Research can also send your question, any context you add and the models&apos; answers to
               providers you did not select, depending on how the run is processed. For the combined report on a
               standard run, your question, your context and the selected models&apos; answers are sent to OpenAI, with
-              Anthropic used if that fails. When a run uses our structured result formats instead, your question is sent
-              to Google (Gemini) to classify it, and your question and the models&apos; answers are sent to Google
-              (Gemini) to compare and summarise them. Our software also supports sending your question and context to
+              Anthropic used if that fails. For accounts using our structured result formats,
+              every question is first sent to Google (Gemini) to classify it, before the processing path is chosen; your
+              context is not included in this step. If the run then uses a structured format, your question and the
+              models&apos; answers are also sent to Google (Gemini) to compare and summarise them; otherwise the run
+              continues as a standard run, including the combined report described above. Our software also supports sending your question and context to
               DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not
               configured in our service today. We send this content through our business API accounts. How each provider processes and
               retains it, and whether it may be used for training, is governed by that provider&apos;s terms and our
               account settings with that provider. For Google (Gemini), we use the paid service, under which Google
               states that it does not use prompts to improve its products. For X.AI, our account is not enrolled in
-              data sharing, and zero data retention is not enabled, so X.AI&apos;s standard 30-day retention applies.
+              data sharing and zero data retention is not enabled for it; X.AI&apos;s published terms state that it keeps
+              API requests and responses for 30 days.
               These providers may log and retain requests under their own policies:
               <ul className="list-disc list-inside ml-6 mt-2 space-y-1">
                 <li><a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">OpenAI Privacy Policy</a></li>
@@ -189,7 +196,8 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-cp-text">Email:</strong> Firebase (Google) sends verification and password-reset
-              emails; Resend sends workspace invitation emails, including the invitee&apos;s address; Microsoft 365
+              emails; Resend sends workspace invitation emails, including the invitee&apos;s address, the workspace
+              name and the inviter&apos;s name; Microsoft 365
               handles email you send to support.{" "}
               <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 Resend Privacy Policy
@@ -237,10 +245,14 @@ export default function PrivacyPage() {
           </p>
           <p className="text-cp-muted mb-3">
             Audit entries kept for governance and security have no automatic expiry date and are not removed by account
-            deletion. Not every entry holds every item, but today audit entries can include the first 200 characters of
-            a question or claim you submitted, email addresses and account identifiers, your full research question
-            (in team workspace entries), review and policy comments in full, video file names and video details, and
-            project names.
+            deletion. Different audit and activity records keep different information, and not every entry holds every
+            item. Today they can include the first 200 characters of a question or claim you submitted, email
+            addresses and account identifiers, your full research question (in team workspace entries), review and
+            policy comments in full, video file names and video details, and project names. When our staff change your
+            account, plan or subscription, the record also keeps before-and-after snapshots of your plan, billing and
+            subscription details, including Stripe customer and subscription identifiers, and the staff
+            member&apos;s free-text note. Staff notes are written by our staff, not by you, but are kept in the same
+            way as the rest of the record.
           </p>
           <p className="text-cp-muted mb-3">
             Deleted data can also remain in our database backups and point-in-time recovery

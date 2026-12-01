@@ -123,9 +123,13 @@ describe("PC-1 statements are true of the code (oracle reads the real sources)",
     expect(privacy).toContain("the file name you selected");
     expect(privacy).toContain("your account email");
     expect(privacy).toContain("We do not store your video file or the extracted frames.");
-    const video = src("app/api/verify-video/route.ts");
-    expect(video).toMatch(/userEmail,/);
-    expect(video).toMatch(/fileName,/);
-    expect(video).toMatch(/no\*\* frame blobs or base64/);
+    // R3-MINOR-5: pin the persisted object itself (comment-stripped), not a doc comment.
+    const video = src("app/api/verify-video/route.ts").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+    const doc = video.match(/const resultDoc = \{[\s\S]*?\n {2}\};/)?.[0] ?? "";
+    expect(doc.length).toBeGreaterThan(200);
+    for (const k of ["userEmail,", "fileName,", "metadata,"]) expect(doc).toContain(k);
+    expect(doc).toMatch(/frameCount: frames\.length/);
+    expect(doc).not.toMatch(/\bframes\s*[:,}]|\.base64\b|base64:|\bframesIn\b/);
+    expect(video).toMatch(/\.collection\("videoVerifications"\)[\s\S]{0,80}\.set\(sanitizeForFirestore\(resultDoc\)/);
   });
 });

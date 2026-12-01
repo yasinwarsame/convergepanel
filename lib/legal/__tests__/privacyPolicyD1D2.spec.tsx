@@ -1,5 +1,5 @@
 /**
- * PC-1 D-1 / D-2 (08 Addendum 1; owner CQ-2 ruling). PROPOSED, not committed.
+ * PC-1 D-1 / D-2 (08 Addendum 1; owner CQ-2 ruling), extended by the PR #342 review rounds of 2026-12-01.
  * D-1: no promise that deleting an account deletes "associated data"; the account-deletion scope is stated, backed by
  *      the real staff deletion route (sign-in + profile only).
  * D-2: Google (Gemini) is named among the AI providers, with its privacy link.

@@ -1,17 +1,18 @@
 /**
- * PR #342 (owner directive 2026-12-01, R2-MAJOR-3): repository-wide audit-write inventory tied to the public Privacy
- * Policy's audit disclosure.
+ * PR #342 (owner directives 2026-12-01, R2-MAJOR-3 and round 4): repository-wide, source-aware inventory of audit and
+ * activity-log writers, tied to the public Privacy Policy's audit disclosure.
  *
- * A. Discovery: every production source file under app/ and lib/ that names an audit collection (`admin_audit_logs`,
- *    `workspaceMembershipEvents`), an exported audit-collection constant, or an audit writer / shared helper.
- *    Comments are stripped first, so a doc comment neither counts nor hides a call.
- * B. INVENTORY below is the reviewed classification: each file's role and the content classes it can store.
- * C. A new, unclassified file fails ("unclassified"); a removed or renamed one fails ("stale").
- * D. Every content class any writer can store must be disclosed on the Privacy Policy (DISCLOSURE).
- * E. Indirect writers and shared helpers are included (writer modules, builders, repair jobs, mutations).
- * F. Deliberate-breakage checks for this file are recorded in the PR evidence.
- *
- * Classes describe what a row CAN contain today. This test does not change any writer's runtime contract.
+ * Discovery (fail closed):
+ *  1. Every Firestore collection name used in app/ and lib/ is found: string literals in `.collection(...)` /
+ *     `.collectionGroup(...)`, and identifiers resolved through `const X = "name"` and alias chains (`const Y = X`).
+ *     Each name must be classified AUDIT or NON_AUDIT; a new collection fails until it is classified.
+ *  2. Call sites with a non-constant collection argument (`collection(variable)`) must be on DYNAMIC_SITES with a reason.
+ *  3. A file "touches audit" if it names an AUDIT collection, uses an identifier that resolves to one (aliases included,
+ *     across files), or calls a shared audit helper (indirect writers). Every such file must be in INVENTORY.
+ * Classification: INVENTORY records each file's role, the audit collections involved and the content classes it can
+ * store; each class needs code evidence and must be disclosed on the policy. Retention for every AUDIT collection today:
+ * no TTL (see firestore.indexes.json) and not removed by account deletion; research-run deletion redacts some rows.
+ * This test reads source only. It does not change any writer's runtime behaviour.
  */
 import fs from "fs";
 import path from "path";
@@ -20,27 +21,49 @@ import PrivacyPage from "@/app/privacy/page";
 
 const ROOT = path.resolve(__dirname, "../../..");
 
-type Content = "excerpt200" | "email" | "fullQuestion" | "comment" | "videoFileName" | "projectName";
-type Role = "writer" | "helper" | "reader" | "redactor";
+const AUDIT = new Set([
+  "admin_audit_logs", "workspaceMembershipEvents", "auditEvents", "governanceEvents", "reportReviewEvents", "projectEvents",
+  "humanReviewHistory", "humanReviewAssignmentHistory", "humanReviewPanelHistory", "failed_governance_audits", "runDeletionJobs", "events",
+]);
+const NON_AUDIT = new Set([
+  "appConfig", "exports", "humanReviewAssignment", "humanReviewPanel", "humanReviewVotes", "projects", "rate_limits", "runSnapshotLocks",
+  "runs", "sourceAuthority", "teamRuns", "teams", "users", "verifications", "videoVerifications", "workspaceInvitationKeys",
+  "workspaceInvitations", "workspaceMemberships", "workspaces", "reportReviewCycles", "reportReviewSnapshots", "opsSessionCallerCounts",
+  "teamWorkspaceSeatAdmission", "teamWorkspaceCanaryCapacity", "billingCheckoutLeases", "adaptiveDisplayResults",
+]);
+/** Shared audit helpers: any caller is an indirect audit writer. */
+const HELPERS = /\b(writeAuditEvent|writeAuditLog|writeGuardedGovernanceAuditRow|writeAdaptive\w*AdminAuditEvent|writeReportReviewWorkspaceAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent|createUserSnapshot)\s*\(/;
+/** `collection(<non-constant>)` sites: run/verification parent collections and config paths; reviewed. */
+const DYNAMIC_SITES = new Set([
+  "app/api/admin/runs/[runId]/route.ts::collection", "app/api/governance/audit/backfill/route.ts::collection",
+  "app/api/governance/audit/route.ts::p.collection", "app/api/governance/audit/route.ts::collection",
+  "app/api/governance/queue/route.ts::collection", "app/api/governance/review/route.ts::collection",
+  "app/api/user/run-governance/route.ts::collection", "app/api/user/verifications/[verificationId]/route.ts::collection",
+  "lib/firestore/researchDeletion.ts::group", "lib/governance/evaluateAndStore.ts::params.collection",
+  "lib/governance/governanceBackfill.ts::collection", "lib/governance/governancePolicyStore.ts::GOVERNANCE_POLICY_DOC_PATH.collection",
+  "lib/governance/legacyReviewReadDomain.ts::collection", "lib/governance/workspaceGovernanceSummaryFirestore.ts::spec.collection",
+]);
+
+type Content = "excerpt200" | "email" | "fullQuestion" | "comment" | "videoFileName" | "projectName" | "billingSnapshot" | "staffNote";
+type Role = "writer" | "helper" | "reader" | "redactor" | "constants";
 interface Entry { role: Role; content: Content[] }
 
 const INVENTORY: Record<string, Entry> = {
-  // admin_audit_logs: governance and admin rows
-  // Shared helpers: they cap the question and pass every other caller field through; callers carry email/comment.
+  // admin_audit_logs
   "lib/governance/auditLog.ts": { role: "helper", content: ["excerpt200"] },
   "lib/governance/governanceAuditRow.ts": { role: "helper", content: ["excerpt200"] },
-  "lib/admin/auditLog.ts": { role: "helper", content: ["email"] },
+  "lib/admin/auditLog.ts": { role: "helper", content: ["billingSnapshot"] },
   "lib/governance/evaluateAndStore.ts": { role: "writer", content: ["excerpt200", "email"] },
   "app/api/governance/review/route.ts": { role: "writer", content: ["excerpt200", "email", "comment", "videoFileName"] },
   "app/api/admin/runs/[runId]/route.ts": { role: "writer", content: ["excerpt200", "email", "comment", "videoFileName"] },
   "app/api/governance/audit/backfill/route.ts": { role: "writer", content: ["excerpt200", "email", "comment"] },
   "app/api/governance/policy/route.ts": { role: "writer", content: ["email", "comment"] },
-  "app/api/admin/users/[uid]/override/route.ts": { role: "writer", content: ["email"] },
-  "app/api/admin/users/[uid]/stripe/cancel/route.ts": { role: "writer", content: ["email"] },
-  "app/api/admin/users/[uid]/stripe/reactivate/route.ts": { role: "writer", content: ["email"] },
-  "app/api/admin/users/[uid]/stripe/sync/route.ts": { role: "writer", content: ["email"] },
-  "lib/admin/systemAdminClaimSafety.ts": { role: "writer", content: ["email"] },
-  // admin_audit_logs: adaptive review/export writers (content-free by contract: ids, statuses, counts only)
+  "app/api/admin/users/[uid]/override/route.ts": { role: "writer", content: ["email", "billingSnapshot", "staffNote"] },
+  "app/api/admin/users/[uid]/stripe/cancel/route.ts": { role: "writer", content: ["email", "billingSnapshot"] },
+  "app/api/admin/users/[uid]/stripe/reactivate/route.ts": { role: "writer", content: ["email", "billingSnapshot"] },
+  "app/api/admin/users/[uid]/stripe/sync/route.ts": { role: "writer", content: ["email", "billingSnapshot"] },
+  "lib/admin/systemAdminClaimSafety.ts": { role: "helper", content: ["email"] },
+  // admin_audit_logs, adaptive review/export (content-free by contract: ids, statuses, counts only)
   "app/api/teams/adaptive-runs/[runId]/assignment/route.ts": { role: "writer", content: [] },
   "app/api/teams/adaptive-runs/[runId]/decision/route.ts": { role: "writer", content: [] },
   "app/api/teams/adaptive-runs/[runId]/review-panel/finalize/route.ts": { role: "writer", content: [] },
@@ -57,25 +80,50 @@ const INVENTORY: Record<string, Entry> = {
   "lib/governance/personalReviewerAssignment.ts": { role: "writer", content: [] },
   "lib/workspaces/workspaceReviewMutations.ts": { role: "writer", content: [] },
   "lib/workspaces/workspaceReviewPanelMutations.ts": { role: "writer", content: [] },
-  // workspaceMembershipEvents: team-workspace audit
+  // governanceEvents / humanReview*History / auditEvents (per-run review history, policy changes)
+  "lib/firestore/runs.ts": { role: "writer", content: ["email", "comment"] },
+  "lib/governance/governanceBackfill.ts": { role: "writer", content: ["email"] },
+  "lib/governance/governancePolicyStore.ts": { role: "writer", content: ["email"] },
+  "lib/workspaces/resubmitWorkspaceReview.ts": { role: "writer", content: [] },
+  // workspaceMembershipEvents / reportReviewEvents / projectEvents / source-standing events
   "lib/workspaces/workspaceMembershipEvents.ts": { role: "helper", content: ["fullQuestion", "projectName"] },
   "lib/workspaces/reportReviewWorkspaceAudit.ts": { role: "helper", content: ["fullQuestion"] },
   "lib/workspaces/reportReviewAssignmentAudit.ts": { role: "writer", content: ["fullQuestion"] },
   "lib/workspaces/reportReviewDecisionMutation.ts": { role: "writer", content: ["fullQuestion"] },
   "lib/workspaces/reportReviewMutations.ts": { role: "writer", content: ["fullQuestion"] },
+  "lib/workspaces/reportReviewCollections.ts": { role: "constants", content: [] },
   "lib/firestore/teamRunSnapshots.ts": { role: "writer", content: ["fullQuestion", "projectName"] },
   "lib/projects/setTeamRunAssignee.ts": { role: "writer", content: ["fullQuestion", "projectName"] },
   "lib/firestore/teamProjects.ts": { role: "writer", content: ["projectName"] },
   "lib/firestore/workspaceMemberships.ts": { role: "writer", content: [] },
   "lib/sourceStanding/standingFirestore.ts": { role: "writer", content: [] },
-  // readers and redactors (write no new content)
+  "lib/projects/projectEvents.ts": { role: "helper", content: [] },
+  "lib/projects/writeTeamProjectEventSafely.ts": { role: "writer", content: [] },
+  "app/api/user/projects/route.ts": { role: "writer", content: [] },
+  "app/api/user/projects/[projectId]/route.ts": { role: "writer", content: [] },
+  "app/api/user/projects/[projectId]/archive/route.ts": { role: "writer", content: [] },
+  "app/api/user/projects/[projectId]/restore/route.ts": { role: "writer", content: [] },
+  "app/api/user/runs/[runId]/project/route.ts": { role: "writer", content: [] },
+  // failed_governance_audits (error records, no submitted content)
+  "app/api/verify-video/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/video-verifications/route.ts": { role: "writer", content: [] },
+  // operator scripts (scripts/): run by staff against Production
+  // Persists the record built by lib/admin/systemAdminClaimSafety.ts (which sets adminEmail/targetEmail: classified there).
+  "scripts/admin/set-system-admin-claim.ts": { role: "writer", content: [] },
+  "scripts/cleanup-adaptive-multi-reviewer-e2e.ts": { role: "redactor", content: [] },
+  // readers and redactors
   "app/api/admin/users/[uid]/details/route.ts": { role: "reader", content: [] },
   "app/api/governance/audit/route.ts": { role: "reader", content: [] },
+  "app/api/teams/adaptive-runs/[runId]/history/route.ts": { role: "reader", content: [] },
+  "app/api/user/runs/[runId]/governance/route.ts": { role: "reader", content: [] },
+  "app/api/user/runs/[runId]/review-history/route.ts": { role: "reader", content: [] },
+  "app/api/user/runs/[runId]/route.ts": { role: "reader", content: [] },
   "lib/workspaces/listWorkspaceAuditEvents.ts": { role: "reader", content: [] },
+  "lib/workspaces/reportReviewContext.ts": { role: "reader", content: [] },
+  "lib/firestore/researchDeletionBarrier.ts": { role: "reader", content: [] },
   "lib/firestore/researchDeletion.ts": { role: "redactor", content: [] },
 };
 
-/** The public wording that discloses each content class. */
 const DISCLOSURE: Record<Content, string> = {
   excerpt200: "the first 200 characters of a question or claim you submitted",
   email: "email addresses and account identifiers",
@@ -83,20 +131,66 @@ const DISCLOSURE: Record<Content, string> = {
   comment: "review and policy comments in full",
   videoFileName: "video file names and video details",
   projectName: "project names",
+  billingSnapshot: "before-and-after snapshots of your plan, billing and subscription details, including Stripe customer and subscription identifiers",
+  staffNote: "the staff member's free-text note",
 };
-
-/** Code evidence that a class really is (or is not) what the file stores. */
+/** Evidence in comment-stripped code; written-field patterns rather than bare words. */
 const EVIDENCE: Record<Content, RegExp> = {
-  excerpt200: /\.(substring|slice)\(0, 200\)|auditQuestionFromDoc\(|\(params\.input\.question \|\| ""\)\.substring\(0, 200\)/,
-  email: /\b(runOwnerEmail|byEmail|targetEmail|email)\b/,
-  fullQuestion: /runQuestion/,
-  comment: /\bcomment\b/,
+  excerpt200: /\.(substring|slice)\(0, 200\)/,
+  email: /\b(runOwnerEmail|byEmail|targetEmail|actorEmail|adminEmail)\s*[:,]|getUserEmail\(|\brecord\.(targetEmail|adminEmail)\s*=/,
+  fullQuestion: /\brunQuestion(Snapshot)?\b/,
+  comment: /\bcomment\s*[:,}]/,
   videoFileName: /fileName/,
-  projectName: /\bprojectName\b/,
+  projectName: /\bprojectName\s*[:,]/,
+  billingSnapshot: /createUserSnapshot\(|stripeCustomerId:\s*userData/,
+  staffNote: /metadata: \{[^}]*\breason\b/,
 };
 
-const AUDIT_TOUCH =
-  /admin_audit_logs|workspaceMembershipEvents|GOVERNANCE_AUDIT_COLLECTION|\bAUDIT_COLLECTION\b|WORKSPACE_AUDIT_COLLECTION|\bwriteAuditEvent\s*\(|\bwriteAuditLog\s*\(|\bwriteGuardedGovernanceAuditRow\s*\(|\bwriteAdaptive\w*AdminAuditEvent\s*\(|\bwriteReportReviewWorkspaceAuditEvent\s*\(|\bbuildWorkspaceMembershipEventDocData\s*\(/;
+// ---------- discovery (pure; also unit-tested on synthetic sources below) ----------
+type Sources = Map<string, string>;
+const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+
+function resolveConstants(sources: Sources): Map<string, string> {
+  const vals = new Map<string, string>();
+  for (const c of sources.values()) {
+    for (const m of c.matchAll(/const\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=;]+)?=\s*["']([A-Za-z0-9_]+)["']\s*(?:as const)?\s*;/g)) {
+      if (!vals.has(m[1])) vals.set(m[1], m[2]);
+    }
+  }
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const c of sources.values()) {
+      for (const m of c.matchAll(/const\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=;]+)?=\s*([A-Za-z_][A-Za-z0-9_]*)\s*;/g)) {
+        if (!vals.has(m[1]) && vals.has(m[2])) {
+          vals.set(m[1], vals.get(m[2])!);
+          changed = true;
+        }
+      }
+    }
+  }
+  return vals;
+}
+
+function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
+  const vals = resolveConstants(sources);
+  const unclassified = new Set<string>();
+  const dynamic = new Set<string>();
+  for (const [file, c] of sources) {
+    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*(["'`])([A-Za-z0-9_]+)\1\s*\)/g)) {
+      if (!audit.has(m[2]) && !nonAudit.has(m[2])) unclassified.add(m[2]);
+    }
+    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)/g)) {
+      const v = vals.get(m[1]);
+      if (v === undefined) dynamic.add(`${file}::${m[1]}`);
+      else if (!audit.has(v) && !nonAudit.has(v)) unclassified.add(v);
+    }
+  }
+  const aliases = [...vals].filter(([, v]) => audit.has(v)).map(([k]) => k);
+  const names = [...audit].map((n) => `["'\`]${n}["'\`]`);
+  const tokens = new RegExp([...names, ...aliases.map((a) => `\\b${a}\\b`)].join("|"));
+  const touching = [...sources].filter(([, c]) => tokens.test(c) || HELPERS.test(c)).map(([f]) => f).sort();
+  return { touching, unclassified: [...unclassified].sort(), dynamic, aliases };
+}
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -108,23 +202,62 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
-const code = (rel: string) => src(rel).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+const REPO: Sources = new Map([...walk("app"), ...walk("lib"), ...walk("scripts")].map((f) => [f, stripComments(fs.readFileSync(path.join(ROOT, f), "utf8"))]));
+const found = discover(REPO, AUDIT, NON_AUDIT);
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
-
-const TOUCHING = [...walk("app"), ...walk("lib")].filter((f) => AUDIT_TOUCH.test(code(f))).sort();
 const privacy = text(renderToStaticMarkup(<PrivacyPage />));
 
-describe("audit-write inventory is complete (discovery)", () => {
-  it("discovers a non-trivial set of audit writers", () => {
-    expect(TOUCHING.length).toBeGreaterThanOrEqual(40);
+describe("discovery is complete and fails closed", () => {
+  it("every collection name in the codebase is classified audit or non-audit (a new collection fails here)", () => {
+    expect(found.unclassified).toEqual([]);
   });
-  it("every file that touches an audit collection or writer is classified (a new writer fails here)", () => {
-    expect(TOUCHING.filter((f) => !(f in INVENTORY))).toEqual([]);
+  it("every dynamic collection(...) call site is reviewed (a new dynamic site fails here)", () => {
+    expect([...found.dynamic].filter((s) => !DYNAMIC_SITES.has(s)).sort()).toEqual([]);
+    expect([...DYNAMIC_SITES].filter((s) => !found.dynamic.has(s)).sort()).toEqual([]);
+  });
+  it("constant aliases of audit collections are resolved, including alias chains", () => {
+    expect(found.aliases).toEqual(
+      expect.arrayContaining(["GOVERNANCE_AUDIT_COLLECTION", "WORKSPACE_AUDIT_COLLECTION", "RUN_DELETION_JOBS_COLLECTION", "REPORT_REVIEW_EVENTS_COLLECTION"])
+    );
+  });
+  it("every file that touches an audit collection, alias or helper is classified (a new writer fails here)", () => {
+    expect(found.touching.length).toBeGreaterThanOrEqual(60);
+    expect(found.touching.filter((f) => !(f in INVENTORY))).toEqual([]);
   });
   it("no inventory entry is stale", () => {
-    expect(Object.keys(INVENTORY).filter((f) => !TOUCHING.includes(f))).toEqual([]);
+    expect(Object.keys(INVENTORY).filter((f) => !found.touching.includes(f))).toEqual([]);
+  });
+});
+
+describe("discovery detects new and aliased writers (negative tests on synthetic sources)", () => {
+  const base = (extra: [string, string][]) => new Map<string, string>([["lib/known.ts", 'db.collection("users").doc(x).get();'], ...extra]);
+  it("a writer that aliases an audit collection through a local constant", () => {
+    const r = discover(base([["lib/new.ts", 'const MY_LOG = "admin_audit_logs"; await db.collection(MY_LOG).add({ a: 1 });']]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("lib/new.ts");
+  });
+  it("a writer that uses a constant exported from another file, through an alias chain", () => {
+    const r = discover(
+      base([
+        ["lib/consts.ts", 'export const BASE_LOG = "workspaceMembershipEvents"; export const TEAM_LOG = BASE_LOG;'],
+        ["lib/writer.ts", 'import { TEAM_LOG } from "./consts"; await db.collection(TEAM_LOG).add({ runQuestion: q });'],
+      ]),
+      AUDIT,
+      NON_AUDIT
+    );
+    expect(r.touching).toEqual(expect.arrayContaining(["lib/consts.ts", "lib/writer.ts"]));
+  });
+  it("an indirect writer that only calls a shared audit helper", () => {
+    const r = discover(base([["lib/indirect.ts", "await writeAuditEvent(buildEvent(x));"]]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("lib/indirect.ts");
+  });
+  it("a brand-new collection name is reported as unclassified", () => {
+    const r = discover(base([["lib/newlog.ts", 'await db.collection("accessLog").add({ email });']]), AUDIT, NON_AUDIT);
+    expect(r.unclassified).toEqual(["accessLog"]);
+  });
+  it("a new dynamic collection(...) site is reported", () => {
+    const r = discover(base([["lib/dyn.ts", "await db.collection(name).add({});"]]), AUDIT, NON_AUDIT);
+    expect([...r.dynamic]).toEqual(["lib/dyn.ts::name"]);
   });
 });
 
@@ -136,31 +269,37 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
   it.each(Object.entries(DISCLOSURE))("%s is disclosed", (_k, phrase) => {
     expect(privacy).toContain(phrase);
   });
+  it("audit records are stated to have no automatic expiry, and no audit collection has a TTL", () => {
+    expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date and are not removed by account deletion.");
+    const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, "firestore.indexes.json"), "utf8")) as { fieldOverrides?: Array<{ collectionGroup: string; ttl?: boolean }> };
+    const ttl = (cfg.fieldOverrides ?? []).filter((f) => f.ttl).map((f) => f.collectionGroup);
+    for (const c of AUDIT) expect([c, ttl.includes(c)]).toEqual([c, false]);
+  });
 });
 
 describe("classification matches the code", () => {
   const withContent = Object.entries(INVENTORY).flatMap(([f, e]) => e.content.map((c) => [f, c] as const));
   it.each(withContent)("%s stores %s", (file, c) => {
-    expect(code(file)).toMatch(EVIDENCE[c]);
+    expect(REPO.get(file)).toMatch(EVIDENCE[c]);
   });
   it("the shared helpers cap the submitted question at 200 characters", () => {
-    expect(code("lib/governance/auditLog.ts")).toMatch(/event\.question\.trim\(\)\.substring\(0, 200\)/);
-    expect(code("lib/governance/governanceAuditRow.ts")).toMatch(/event\.question\.trim\(\)\.substring\(0, 200\)/);
+    expect(REPO.get("lib/governance/auditLog.ts")).toMatch(/event\.question\.trim\(\)\.substring\(0, 200\)/);
+    expect(REPO.get("lib/governance/governanceAuditRow.ts")).toMatch(/event\.question\.trim\(\)\.substring\(0, 200\)/);
   });
   it("workspace audit rows keep the full question (no truncation in the snapshot)", () => {
-    expect(code("lib/workspaces/reportReviewWorkspaceAudit.ts")).toMatch(/\? q : null;/);
+    expect(REPO.get("lib/workspaces/reportReviewWorkspaceAudit.ts")).toMatch(/\? q : null;/);
   });
-  it("comments reach admin_audit_logs uncut (no length cap on comment)", () => {
+  it("comments reach audit records uncut (no length cap on comment)", () => {
     for (const f of ["app/api/governance/review/route.ts", "app/api/governance/policy/route.ts", "app/api/admin/runs/[runId]/route.ts"]) {
-      expect(code(f)).not.toMatch(/comment[^;\n]{0,40}\.(substring|slice)\(/);
+      expect(REPO.get(f)).not.toMatch(/comment[^;\n]{0,40}\.(substring|slice)\(/);
     }
   });
   it("content-free writers pass no content field to an audit writer or event builder", () => {
-    const FORBIDDEN = /\b(question|runQuestion|claim|claimText|comment|conditions|runOwnerEmail|targetEmail|byEmail|fileName|projectName)\s*:/;
+    const FORBIDDEN = /\b(question|runQuestion|claim|claimText|comment|conditions|runOwnerEmail|targetEmail|byEmail|fileName|projectName|reason)\s*:/;
     const free = Object.entries(INVENTORY).filter(([, e]) => e.role === "writer" && e.content.length === 0);
-    expect(free.length).toBeGreaterThan(10);
+    expect(free.length).toBeGreaterThan(20);
     for (const [file] of free) {
-      const calls = code(file).match(/\b(writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData)\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
+      const calls = REPO.get(file)!.match(/\b(writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
       for (const call of calls) expect([file, call]).not.toEqual([file, expect.stringMatching(FORBIDDEN)]);
     }
   });
