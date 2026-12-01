@@ -21,10 +21,17 @@ describe("PC-1 D-1 account deletion", () => {
     expect(privacy).toContain("Ask us to delete your account, or specific content you have stored");
   });
   it("states the real scope of account deletion and every material record it leaves (MINOR-3)", () => {
-    expect(privacy).toContain("Deleting an account removes your sign-in and your profile.");
+    // R2-MAJOR-2 (owner ruling): a general rule plus non-exhaustive examples, in ConvergePanel's systems and at providers.
     expect(privacy).toContain(
-      "It does not by itself remove your other records: research runs, claim verifications, video verifications, review and governance records, workspace memberships and workspace activity records, audit entries, or the customer and payment records held by Stripe."
+      "Deleting an account removes your sign-in and your account profile. It does not automatically delete the other content, history and records linked to your account, whether held by ConvergePanel or by the service providers in section 6."
     );
+    expect(privacy).toContain("In ConvergePanel's systems these include, for example,");
+    for (const item of ["research runs", "claim verifications", "video verifications and failure records", "personal and team workspaces", "projects", "invitations and workspace activity records", "review and governance records", "audit entries", "deletion records"]) {
+      expect(privacy).toContain(item);
+    }
+    expect(privacy).toContain("Service providers keep their own copies, for example the customer and payment records held by Stripe");
+    expect(privacy).toContain("some, such as research runs, have a separate deletion process");
+    expect(src("lib/firestore/researchDeletion.ts")).toMatch(/export async function deleteResearchRun\(/);
     expect(privacy).not.toMatch(/delet\w* (your )?account[^.]*(removes|deletes|erases) (all|everything|associated)/i);
   });
   it("the stated scope matches the deletion route exactly: the auth user and users/{uid}, nothing else", () => {

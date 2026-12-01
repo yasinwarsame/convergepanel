@@ -59,9 +59,11 @@ describe("provider training wording (owner ruling B: qualified only)", () => {
 describe("Deep Research recipients (MAJOR-1)", () => {
   it("discloses OpenAI synthesis with Anthropic fallback, sending the question and the models' answers", () => {
     expect(privacy).toContain(
-      "To build the combined report, your question and the selected models' answers are sent to OpenAI, with Anthropic used if that fails."
+      "For the combined report on a standard run, your question, your context and the selected models' answers are sent to OpenAI, with Anthropic used if that fails."
     );
-    expect(privacy).toContain("Deep Research can also send content to providers you did not select");
+    expect(privacy).toContain(
+      "Deep Research can also send your question, any context you add and the models' answers to providers you did not select, depending on how the run is processed."
+    );
   });
   it("the combined report is built server-side by OpenAI, falling back to Anthropic", () => {
     const route = src("app/api/synthesize-panel/route.ts");
@@ -69,6 +71,10 @@ describe("Deep Research recipients (MAJOR-1)", () => {
     expect(route).toMatch(/chat\.completions\.create\(/);
     expect(route).toMatch(/new Anthropic\(/);
     expect(route).toMatch(/CLAUDE_SYNTHESIS_MODEL = "claude-/);
+  });
+  it("the synthesis payload carries the user's context: question is composed with questionContext (R2-MAJOR-1)", () => {
+    expect(src("lib/synthesis/authoritativeRunInputs.ts")).toMatch(/question: composeSynthesisQuestion\(question, questionContext\)/);
+    expect(src("app/api/synthesize-panel/route.ts")).toMatch(/authoritative\.value\.question/);
   });
   it("the combined report is triggered automatically for non-adaptive runs with at least two answers", () => {
     expect(src("app/page.tsx")).toMatch(/successfulCount >= 2 && !\(data as any\)\.adaptive\)[\s\S]{0,300}generateSynthesisAutomatically\(/);
@@ -86,11 +92,12 @@ describe("Deep Research recipients (MAJOR-1)", () => {
   });
   it("describes DeepSeek as configuration-dependent and not configured today", () => {
     expect(privacy).toContain(
-      "Our software can also send a question to DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not configured in our service today."
+      "Our software also supports sending your question and context to DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not configured in our service today."
     );
   });
   it("the DeepSeek backup is gated on DEEPSEEK_API_KEY from the environment, and only in the Deep Research panel", () => {
     expect(src("lib/panel.ts")).toMatch(/const dsKey = DEEPSEEK_API_KEY;\s*if \(!dsKey\) \{/);
+    expect(src("lib/panel.ts")).toMatch(/callDeepSeek\(question, modelId, dsKey, context\)/);
     expect(src("lib/env.ts")).toMatch(/export const DEEPSEEK_API_KEY = process\.env\.DEEPSEEK_API_KEY;/);
     const callers = filesMatching([...listFiles("lib"), ...listFiles("app")], /callDeepSeek\(/).filter((f) => !f.endsWith("connectors/deepseek.ts"));
     expect(callers).toEqual(["lib/panel.ts"]);
@@ -117,7 +124,7 @@ describe("processors match the deployed integrations", () => {
   });
   it("PostHog: account ID, usage, errors, billing, category only; no question or claim text; no recording", () => {
     expect(privacy).toContain(
-      "PostHog receives your account ID, which features you use, browser error reports, subscription and plan events, and the category of a research question, but not the text of your questions or claims."
+      "PostHog receives your account ID, your IP address and browser information, the pages you visit and which features you use, browser error reports, subscription and plan events, and the category of a research question, but not the text of your questions or claims."
     );
     expect(privacy).toContain("Page text is masked and session recording is off.");
     const ph = src("components/PostHogProvider.tsx");
@@ -125,20 +132,39 @@ describe("processors match the deployed integrations", () => {
     expect(ph).toMatch(/mask_all_text:\s*true/);
     expect(ph).toMatch(/capture_exceptions:\s*true/);
     for (const rel of ["app/login/page.tsx", "app/signup/page.tsx"]) expect(src(rel)).toMatch(/posthog\.identify\(user\.uid\);/);
+    expect(src("lib/telemetry/analyticsProxy.ts")).toMatch(/"user-agent", "x-forwarded-for"/);
+    expect(ph).toMatch(/capture_pageleave:\s*true/);
     expect(src("lib/adaptiveSchema/analytics.ts")).not.toMatch(/\b(question|claim|query|claimText|rawText)\s*:/);
   });
-  it("names Vercel, Resend and Microsoft 365", () => {
+  it("names Vercel, and the real senders of each email: Firebase (auth), Resend (invitations), Microsoft 365 (support)", () => {
     expect(privacy).toMatch(/Vercel: Hosting/);
-    expect(privacy).toContain("Resend sends account and service emails");
-    expect(privacy).toContain("Microsoft 365 handles email you send to support");
+    expect(privacy).toContain("Firebase (Google) sends verification and password-reset emails; Resend sends workspace invitation emails, including the invitee's address; Microsoft 365 handles email you send to support.");
+    expect(privacy).not.toMatch(/Resend sends account/i);
+    expect(src("lib/client/emailVerificationSend.ts")).toMatch(/sendEmailVerification\(/);
+    expect(src("app/reset-password/page.tsx")).toMatch(/sendPasswordResetEmail\(/);
+    const resendUsers = filesMatching([...listFiles("lib"), ...listFiles("app")], /api\.resend\.com|from "resend"|RESEND_API_KEY/).filter((f) => f !== "lib/env.ts");
+    expect(resendUsers).toEqual(["lib/email/workspaceInvitations.ts"]);
+  });
+});
+
+describe("claim record contents (round-2 MINOR-4)", () => {
+  it("the stored claim record includes the counts-only audit bundle that the policy now discloses", () => {
+    expect(privacy).toContain("a technical record of how the check ran (counts, statuses and scores)");
+    expect(src("lib/firestore/verifications.ts")).toMatch(/auditBundle: AuditBundle;/);
+    expect(src("lib/verification/auditBundle.ts")).toMatch(/claimCharCount: number;/);
   });
 });
 
 describe("audit retention (MAJOR-2)", () => {
-  it("discloses both audit patterns, no automatic expiry, and that account deletion does not remove them", () => {
+  it("discloses every audit content class, no automatic expiry, and that account deletion does not remove them", () => {
     expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date and are not removed by account deletion.");
-    expect(privacy).toContain("some audit entries include the first 200 characters of what you submitted and your account email address");
-    expect(privacy).toContain("audit entries for team workspaces can include your full research question");
+    expect(privacy).toContain("Not every entry holds every item, but today audit entries can include");
+    expect(privacy).toContain("the first 200 characters of a question or claim you submitted");
+    expect(privacy).toContain("email addresses and account identifiers");
+    expect(privacy).toContain("your full research question (in team workspace entries)");
+    expect(privacy).toContain("review and policy comments in full");
+    expect(privacy).toContain("video file names and video details");
+    expect(privacy).toContain("project names");
     expect(privacy).not.toMatch(/audit entries[^.]*(expire|deleted after|kept for (a|up to)|limited period)/i);
     expect(privacy).not.toMatch(/limited excerpts?/i);
   });

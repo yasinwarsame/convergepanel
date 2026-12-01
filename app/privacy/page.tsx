@@ -46,7 +46,8 @@ export default function PrivacyPage() {
             let you reopen them later. For Deep Research, this includes your question, any context you add, the answers
             the AI models return (shortened for storage when they are very long), the combined report and, where they
             apply, the review and governance records for the run. For Claim Verification, it includes the claim you
-            submit (up to 2,000 characters) and each AI model&apos;s structured result. This policy does not promise
+            submit (up to 2,000 characters), each AI model&apos;s structured result and a technical record of how the
+            check ran (counts, statuses and scores). This policy does not promise
             that this content is deleted within any fixed period. For Video Verification, see section 5.
           </p>
         </section>
@@ -107,7 +108,7 @@ export default function PrivacyPage() {
             When you use video verification, your video file is processed in your browser. ConvergePanel
             does not upload, store, or retain your complete video files on our servers. Only extracted
             frame images are transmitted to our servers for the duration of the analysis request. Frame
-            data is sent to third-party AI model providers (including OpenAI, Anthropic, and Google) for
+            data is sent to OpenAI, Anthropic and Google for every video, whichever models you select, for
             analysis and is subject to their respective privacy policies. After analysis is complete,
             frame data is discarded. We store the analysis results, the file name you selected, the video
             metadata your browser provides, each AI model&apos;s verdict and findings, and your account email
@@ -138,13 +139,14 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-cp-text">AI Model Providers:</strong> Your questions, and any context you
               add, are sent to the AI providers you select: OpenAI, Anthropic, Google (Gemini), X.AI and
-              Perplexity. Deep Research can also send content to providers you did not select, depending on how the run
-              is processed. To build the combined report, your question and the selected models&apos; answers are sent
-              to OpenAI, with Anthropic used if that fails. When a run uses our structured result formats instead, your
-              question is sent to Google (Gemini) to classify it, and your question and the models&apos; answers are sent
-              to Google (Gemini) to compare and summarise them. Our software can also send a question to DeepSeek as a
-              backup when a selected provider fails, but only if that backup is configured; it is not configured in our
-              service today. We send this content through our business API accounts. How each provider processes and
+              Perplexity. Deep Research can also send your question, any context you add and the models&apos; answers to
+              providers you did not select, depending on how the run is processed. For the combined report on a
+              standard run, your question, your context and the selected models&apos; answers are sent to OpenAI, with
+              Anthropic used if that fails. When a run uses our structured result formats instead, your question is sent
+              to Google (Gemini) to classify it, and your question and the models&apos; answers are sent to Google
+              (Gemini) to compare and summarise them. Our software also supports sending your question and context to
+              DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not
+              configured in our service today. We send this content through our business API accounts. How each provider processes and
               retains it, and whether it may be used for training, is governed by that provider&apos;s terms and our
               account settings with that provider. For Google (Gemini), we use the paid service, under which Google
               states that it does not use prompts to improve its products. For X.AI, our account is not enrolled in
@@ -176,16 +178,18 @@ export default function PrivacyPage() {
               </a>
             </li>
             <li>
-              <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog receives your account ID,
-              which features you use, browser error reports, subscription and plan events, and the category of a
-              research question, but not the text of your questions or claims. Page text is masked and session recording
+              <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog receives your account ID, your
+              IP address and browser information, the pages you visit and which features you use, browser error reports,
+              subscription and plan events, and the category of a research question, but not the text of your questions
+              or claims. Page text is masked and session recording
               is off.{" "}
               <a href="https://posthog.com/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 PostHog Privacy Policy
               </a>
             </li>
             <li>
-              <strong className="text-cp-text">Email:</strong> Resend sends account and service emails; Microsoft 365
+              <strong className="text-cp-text">Email:</strong> Firebase (Google) sends verification and password-reset
+              emails; Resend sends workspace invitation emails, including the invitee&apos;s address; Microsoft 365
               handles email you send to support.{" "}
               <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 Resend Privacy Policy
@@ -222,13 +226,24 @@ export default function PrivacyPage() {
             <li>Opt out of non-essential communications</li>
           </ul>
           <p className="text-cp-muted mb-3">
-            Deleting an account removes your sign-in and your profile. It does not by itself remove your other
-            records: research runs, claim verifications, video verifications, review and governance records,
-            workspace memberships and workspace activity records, audit entries, or the customer and payment records
-            held by Stripe. Ask us to delete those as well, and we will tell you what can be removed. Audit entries
-            kept for governance and security have no automatic expiry date and are not removed by account deletion.
-            Today, some audit entries include the first 200 characters of what you submitted and your account email
-            address, and audit entries for team workspaces can include your full research question. Deleted data can also remain in our database backups and point-in-time recovery
+            Deleting an account removes your sign-in and your account profile. It does not automatically delete the
+            other content, history and records linked to your account, whether held by ConvergePanel or by the service
+            providers in section 6. In ConvergePanel&apos;s systems these include, for example, your research runs,
+            claim verifications, video verifications and failure records, personal and team workspaces, projects,
+            memberships, invitations and workspace activity records, review and governance records, audit entries and
+            deletion records. Service providers keep their own copies, for example the customer and payment records held
+            by Stripe and the data described in section 6. Ask us to delete these as well: some, such as research runs,
+            have a separate deletion process, and we will tell you what can be removed and what remains.
+          </p>
+          <p className="text-cp-muted mb-3">
+            Audit entries kept for governance and security have no automatic expiry date and are not removed by account
+            deletion. Not every entry holds every item, but today audit entries can include the first 200 characters of
+            a question or claim you submitted, email addresses and account identifiers, your full research question
+            (in team workspace entries), review and policy comments in full, video file names and video details, and
+            project names.
+          </p>
+          <p className="text-cp-muted mb-3">
+            Deleted data can also remain in our database backups and point-in-time recovery
             copies for up to 7 days after deletion. That 7-day period applies only to those backup copies, not to the
             records above or to copies held by AI providers.
           </p>

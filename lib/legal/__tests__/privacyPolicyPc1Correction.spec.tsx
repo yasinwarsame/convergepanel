@@ -61,7 +61,8 @@ describe("PC-1 rendered pages", () => {
       "For Deep Research, this includes your question, any context you add, the answers the AI models return (shortened for storage when they are very long), the combined report and, where they apply, the review and governance records for the run."
     );
     expect(privacy).toContain(
-      "For Claim Verification, it includes the claim you submit (up to 2,000 characters) and each AI model's structured result."
+      // Owner ruling 2026-12-01 (round-2 MINOR-4): the stored audit bundle is now disclosed; expected value updated.
+      "For Claim Verification, it includes the claim you submit (up to 2,000 characters), each AI model's structured result and a technical record of how the check ran (counts, statuses and scores)."
     );
   });
 
