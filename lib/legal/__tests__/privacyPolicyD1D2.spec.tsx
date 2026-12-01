@@ -20,17 +20,26 @@ describe("PC-1 D-1 account deletion", () => {
     expect(privacy).not.toMatch(/Delete your account and associated data/i);
     expect(privacy).toContain("Ask us to delete your account, or specific content you have stored");
   });
-  it("states the real scope of account deletion", () => {
+  it("states the real scope of account deletion and every material record it leaves (MINOR-3)", () => {
     expect(privacy).toContain("Deleting an account removes your sign-in and your profile.");
-    expect(privacy).toContain("It does not by itself remove research runs, verifications or review records you created");
+    expect(privacy).toContain(
+      "It does not by itself remove your other records: research runs, claim verifications, video verifications, review and governance records, workspace memberships and workspace activity records, audit entries, or the customer and payment records held by Stripe."
+    );
+    expect(privacy).not.toMatch(/delet\w* (your )?account[^.]*(removes|deletes|erases) (all|everything|associated)/i);
   });
-  it("the stated scope matches the staff deletion route (auth user + profile document only)", () => {
+  it("the stated scope matches the deletion route exactly: the auth user and users/{uid}, nothing else", () => {
     const route = src("app/api/admin/users/[uid]/route.ts");
-    expect(route).toMatch(/deleteUser\(/);
-    expect(route).not.toMatch(/collection\(["']runs["']\)[\s\S]{0,200}\.delete\(/);
+    expect(route.match(/adminAuth\.deleteUser\(uid\)/g)).toHaveLength(1);
+    const deletes = route.match(/\.delete\(\)/g) ?? [];
+    expect(deletes).toHaveLength(1);
+    expect(route).toMatch(/adminDb\.collection\("users"\)\.doc\(uid\)\.delete\(\)/);
+    expect(route).not.toMatch(/recursiveDelete|stripe\.customers\.del|collection\("(runs|verifications|videoVerifications|workspaceMemberships|workspaceMembershipEvents|admin_audit_logs)"\)[\s\S]{0,200}\.delete\(/);
   });
-  it("makes no fixed deletion period promise", () => {
-    expect(privacy).not.toMatch(/within \d+ (days|hours)/i);
+  it("makes no fixed deletion period promise (digits or words, days/hours/weeks/months)", () => {
+    expect(privacy).not.toMatch(
+      /\b(deleted|removed|erased|purged)\s+(within|after|in)\s+(\d+|a|an|one|two|seven|thirty)\s*-?\s*(days?|hours?|weeks?|months?)\b/i
+    );
+    expect(privacy).not.toMatch(/within (\d+|a|one|seven|thirty) (days?|hours?|weeks?|months?)/i);
   });
 });
 
@@ -44,5 +53,9 @@ describe("PC-1 D-2 AI model providers", () => {
   });
   it("the claim panel really includes Gemini", () => {
     expect(src("lib/connectors/index.ts")).toMatch(/gemini:\s*callGemini/);
+  });
+  it("the Deep Research adaptive path really calls Gemini whatever models were selected", () => {
+    expect(src("lib/adaptiveSchema/classifier.ts")).toMatch(/callGemini\(trimmedQuery, null, GEMINI_API_KEY/);
+    expect(src("app/api/run-panel/route.ts")).toMatch(/if \(adaptiveSchemasAdmission\.admitted\) \{[\s\S]{0,200}planAdaptiveRun\(trimmedQuestion, selectedModels/);
   });
 });

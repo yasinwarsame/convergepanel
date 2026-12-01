@@ -27,13 +27,19 @@ describe("PC-1 rendered pages", () => {
     // period may be stated. Every 7-day sentence must be about backups or point-in-time recovery, may not mention logs
     // or promise deletion within 7 days, and may name audit entries, account records or AI providers only to exclude
     // them ("applies only to ... not to ...").
-    const sevenDay = privacy.split(/(?<=\.)\s+/).filter((s) => /\b(7|seven)[ -]days?\b/i.test(s));
+    // MINOR-4 hardening: clauses are split on every sentence or clause boundary (. ; : ! ?), not only on ". ", so a
+    // second retention claim cannot hide inside one sentence; "deleted/removed/erased/purged after|within", "purged" and
+    // week-based periods are banned in any 7-day clause.
+    const clauses = privacy.split(/(?<=[.;:!?])\s+/);
+    const sevenDay = clauses.filter((s) => /\b(7|seven)[ -]days?\b/i.test(s));
     expect(sevenDay.length).toBeGreaterThan(0);
     for (const s of sevenDay) {
       expect(s).toMatch(/\bbackups?\b|point-in-time recovery|backup copies/i);
-      expect(s).not.toMatch(/\blogs?\b|\b(deleted|removed|erased) within\b|\ball (of )?your\b|\beverything\b/i);
+      expect(s).not.toMatch(/\blogs?\b|\b(deleted|removed|erased|purged) (within|after)\b|\bpurged\b|\bweeks?\b|\ball (of )?your\b|\beverything\b/i);
       if (/audit entries|account records?|AI providers?/i.test(s)) expect(s).toMatch(/applies only to .* not to /i);
     }
+    // No week-based retention claim anywhere (a week is the same 7 days in other words).
+    expect(privacy).not.toMatch(/\b(a|one) week\b|\bweekly\b/i);
   });
 
   it("states the 7-day period for backups and point-in-time recovery only, distinct from other records", () => {

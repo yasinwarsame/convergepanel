@@ -1,6 +1,8 @@
 /**
- * PR #342 release candidate (owner directive 2026-12-01, Track B). PROPOSED, not committed.
- * Each public statement is pinned to the code that makes it true, so the policy cannot drift from Production.
+ * PR #342 (owner directives 2026-12-01). Every public statement on the Privacy Policy about processors, Deep Research
+ * recipients, audit retention and training is pinned to the code that makes it true, so the policy cannot drift from
+ * Production. Code-side invariants stay even where they would also pass against the old policy: they fail if the code
+ * changes underneath the policy.
  */
 import fs from "fs";
 import path from "path";
@@ -12,17 +14,28 @@ const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 const privacy = text(renderToStaticMarkup(<PrivacyPage />));
+const listFiles = (dir: string): string[] =>
+  fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory()
+      ? e.name === "__tests__" || e.name === "node_modules"
+        ? []
+        : listFiles(path.join(dir, e.name))
+      : /\.tsx?$/.test(e.name)
+        ? [path.join(dir, e.name)]
+        : []
+  );
+const filesMatching = (files: string[], re: RegExp) => files.filter((rel) => re.test(src(rel)));
 
-describe("own-use training commitment", () => {
-  it("states ConvergePanel does not train or fine-tune on submitted content", () => {
+describe("own-use training commitment, kept separate from providers", () => {
+  it("states ConvergePanel's own policy and says it does not describe the providers", () => {
     expect(privacy).toContain(
       "ConvergePanel does not use the content you submit, or the results, to train or fine-tune AI models. This is our own policy. It does not describe the AI providers"
     );
   });
-  it("is backed by the absence of any training or fine-tuning code path", () => {
-    for (const rel of ["lib/connectors/chatgpt.ts", "lib/connectors/claude.ts", "lib/connectors/gemini.ts", "lib/connectors/grok.ts", "lib/connectors/perplexity.ts"]) {
-      expect(src(rel)).not.toMatch(/fine[_-]?tun|training_file|\/v1\/files/i);
-    }
+  it("no training or fine-tuning code path exists in any provider caller", () => {
+    const files = [...listFiles("lib/connectors"), ...listFiles("lib/adaptiveSchema"), "app/api/synthesize-panel/route.ts", "lib/panel.ts"];
+    expect(files.length).toBeGreaterThan(10);
+    expect(filesMatching(files, /fine[_-]?tun(e|ing)|training_file|\/v1\/files|\/fine_tuning\//i)).toEqual([]);
   });
 });
 
@@ -31,7 +44,6 @@ describe("provider training wording (owner ruling B: qualified only)", () => {
     expect(privacy).toContain(
       "How each provider processes and retains it, and whether it may be used for training, is governed by that provider's terms and our account settings with that provider."
     );
-    expect(privacy).toContain("These providers may log and retain requests under their own policies");
   });
   it("states only the verified Gemini and X.AI facts", () => {
     expect(privacy).toContain("For Google (Gemini), we use the paid service, under which Google states that it does not use prompts to improve its products.");
@@ -44,19 +56,76 @@ describe("provider training wording (owner ruling B: qualified only)", () => {
   });
 });
 
+describe("Deep Research recipients (MAJOR-1)", () => {
+  it("discloses OpenAI synthesis with Anthropic fallback, sending the question and the models' answers", () => {
+    expect(privacy).toContain(
+      "To build the combined report, your question and the selected models' answers are sent to OpenAI, with Anthropic used if that fails."
+    );
+    expect(privacy).toContain("Deep Research can also send content to providers you did not select");
+  });
+  it("the combined report is built server-side by OpenAI, falling back to Anthropic", () => {
+    const route = src("app/api/synthesize-panel/route.ts");
+    expect(route).toMatch(/new OpenAI\(/);
+    expect(route).toMatch(/chat\.completions\.create\(/);
+    expect(route).toMatch(/new Anthropic\(/);
+    expect(route).toMatch(/CLAUDE_SYNTHESIS_MODEL = "claude-/);
+  });
+  it("the combined report is triggered automatically for non-adaptive runs with at least two answers", () => {
+    expect(src("app/page.tsx")).toMatch(/successfulCount >= 2 && !\(data as any\)\.adaptive\)[\s\S]{0,300}generateSynthesisAutomatically\(/);
+  });
+  it("discloses the Gemini path: question only to classify; question and answers to compare and summarise", () => {
+    expect(privacy).toContain("your question is sent to Google (Gemini) to classify it");
+    expect(privacy).toContain("your question and the models' answers are sent to Google (Gemini) to compare and summarise them");
+  });
+  it("the Gemini classifier receives only the question; comparison and synthesis receive the answers", () => {
+    expect(src("lib/adaptiveSchema/classifier.ts")).toMatch(/callGemini\(trimmedQuery, null, GEMINI_API_KEY/);
+    expect(src("lib/adaptiveSchema/biasDetection.ts")).toContain("callGemini(`Question: \"${question}\"\\n\\n${responsesBlock}`");
+    for (const rel of ["lib/adaptiveSchema/alignment.ts", "lib/adaptiveSchema/coverageAudit.ts", "lib/adaptiveSchema/synthesisReport.ts"]) {
+      expect(src(rel)).toMatch(/callGemini\(userMessage, null, GEMINI_API_KEY/);
+    }
+  });
+  it("describes DeepSeek as configuration-dependent and not configured today", () => {
+    expect(privacy).toContain(
+      "Our software can also send a question to DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not configured in our service today."
+    );
+  });
+  it("the DeepSeek backup is gated on DEEPSEEK_API_KEY from the environment, and only in the Deep Research panel", () => {
+    expect(src("lib/panel.ts")).toMatch(/const dsKey = DEEPSEEK_API_KEY;\s*if \(!dsKey\) \{/);
+    expect(src("lib/env.ts")).toMatch(/export const DEEPSEEK_API_KEY = process\.env\.DEEPSEEK_API_KEY;/);
+    const callers = filesMatching([...listFiles("lib"), ...listFiles("app")], /callDeepSeek\(/).filter((f) => !f.endsWith("connectors/deepseek.ts"));
+    expect(callers).toEqual(["lib/panel.ts"]);
+    expect(src("lib/verification/runClaimVerificationPanel.ts")).not.toMatch(/deepseek|from "@\/lib\/panel"/i);
+  });
+});
+
 describe("processors match the deployed integrations", () => {
-  it("names Sentry with the masking that the client config enforces", () => {
-    expect(privacy).toContain("all on-screen text and inputs masked");
+  it("Sentry: replay rates and masking stated as configured, and no account identity", () => {
+    expect(privacy).toContain("browser session recordings of about 5% of sessions plus every session in which an error occurs");
+    expect(privacy).toContain("Recordings mask all on-screen text and inputs and do not include network request or response contents");
+    expect(privacy).toContain("We do not send your account identity to Sentry.");
+    expect(privacy).not.toMatch(/small sample of browser session recordings/i);
     const client = src("instrumentation-client.ts");
+    expect(client).toMatch(/replaysSessionSampleRate:\s*0\.05/);
+    expect(client).toMatch(/replaysOnErrorSampleRate:\s*1\.0/);
     expect(client).toMatch(/maskAllText:\s*true/);
     expect(client).toMatch(/maskAllInputs:\s*true/);
     expect(client).toMatch(/networkDetailAllowUrls:\s*\[\]/);
+    for (const rel of ["instrumentation-client.ts", "sentry.server.config.ts", "sentry.edge.config.ts"]) {
+      expect(src(rel)).toMatch(/sendDefaultPii:\s*false/);
+    }
+    expect(filesMatching([...listFiles("lib"), ...listFiles("app"), ...listFiles("components")], /Sentry\.setUser\(/)).toEqual([]);
   });
-  it("names PostHog as not recording sessions, matching the provider config", () => {
-    expect(privacy).toContain("it does not record your sessions");
+  it("PostHog: account ID, usage, errors, billing, category only; no question or claim text; no recording", () => {
+    expect(privacy).toContain(
+      "PostHog receives your account ID, which features you use, browser error reports, subscription and plan events, and the category of a research question, but not the text of your questions or claims."
+    );
+    expect(privacy).toContain("Page text is masked and session recording is off.");
     const ph = src("components/PostHogProvider.tsx");
     expect(ph).toMatch(/disable_session_recording:\s*true/);
     expect(ph).toMatch(/mask_all_text:\s*true/);
+    expect(ph).toMatch(/capture_exceptions:\s*true/);
+    for (const rel of ["app/login/page.tsx", "app/signup/page.tsx"]) expect(src(rel)).toMatch(/posthog\.identify\(user\.uid\);/);
+    expect(src("lib/adaptiveSchema/analytics.ts")).not.toMatch(/\b(question|claim|query|claimText|rawText)\s*:/);
   });
   it("names Vercel, Resend and Microsoft 365", () => {
     expect(privacy).toMatch(/Vercel: Hosting/);
@@ -65,14 +134,32 @@ describe("processors match the deployed integrations", () => {
   });
 });
 
-describe("audit and backup accuracy (D-1)", () => {
-  it("does not claim audit entries are kept only for a limited period", () => {
-    expect(privacy).not.toMatch(/audit entries[^.]*limited period/i);
-    expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date and are not removed by these deletions.");
-    expect(privacy).not.toMatch(/audit entries[^.]*(expire|deleted after|kept for (a|up to))/i);
+describe("audit retention (MAJOR-2)", () => {
+  it("discloses both audit patterns, no automatic expiry, and that account deletion does not remove them", () => {
+    expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date and are not removed by account deletion.");
+    expect(privacy).toContain("some audit entries include the first 200 characters of what you submitted and your account email address");
+    expect(privacy).toContain("audit entries for team workspaces can include your full research question");
+    expect(privacy).not.toMatch(/audit entries[^.]*(expire|deleted after|kept for (a|up to)|limited period)/i);
+    expect(privacy).not.toMatch(/limited excerpts?/i);
   });
-  it("the 200-character excerpt matches the pinned audit writer", () => {
-    expect(privacy).toContain("a short excerpt (up to 200 characters) of what you submitted");
-    expect(src("lib/governance/auditLog.ts")).toMatch(/substring\(0,\s*200\)/);
+  it("every admin_audit_logs writer that carries submitted text cuts it to 200 characters", () => {
+    expect(src("lib/governance/auditLog.ts")).toMatch(/question\.trim\(\)\.substring\(0, 200\)/);
+    expect(src("lib/governance/governanceAuditRow.ts")).toMatch(/question\.trim\(\)\.substring\(0, 200\)/);
+    expect(src("app/api/admin/runs/[runId]/route.ts")).toMatch(/String\(prev\.question \?\? prev\.claim \?\? prev\.query \?\? ""\)\.slice\(0, 200\)/);
+    expect(src("app/api/governance/audit/backfill/route.ts")).toMatch(/String\(data\.question \?\? data\.claim \?\? ""\)\.slice\(0, 200\)/);
+  });
+  it("workspace audit rows store the full question, untruncated", () => {
+    const snap = src("lib/workspaces/reportReviewWorkspaceAudit.ts");
+    expect(snap).toMatch(/export const WORKSPACE_AUDIT_COLLECTION = "workspaceMembershipEvents";/);
+    expect(snap).toMatch(/return typeof q === "string" && q\.trim\(\)\.length > 0 \? q : null;/);
+    expect(src("lib/firestore/teamRunSnapshots.ts")).toMatch(/runQuestion: built\.payload\.question as string/);
+    expect(src("lib/projects/setTeamRunAssignee.ts")).toMatch(/runQuestion: safeRunQuestion\(runData\.question\)/);
+  });
+  it("audit collections have no TTL policy in the Firestore configuration", () => {
+    const cfg = JSON.parse(src("firestore.indexes.json")) as { fieldOverrides?: Array<{ collectionGroup: string; ttl?: boolean; indexes?: unknown }> };
+    const ttl = (cfg.fieldOverrides ?? []).filter((f) => f.ttl).map((f) => f.collectionGroup);
+    expect(ttl).toContain("admin_sessions");
+    expect(ttl).not.toContain("admin_audit_logs");
+    expect(ttl).not.toContain("workspaceMembershipEvents");
   });
 });

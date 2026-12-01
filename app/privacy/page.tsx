@@ -37,8 +37,9 @@ export default function PrivacyPage() {
             <li><strong className="text-cp-text">Technical Data:</strong> IP address, browser type, device information (for security and debugging)</li>
           </ul>
           {/* PC-1 (owner PP-01, 2026-11-25): replaces the false "we do not store the questions you ask or the AI responses"
-              sentence. Each statement is traced in the PR body and evidence 2026-11-24-api1-prerequisites/06. It makes no
-              claim about logs, deletion, retention periods or provider training: those belong to the full rewrite (#328). */}
+              sentence. Each statement is traced in the PR body and evidence 2026-11-24-api1-prerequisites/06. This paragraph
+              makes no deletion promise; deletion, audit retention, backups, processors and training are stated in sections
+              3, 6 and 8, each pinned to code by the lib/legal specs. */}
           <p className="text-cp-muted">
             <strong className="text-cp-text">Content you submit and the results.</strong> We store the content you
             submit and the results the AI models return, so that we can provide your research history and reports and
@@ -137,9 +138,13 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-cp-text">AI Model Providers:</strong> Your questions, and any context you
               add, are sent to the AI providers you select: OpenAI, Anthropic, Google (Gemini), X.AI and
-              Perplexity. For Deep Research, Google&apos;s Gemini is also used to classify, compare and summarise
-              results, so your question and the other models&apos; answers are sent to Google even when you did not
-              select Gemini. We send this content through our business API accounts. How each provider processes and
+              Perplexity. Deep Research can also send content to providers you did not select, depending on how the run
+              is processed. To build the combined report, your question and the selected models&apos; answers are sent
+              to OpenAI, with Anthropic used if that fails. When a run uses our structured result formats instead, your
+              question is sent to Google (Gemini) to classify it, and your question and the models&apos; answers are sent
+              to Google (Gemini) to compare and summarise them. Our software can also send a question to DeepSeek as a
+              backup when a selected provider fails, but only if that backup is configured; it is not configured in our
+              service today. We send this content through our business API accounts. How each provider processes and
               retains it, and whether it may be used for training, is governed by that provider&apos;s terms and our
               account settings with that provider. For Google (Gemini), we use the paid service, under which Google
               states that it does not use prompts to improve its products. For X.AI, our account is not enrolled in
@@ -162,15 +167,19 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-cp-text">Sentry:</strong> Error and performance monitoring. Sentry receives error
-              reports, a sample of performance data and a small sample of browser session recordings, with request
-              contents removed and all on-screen text and inputs masked.{" "}
+              reports, a sample of performance data, and browser session recordings of about 5% of sessions plus every
+              session in which an error occurs. Recordings mask all on-screen text and inputs and do not include network
+              request or response contents, and error reports have request contents removed. We do not send your account
+              identity to Sentry.{" "}
               <a href="https://sentry.io/privacy/" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 Sentry Privacy Policy
               </a>
             </li>
             <li>
-              <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog records which features are
-              used, with page text masked; it does not record your sessions.{" "}
+              <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog receives your account ID,
+              which features you use, browser error reports, subscription and plan events, and the category of a
+              research question, but not the text of your questions or claims. Page text is masked and session recording
+              is off.{" "}
               <a href="https://posthog.com/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 PostHog Privacy Policy
               </a>
@@ -213,11 +222,13 @@ export default function PrivacyPage() {
             <li>Opt out of non-essential communications</li>
           </ul>
           <p className="text-cp-muted mb-3">
-            Deleting an account removes your sign-in and your profile. It does not by itself remove research
-            runs, verifications or review records you created; ask us to delete those as well, and we will tell
-            you what can be removed. Audit entries kept for governance and security have no automatic expiry date
-            and are not removed by these deletions. Today they can include a short excerpt (up to 200 characters) of
-            what you submitted. Deleted data can also remain in our database backups and point-in-time recovery
+            Deleting an account removes your sign-in and your profile. It does not by itself remove your other
+            records: research runs, claim verifications, video verifications, review and governance records,
+            workspace memberships and workspace activity records, audit entries, or the customer and payment records
+            held by Stripe. Ask us to delete those as well, and we will tell you what can be removed. Audit entries
+            kept for governance and security have no automatic expiry date and are not removed by account deletion.
+            Today, some audit entries include the first 200 characters of what you submitted and your account email
+            address, and audit entries for team workspaces can include your full research question. Deleted data can also remain in our database backups and point-in-time recovery
             copies for up to 7 days after deletion. That 7-day period applies only to those backup copies, not to the
             records above or to copies held by AI providers.
           </p>
