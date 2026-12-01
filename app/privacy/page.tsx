@@ -84,10 +84,14 @@ export default function PrivacyPage() {
           </p>
           <ul className="list-disc list-inside text-cp-muted space-y-1 mb-3">
             <li>
-              <strong className="text-cp-text">Selected text:</strong> When you trigger the context menu action,
-              the highlighted text is passed in the address fragment (the part after &quot;#&quot;, which browsers do not
-              send to the server) to convergepanel.com in a new tab.
-              It is not sent anywhere else and is not stored by the extension itself.
+              <strong className="text-cp-text">Selected text:</strong> In version 1.0.0 of the extension (the version
+              prepared for the Chrome Web Store), when you use the right-click action or the extension&apos;s popup, the
+              highlighted text is placed in the web address of a new convergepanel.com tab as a URL parameter
+              (&quot;?text=&quot;). It therefore reaches our servers as part of that address and may be saved in your
+              browser history. Our analytics and error monitoring remove it from the address before they record the
+              page. Whether our hosting provider&apos;s request logs keep it, and for how long, is not yet verified. A
+              newer version that passes the text in the address fragment (the part after &quot;#&quot;, which browsers
+              do not send to servers) has not been released. The extension does not send the text anywhere else.
             </li>
             <li>
               <strong className="text-cp-text">No background collection:</strong> The extension does not
@@ -95,9 +99,11 @@ export default function PrivacyPage() {
               unless you explicitly initiate a verification.
             </li>
             <li>
-              <strong className="text-cp-text">Local storage:</strong> The extension temporarily stores
-              the selected text and a timestamp in <code>chrome.storage.local</code> solely to prefill
-              the verification form. This data is not transmitted to any server by the extension.
+              <strong className="text-cp-text">Local storage:</strong> The extension keeps the most recently
+              selected text and a timestamp in <code>chrome.storage.local</code> so that its popup can show and reopen
+              it. This copy stays in your browser until you select new text or remove the extension; signing out of
+              ConvergePanel or closing the browser does not clear it. The stored copy leaves your browser only when you
+              open it in ConvergePanel as described above.
             </li>
           </ul>
           <p className="text-cp-muted">

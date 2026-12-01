@@ -44,7 +44,11 @@ const DYNAMIC_SITES = new Set([
   "lib/firestore/researchDeletion.ts::group", "lib/governance/evaluateAndStore.ts::params.collection",
   "lib/governance/governanceBackfill.ts::collection", "lib/governance/governancePolicyStore.ts::GOVERNANCE_POLICY_DOC_PATH.collection",
   "lib/governance/legacyReviewReadDomain.ts::collection",
-  "scripts/cleanup-adaptive-multi-reviewer-e2e.ts::`runs/${runId}/${subcollection}`", "lib/governance/workspaceGovernanceSummaryFirestore.ts::spec.collection",
+  "scripts/cleanup-adaptive-multi-reviewer-e2e.ts::`runs/${runId}/${subcollection}`",
+  // root-level .doc(path): appConfig/modelKeys (config, not audit); e2e seed/cleanup paths (synthetic, classified "seed")
+  "lib/keyStore.firestore.ts::root.doc(MODEL_KEYS_DOC)",
+  "scripts/cleanup-adaptive-multi-reviewer-e2e.ts::root.doc(p)",
+  "scripts/seed-adaptive-multi-reviewer-e2e.ts::root.doc(write.path)", "lib/governance/workspaceGovernanceSummaryFirestore.ts::spec.collection",
 ]);
 
 type Content = "excerpt200" | "email" | "fullQuestion" | "comment" | "videoFileName" | "projectName" | "billingSnapshot" | "staffNote";
@@ -190,6 +194,48 @@ function pathCollections(pathText: string, collectionFirst: boolean): { names: s
   return { names, dynamic };
 }
 
+/** Text of the call's first argument list, balanced over (), [] and {} (string-literal aware enough for paths). */
+function argsAt(c: string, open: number): string {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = open; i < c.length; i++) {
+    const ch = c[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch) && --depth === 0) return c.slice(open + 1, i).trim();
+  }
+  return c.slice(open + 1).trim();
+}
+/** Split top-level comma-separated arguments. */
+function splitArgs(a: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let quote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < a.length; i++) {
+    const ch = a[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    else if (ch === "," && depth === 0) {
+      out.push(a.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(a.slice(start).trim());
+  return out.filter((x) => x.length > 0);
+}
+
 function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
   const vals = resolveConstants(sources);
   const unclassified = new Set<string>();
@@ -198,9 +244,9 @@ function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
     if (!audit.has(name) && !nonAudit.has(name)) unclassified.add(name);
   };
   for (const [file, c] of sources) {
-    // .collection(...) / .collectionGroup(...) with any argument shape.
-    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*([^()]*?)\s*\)/g)) {
-      const arg = m[1];
+    // .collection(...) / .collectionGroup(...) with any argument shape (balanced, so call expressions are seen).
+    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(/g)) {
+      const arg = argsAt(c, m.index! + m[0].length - 1);
       const lit = arg.match(/^(["'])([^"'`]*)\1$/);
       const tpl = arg.match(/^`([^`]*)`$/);
       if (lit || tpl) {
@@ -214,6 +260,24 @@ function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
       } else {
         dynamic.add(`${file}::${arg}`); // conditional, call, concatenation: reviewed by hand
       }
+    }
+    // Modular SDK: collection(db, "a", id, "b"), doc(db, "a", id), collectionGroup(db, "a"); names at path positions.
+    for (const m of c.matchAll(/(?<![.\w])(collection|collectionGroup|doc)\(/g)) {
+      const parts = splitArgs(argsAt(c, m.index! + m[0].length - 1));
+      if (parts.length < 2) continue; // not the modular form (e.g. a local helper named doc(x))
+      const segs = parts.slice(1);
+      segs.forEach((seg, i) => {
+        if (i % 2 !== 0) return; // document ids
+        const lit = seg.match(/^(["'`])([A-Za-z0-9_/${}.]+)\1$/);
+        if (lit && !lit[2].includes("${")) pathCollections(lit[2], true).names.forEach(classify);
+        else if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(seg) && vals.has(seg)) classify(vals.get(seg)!);
+        else dynamic.add(`${file}::${m[1]}(${seg})`);
+      });
+    }
+    // Root-level path reads/writes: db.doc(pathVariable) / adminDb!.doc(...) take full paths, so a variable is dynamic.
+    for (const m of c.matchAll(/\b(?:adminDb!?|db|firestore)\.doc\(/g)) {
+      const arg = argsAt(c, m.index! + m[0].length - 1);
+      if (!/^(["'`])[^"'`]*\1$/.test(arg)) dynamic.add(`${file}::root.doc(${arg})`);
     }
     // .doc("a/b/c/d") and .doc(`a/${x}/c/${y}`) full paths: collection names at even positions.
     for (const m of c.matchAll(/\.doc\(\s*(?:(["'])([^"'`]*\/[^"'`]*)\1|`([^`]*\/[^`]*)`)\s*\)/g)) {
@@ -240,7 +304,7 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-const REPO: Sources = new Map([...walk("app"), ...walk("lib"), ...walk("scripts")].map((f) => [f, stripComments(fs.readFileSync(path.join(ROOT, f), "utf8"))]));
+const REPO: Sources = new Map([...walk("app"), ...walk("lib"), ...walk("scripts"), ...walk("components"), ...walk("hooks")].map((f) => [f, stripComments(fs.readFileSync(path.join(ROOT, f), "utf8"))]));
 const found = discover(REPO, AUDIT, NON_AUDIT);
 const text = (html: string) =>
   html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
@@ -313,6 +377,19 @@ describe("discovery detects new and aliased writers (negative tests on synthetic
     const r = discover(base([["scripts/new-seed.ts", 'import { plan } from "../lib/governance/adaptiveGovernanceSeedPlan"; for (const w of plan) await db.doc(w.path).set(w.data);']]), AUDIT, NON_AUDIT);
     expect(r.touching).toContain("scripts/new-seed.ts");
   });
+  it("a modular-SDK reference to an audit collection is detected and an unknown one is unclassified", () => {
+    const r = discover(base([["components/x.tsx", 'await addDoc(collection(db, "admin_audit_logs"), { email }); await setDoc(doc(db, "accessLog", id), {});']]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("components/x.tsx");
+    expect(r.unclassified).toEqual(["accessLog"]);
+  });
+  it("a call-expression collection argument is reported as dynamic, not skipped", () => {
+    const r = discover(base([["lib/call.ts", "await db.collection(nameFor(kind)).add({});"]]), AUDIT, NON_AUDIT);
+    expect([...r.dynamic]).toEqual(["lib/call.ts::nameFor(kind)"]);
+  });
+  it("a root-level .doc(pathVariable) is reported as dynamic", () => {
+    const r = discover(base([["lib/rootdoc.ts", "await adminDb!.doc(somePath).set({});"]]), AUDIT, NON_AUDIT);
+    expect([...r.dynamic]).toEqual(["lib/rootdoc.ts::root.doc(somePath)"]);
+  });
   it("a new dynamic collection(...) site is reported", () => {
     const r = discover(base([["lib/dyn.ts", "await db.collection(name).add({});"]]), AUDIT, NON_AUDIT);
     expect([...r.dynamic]).toEqual(["lib/dyn.ts::name"]);
@@ -357,8 +434,14 @@ describe("classification matches the code", () => {
     const free = Object.entries(INVENTORY).filter(([, e]) => e.role === "writer" && e.content.length === 0);
     expect(free.length).toBeGreaterThan(20);
     for (const [file] of free) {
-      const calls = REPO.get(file)!.match(/\b(writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
+      const c = REPO.get(file)!;
+      const calls = c.match(/\b(writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
       for (const call of calls) expect([file, call]).not.toEqual([file, expect.stringMatching(FORBIDDEN)]);
+      // Events built first and passed by name: check the object literal bound to that name in the same file.
+      for (const m of c.matchAll(/\b(?:writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]/g)) {
+        const def = c.match(new RegExp(`(?:const|let)\\s+${m[1]}\\b[^=]*=\\s*\\{[\\s\\S]*?\\n\\s*\\};`));
+        if (def) expect([file, m[1], def[0]]).not.toEqual([file, m[1], expect.stringMatching(FORBIDDEN)]);
+      }
     }
   });
 });

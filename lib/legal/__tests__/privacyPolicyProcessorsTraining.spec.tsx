@@ -251,11 +251,10 @@ describe("Help page agrees with the policy on video storage (R4-F1)", () => {
   });
 });
 
-describe("browser extension wording (R4 NIT)", () => {
-  it("describes the URL fragment, matching the extension code", () => {
-    expect(privacy).toContain("the highlighted text is passed in the address fragment");
-    expect(privacy).not.toMatch(/passed as a URL parameter/);
-    expect(src("extension/background.js")).toMatch(/\?source=extension#text=\$\{encodeURIComponent\(selectedText\)\}/);
+describe("browser extension wording (superseded in round 6 by privacyPolicyExtension.spec.tsx)", () => {
+  it("never presents the unreleased fragment hand-off as how the extension works today", () => {
+    expect(privacy).not.toMatch(/the highlighted text is passed in the address fragment/i);
+    expect(privacy).toContain("has not been released");
   });
 });
 

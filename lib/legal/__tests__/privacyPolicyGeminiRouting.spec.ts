@@ -139,6 +139,7 @@ describe("Deep Research classification branches (Privacy Policy section 6)", () 
     expect(body.runId).toBeNull();
     expect(body.adaptive.modelsInvoked).toBe(0);
     expect(mockedCallGemini).toHaveBeenCalledTimes(1);
+    expect(mockedConnector).not.toHaveBeenCalled();
   });
 
   it("B: a disabled format also stops the run: no runPanel and no standard-run fallback", async () => {
@@ -147,6 +148,7 @@ describe("Deep Research classification branches (Privacy Policy section 6)", () 
     expect(mockedRunPanel).not.toHaveBeenCalled();
     expect(body.runId ?? null).toBeNull();
     expect(body.adaptive.modelsInvoked).toBe(0);
+    expect(mockedConnector).not.toHaveBeenCalled();
   });
 
   it("A: a successful classification into an active format proceeds to the run", async () => {
