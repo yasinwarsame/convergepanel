@@ -23,7 +23,28 @@ describe("PC-1 rendered pages", () => {
   it("the false storage sentence and the unsupported 7-day log claim are gone", () => {
     expect(privacy).not.toMatch(/do not store the actual questions/i);
     expect(privacy).not.toMatch(/typically deleted within 7 days/i);
-    expect(privacy).not.toMatch(/\b7 days\b|\bseven days\b/i);
+    // Owner ruling A (2026-12-01): narrowed from "no '7 days' anywhere". The verified 7-day database backup / PITR
+    // period may be stated. Every 7-day sentence must be about backups or point-in-time recovery, may not mention logs
+    // or promise deletion within 7 days, and may name audit entries, account records or AI providers only to exclude
+    // them ("applies only to ... not to ...").
+    const sevenDay = privacy.split(/(?<=\.)\s+/).filter((s) => /\b(7|seven)[ -]days?\b/i.test(s));
+    expect(sevenDay.length).toBeGreaterThan(0);
+    for (const s of sevenDay) {
+      expect(s).toMatch(/\bbackups?\b|point-in-time recovery|backup copies/i);
+      expect(s).not.toMatch(/\blogs?\b|\b(deleted|removed|erased) within\b|\ball (of )?your\b|\beverything\b/i);
+      if (/audit entries|account records?|AI providers?/i.test(s)) expect(s).toMatch(/applies only to .* not to /i);
+    }
+  });
+
+  it("states the 7-day period for backups and point-in-time recovery only, distinct from other records", () => {
+    expect(privacy).toContain(
+      "Deleted data can also remain in our database backups and point-in-time recovery copies for up to 7 days after deletion."
+    );
+    expect(privacy).toContain(
+      "That 7-day period applies only to those backup copies, not to the records above or to copies held by AI providers."
+    );
+    expect(privacy).toContain("This policy does not promise that this content is deleted within any fixed period.");
+    expect(privacy).toContain("Audit entries kept for governance and security have no automatic expiry date");
   });
 
   it("states that submitted content and AI results are stored to provide history and reports", () => {

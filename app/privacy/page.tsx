@@ -64,6 +64,11 @@ export default function PrivacyPage() {
             <strong className="text-cp-text">not</strong> use your data for advertising or marketing purposes
             beyond essential service communications.
           </p>
+          <p className="text-cp-muted mt-3">
+            ConvergePanel does <strong className="text-cp-text">not</strong> use the content you submit, or the
+            results, to train or fine-tune AI models. This is our own policy. It does not describe the AI providers;
+            see section 6 for how they handle content.
+          </p>
         </section>
 
         <section>
@@ -130,14 +135,56 @@ export default function PrivacyPage() {
               </a>
             </li>
             <li>
-              <strong className="text-cp-text">AI Model Providers:</strong> Your questions are sent to
-              OpenAI, Anthropic, X.AI, and Perplexity. These providers may log requests per their own policies:
+              <strong className="text-cp-text">AI Model Providers:</strong> Your questions, and any context you
+              add, are sent to the AI providers you select: OpenAI, Anthropic, Google (Gemini), X.AI and
+              Perplexity. For Deep Research, Google&apos;s Gemini is also used to classify, compare and summarise
+              results, so your question and the other models&apos; answers are sent to Google even when you did not
+              select Gemini. We send this content through our business API accounts. How each provider processes and
+              retains it, and whether it may be used for training, is governed by that provider&apos;s terms and our
+              account settings with that provider. For Google (Gemini), we use the paid service, under which Google
+              states that it does not use prompts to improve its products. For X.AI, our account is not enrolled in
+              data sharing, and zero data retention is not enabled, so X.AI&apos;s standard 30-day retention applies.
+              These providers may log and retain requests under their own policies:
               <ul className="list-disc list-inside ml-6 mt-2 space-y-1">
                 <li><a href="https://openai.com/policies/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">OpenAI Privacy Policy</a></li>
                 <li><a href="https://www.anthropic.com/legal/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">Anthropic Privacy Policy</a></li>
+                <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">Google Privacy Policy</a></li>
                 <li><a href="https://x.ai/legal/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">X.AI Privacy Policy</a></li>
                 <li><a href="https://www.perplexity.ai/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">Perplexity Privacy Policy</a></li>
               </ul>
+            </li>
+            <li>
+              <strong className="text-cp-text">Vercel:</strong> Hosting. Vercel processes your requests to run the
+              service.{" "}
+              <a href="https://vercel.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
+                Vercel Privacy Policy
+              </a>
+            </li>
+            <li>
+              <strong className="text-cp-text">Sentry:</strong> Error and performance monitoring. Sentry receives error
+              reports, a sample of performance data and a small sample of browser session recordings, with request
+              contents removed and all on-screen text and inputs masked.{" "}
+              <a href="https://sentry.io/privacy/" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
+                Sentry Privacy Policy
+              </a>
+            </li>
+            <li>
+              <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog records which features are
+              used, with page text masked; it does not record your sessions.{" "}
+              <a href="https://posthog.com/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
+                PostHog Privacy Policy
+              </a>
+            </li>
+            <li>
+              <strong className="text-cp-text">Email:</strong> Resend sends account and service emails; Microsoft 365
+              handles email you send to support.{" "}
+              <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
+                Resend Privacy Policy
+              </a>
+              {" · "}
+              <a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
+                Microsoft Privacy Statement
+              </a>
             </li>
           </ul>
         </section>
@@ -161,10 +208,19 @@ export default function PrivacyPage() {
           <p className="text-cp-muted mb-3">You have the right to:</p>
           <ul className="list-disc list-inside text-cp-muted space-y-1 mb-3">
             <li>Access your account data</li>
-            <li>Delete your account and associated data</li>
+            <li>Ask us to delete your account, or specific content you have stored</li>
             <li>Request a copy of your data</li>
             <li>Opt out of non-essential communications</li>
           </ul>
+          <p className="text-cp-muted mb-3">
+            Deleting an account removes your sign-in and your profile. It does not by itself remove research
+            runs, verifications or review records you created; ask us to delete those as well, and we will tell
+            you what can be removed. Audit entries kept for governance and security have no automatic expiry date
+            and are not removed by these deletions. Today they can include a short excerpt (up to 200 characters) of
+            what you submitted. Deleted data can also remain in our database backups and point-in-time recovery
+            copies for up to 7 days after deletion. That 7-day period applies only to those backup copies, not to the
+            records above or to copies held by AI providers.
+          </p>
           <p className="text-cp-muted">
             To exercise these rights, contact us at{" "}
             <a href="mailto:support@convergepanel.com" className="text-sky-600 hover:underline">
