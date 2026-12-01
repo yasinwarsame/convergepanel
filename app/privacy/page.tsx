@@ -33,6 +33,9 @@ export default function PrivacyPage() {
           <p className="text-cp-muted mb-3">We collect the following information:</p>
           <ul className="list-disc list-inside text-cp-muted space-y-1 mb-3">
             <li><strong className="text-cp-text">Account Information:</strong> Email address, display name (if provided)</li>
+            <li><strong className="text-cp-text">Profile Information:</strong> Your answers during onboarding: your role, how you
+              intend to use ConvergePanel, how often you expect to use it and, if you tell us, how you heard about us. These are
+              stored in your account profile.</li>
             <li><strong className="text-cp-text">Usage Data:</strong> Number of panel runs, selected models, question length (for analytics and quota management)</li>
             <li><strong className="text-cp-text">Technical Data:</strong> IP address, browser type, device information (for security and debugging)</li>
           </ul>
@@ -82,7 +85,8 @@ export default function PrivacyPage() {
           <ul className="list-disc list-inside text-cp-muted space-y-1 mb-3">
             <li>
               <strong className="text-cp-text">Selected text:</strong> When you trigger the context menu action,
-              the highlighted text is passed as a URL parameter to convergepanel.com in a new tab.
+              the highlighted text is passed in the address fragment (the part after &quot;#&quot;, which browsers do not
+              send to the server) to convergepanel.com in a new tab.
               It is not sent anywhere else and is not stored by the extension itself.
             </li>
             <li>
@@ -147,10 +151,14 @@ export default function PrivacyPage() {
               providers you did not select, depending on how the run is processed. For the combined report on a
               standard run, your question, your context and the selected models&apos; answers are sent to OpenAI, with
               Anthropic used if that fails. For accounts using our structured result formats,
-              every question is first sent to Google (Gemini) to classify it, before the processing path is chosen; your
-              context is not included in this step. If the run then uses a structured format, your question and the
-              models&apos; answers are also sent to Google (Gemini) to compare and summarise them; otherwise the run
-              continues as a standard run, including the combined report described above. Our software also supports sending your question and context to
+              your question is first sent to Google (Gemini) to classify it, before the processing path is chosen (a
+              question classified very recently may reuse that earlier result); your context is not included in this
+              step. If the question fits a structured format, the run uses it, and your question and the models&apos;
+              answers may also be sent to Google (Gemini) to compare and summarise them. If Google (Gemini) cannot
+              classify the question, we use our general structured format and the run continues the same way. If the
+              question does not fit any format we offer, the run stops after classification and your question is not
+              sent to any other AI provider. Only if this planning step itself fails unexpectedly does the run continue
+              as a standard run, including the combined report described above. Our software also supports sending your question and context to
               DeepSeek as a backup when a selected provider fails, but only if that backup is configured; it is not
               configured in our service today. We send this content through our business API accounts. How each provider processes and
               retains it, and whether it may be used for training, is governed by that provider&apos;s terms and our
@@ -187,8 +195,9 @@ export default function PrivacyPage() {
             <li>
               <strong className="text-cp-text">PostHog:</strong> Product analytics. PostHog receives your account ID, your
               IP address and browser information, the pages you visit and which features you use, browser error reports,
-              subscription and plan events, and the category of a research question, but not the text of your questions
-              or claims. Page text is masked and session recording
+              subscription and plan events, your onboarding answers (role, intended use, expected usage and, if given, how
+              you heard about us) as properties of an onboarding event, and the category of a research question, but not
+              the text of your questions or claims. Page text is masked and session recording
               is off.{" "}
               <a href="https://posthog.com/privacy" target="_blank" rel="noopener noreferrer" className="text-sky-600 hover:underline">
                 PostHog Privacy Policy
@@ -247,8 +256,7 @@ export default function PrivacyPage() {
             Audit entries kept for governance and security have no automatic expiry date and are not removed by account
             deletion. Different audit and activity records keep different information, and not every entry holds every
             item. Today they can include the first 200 characters of a question or claim you submitted, email
-            addresses and account identifiers, your full research question (in team workspace entries), review and
-            policy comments in full, video file names and video details, and project names. When our staff change your
+            addresses and account identifiers, your full research question (in team workspace entries), review comments and conditions and policy comments in full, video file names and video details, and project names. When our staff change your
             account, plan or subscription, the record also keeps before-and-after snapshots of your plan, billing and
             subscription details, including Stripe customer and subscription identifiers, and the staff
             member&apos;s free-text note. Staff notes are written by our staff, not by you, but are kept in the same

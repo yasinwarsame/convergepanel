@@ -33,6 +33,8 @@ const NON_AUDIT = new Set([
 ]);
 /** Shared audit helpers: any caller is an indirect audit writer. */
 const HELPERS = /\b(writeAuditEvent|writeAuditLog|writeGuardedGovernanceAuditRow|writeAdaptive\w*AdminAuditEvent|writeReportReviewWorkspaceAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent|createUserSnapshot)\s*\(/;
+/** Modules that build audit paths for others: any importer is an indirect audit writer. */
+const HELPER_MODULES = /from\s+["'][^"']*\/(adaptiveGovernanceSeedPlan|projectEvents|workspaceMembershipEvents|reportReviewWorkspaceAudit)["']/;
 /** `collection(<non-constant>)` sites: run/verification parent collections and config paths; reviewed. */
 const DYNAMIC_SITES = new Set([
   "app/api/admin/runs/[runId]/route.ts::collection", "app/api/governance/audit/backfill/route.ts::collection",
@@ -41,11 +43,12 @@ const DYNAMIC_SITES = new Set([
   "app/api/user/run-governance/route.ts::collection", "app/api/user/verifications/[verificationId]/route.ts::collection",
   "lib/firestore/researchDeletion.ts::group", "lib/governance/evaluateAndStore.ts::params.collection",
   "lib/governance/governanceBackfill.ts::collection", "lib/governance/governancePolicyStore.ts::GOVERNANCE_POLICY_DOC_PATH.collection",
-  "lib/governance/legacyReviewReadDomain.ts::collection", "lib/governance/workspaceGovernanceSummaryFirestore.ts::spec.collection",
+  "lib/governance/legacyReviewReadDomain.ts::collection",
+  "scripts/cleanup-adaptive-multi-reviewer-e2e.ts::`runs/${runId}/${subcollection}`", "lib/governance/workspaceGovernanceSummaryFirestore.ts::spec.collection",
 ]);
 
 type Content = "excerpt200" | "email" | "fullQuestion" | "comment" | "videoFileName" | "projectName" | "billingSnapshot" | "staffNote";
-type Role = "writer" | "helper" | "reader" | "redactor" | "constants";
+type Role = "writer" | "helper" | "reader" | "redactor" | "constants" | "seed";
 interface Entry { role: Role; content: Content[] }
 
 const INVENTORY: Record<string, Entry> = {
@@ -111,6 +114,9 @@ const INVENTORY: Record<string, Entry> = {
   // Persists the record built by lib/admin/systemAdminClaimSafety.ts (which sets adminEmail/targetEmail: classified there).
   "scripts/admin/set-system-admin-claim.ts": { role: "writer", content: [] },
   "scripts/cleanup-adaptive-multi-reviewer-e2e.ts": { role: "redactor", content: [] },
+  // end-to-end test seeding: synthetic records only, built by the seed plan (imported only by these two scripts)
+  "lib/governance/adaptiveGovernanceSeedPlan.ts": { role: "seed", content: [] },
+  "scripts/seed-adaptive-multi-reviewer-e2e.ts": { role: "seed", content: [] },
   // readers and redactors
   "app/api/admin/users/[uid]/details/route.ts": { role: "reader", content: [] },
   "app/api/governance/audit/route.ts": { role: "reader", content: [] },
@@ -128,7 +134,7 @@ const DISCLOSURE: Record<Content, string> = {
   excerpt200: "the first 200 characters of a question or claim you submitted",
   email: "email addresses and account identifiers",
   fullQuestion: "your full research question (in team workspace entries)",
-  comment: "review and policy comments in full",
+  comment: "review comments and conditions and policy comments in full",
   videoFileName: "video file names and video details",
   projectName: "project names",
   billingSnapshot: "before-and-after snapshots of your plan, billing and subscription details, including Stripe customer and subscription identifiers",
@@ -171,24 +177,56 @@ function resolveConstants(sources: Sources): Map<string, string> {
   return vals;
 }
 
+/** Collection names at the collection positions (0, 2, 4, ...) of a Firestore path; `${...}` segments are dynamic. */
+function pathCollections(pathText: string, collectionFirst: boolean): { names: string[]; dynamic: boolean } {
+  const segs = pathText.split("/").filter((x) => x.length > 0);
+  const names: string[] = [];
+  let dynamic = false;
+  segs.forEach((seg, i) => {
+    if ((i % 2 === 0) !== collectionFirst) return;
+    if (/^[A-Za-z0-9_]+$/.test(seg)) names.push(seg);
+    else dynamic = true;
+  });
+  return { names, dynamic };
+}
+
 function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
   const vals = resolveConstants(sources);
   const unclassified = new Set<string>();
   const dynamic = new Set<string>();
+  const classify = (name: string) => {
+    if (!audit.has(name) && !nonAudit.has(name)) unclassified.add(name);
+  };
   for (const [file, c] of sources) {
-    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*(["'`])([A-Za-z0-9_]+)\1\s*\)/g)) {
-      if (!audit.has(m[2]) && !nonAudit.has(m[2])) unclassified.add(m[2]);
+    // .collection(...) / .collectionGroup(...) with any argument shape.
+    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*([^()]*?)\s*\)/g)) {
+      const arg = m[1];
+      const lit = arg.match(/^(["'])([^"'`]*)\1$/);
+      const tpl = arg.match(/^`([^`]*)`$/);
+      if (lit || tpl) {
+        const r = pathCollections((lit ? lit[2] : tpl![1]), true);
+        r.names.forEach(classify);
+        if (r.dynamic) dynamic.add(`${file}::${arg}`);
+      } else if (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(arg)) {
+        const v = vals.get(arg);
+        if (v === undefined) dynamic.add(`${file}::${arg}`);
+        else classify(v);
+      } else {
+        dynamic.add(`${file}::${arg}`); // conditional, call, concatenation: reviewed by hand
+      }
     }
-    for (const m of c.matchAll(/\.(?:collection|collectionGroup)\(\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\)/g)) {
-      const v = vals.get(m[1]);
-      if (v === undefined) dynamic.add(`${file}::${m[1]}`);
-      else if (!audit.has(v) && !nonAudit.has(v)) unclassified.add(v);
+    // .doc("a/b/c/d") and .doc(`a/${x}/c/${y}`) full paths: collection names at even positions.
+    for (const m of c.matchAll(/\.doc\(\s*(?:(["'])([^"'`]*\/[^"'`]*)\1|`([^`]*\/[^`]*)`)\s*\)/g)) {
+      const r = pathCollections(m[2] ?? m[3], true);
+      r.names.forEach(classify);
+      if (r.dynamic) dynamic.add(`${file}::doc(${m[2] ?? m[3]})`);
     }
   }
   const aliases = [...vals].filter(([, v]) => audit.has(v)).map(([k]) => k);
-  const names = [...audit].map((n) => `["'\`]${n}["'\`]`);
+  // A name counts when quoted, or as a whole segment inside a path string ("runs/x/governanceEvents").
+  const names = [...audit].map((n) => `["'\`/]${n}(?=["'\`/])`);
   const tokens = new RegExp([...names, ...aliases.map((a) => `\\b${a}\\b`)].join("|"));
-  const touching = [...sources].filter(([, c]) => tokens.test(c) || HELPERS.test(c)).map(([f]) => f).sort();
+  const touching = [...sources].filter(([, c]) => tokens.test(c) || HELPERS.test(c) || HELPER_MODULES.test(c)).map(([f]) => f).sort();
   return { touching, unclassified: [...unclassified].sort(), dynamic, aliases };
 }
 
@@ -198,7 +236,7 @@ function walk(dir: string, out: string[] = []): string[] {
     if (e.isDirectory()) {
       if (e.name === "__tests__" || e.name === "node_modules") continue;
       walk(rel, out);
-    } else if (/\.(ts|tsx)$/.test(e.name) && !/\.(spec|test)\.tsx?$/.test(e.name)) out.push(rel);
+    } else if (/\.(ts|tsx|js|mjs|cjs)$/.test(e.name) && !/\.(spec|test)\.(tsx?|[cm]?js)$/.test(e.name)) out.push(rel);
   }
   return out;
 }
@@ -254,6 +292,26 @@ describe("discovery detects new and aliased writers (negative tests on synthetic
   it("a brand-new collection name is reported as unclassified", () => {
     const r = discover(base([["lib/newlog.ts", 'await db.collection("accessLog").add({ email });']]), AUDIT, NON_AUDIT);
     expect(r.unclassified).toEqual(["accessLog"]);
+  });
+  it("a writer that addresses an audit collection through a .doc() path string", () => {
+    const r = discover(base([["lib/docpath.ts", 'await db.doc("admin_audit_logs/abc").set({ email });']]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("lib/docpath.ts");
+  });
+  it("a writer that builds a template-literal path to an audit subcollection", () => {
+    const r = discover(base([["lib/tpl.ts", "await db.doc(`runs/${runId}/humanReviewHistory/${id}`).set({ comment });"]]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("lib/tpl.ts");
+  });
+  it("an unknown collection inside a .doc() path is reported as unclassified", () => {
+    const r = discover(base([["lib/docnew.ts", "await db.doc(`accessLog/${id}`).set({ email });"]]), AUDIT, NON_AUDIT);
+    expect(r.unclassified).toEqual(["accessLog"]);
+  });
+  it("a conditional collection argument is reported as dynamic", () => {
+    const r = discover(base([["lib/cond.ts", 'await db.collection(flag ? "runs" : "verifications").add({});']]), AUDIT, NON_AUDIT);
+    expect([...r.dynamic]).toEqual(['lib/cond.ts::flag ? "runs" : "verifications"']);
+  });
+  it("an importer of an audit path-building module is an indirect writer", () => {
+    const r = discover(base([["scripts/new-seed.ts", 'import { plan } from "../lib/governance/adaptiveGovernanceSeedPlan"; for (const w of plan) await db.doc(w.path).set(w.data);']]), AUDIT, NON_AUDIT);
+    expect(r.touching).toContain("scripts/new-seed.ts");
   });
   it("a new dynamic collection(...) site is reported", () => {
     const r = discover(base([["lib/dyn.ts", "await db.collection(name).add({});"]]), AUDIT, NON_AUDIT);

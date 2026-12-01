@@ -8,6 +8,7 @@ import fs from "fs";
 import path from "path";
 import { renderToStaticMarkup } from "react-dom/server";
 import PrivacyPage from "@/app/privacy/page";
+import HelpPage from "@/app/help/page";
 
 const ROOT = path.resolve(__dirname, "../../..");
 const src = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -83,14 +84,28 @@ describe("Deep Research recipients (MAJOR-1)", () => {
   it("the combined report is triggered automatically for non-adaptive runs with at least two answers", () => {
     expect(src("app/page.tsx")).toMatch(/successfulCount >= 2 && !\(data as any\)\.adaptive\)[\s\S]{0,300}generateSynthesisAutomatically\(/);
   });
-  it("discloses the Gemini order: every question classified first, before the path is chosen; answers only on structured runs (R3-MINOR-2)", () => {
+  it("discloses the three classification outcomes and the early return (R4-F3)", () => {
     expect(privacy).toContain(
-      "For accounts using our structured result formats, every question is first sent to Google (Gemini) to classify it, before the processing path is chosen; your context is not included in this step."
+      "For accounts using our structured result formats, your question is first sent to Google (Gemini) to classify it, before the processing path is chosen (a question classified very recently may reuse that earlier result); your context is not included in this step."
     );
     expect(privacy).toContain(
-      "If the run then uses a structured format, your question and the models' answers are also sent to Google (Gemini) to compare and summarise them; otherwise the run continues as a standard run, including the combined report described above."
+      "If the question fits a structured format, the run uses it, and your question and the models' answers may also be sent to Google (Gemini) to compare and summarise them."
     );
-    expect(privacy).not.toMatch(/structured result formats instead/i);
+    expect(privacy).toContain("If Google (Gemini) cannot classify the question, we use our general structured format and the run continues the same way.");
+    expect(privacy).toContain(
+      "If the question does not fit any format we offer, the run stops after classification and your question is not sent to any other AI provider."
+    );
+    expect(privacy).toContain(
+      "Only if this planning step itself fails unexpectedly does the run continue as a standard run, including the combined report described above."
+    );
+    expect(privacy).not.toMatch(/structured result formats instead|otherwise the run continues as a standard run/i);
+  });
+  it("classifier failure falls back to the active general format, and classifications are cached", () => {
+    const c = src("lib/adaptiveSchema/classifier.ts");
+    expect(c).toMatch(/return fallbackAfterFailure\("connector_error", trimmedQuery\);/);
+    expect(c).toMatch(/const base = genericFallback\(reason\);/);
+    expect(c).toMatch(/const cached = classificationCache\.get\(cacheKey\);/);
+    expect(src("lib/adaptiveSchema/schemaRegistry.ts")).toMatch(/generic: \{\s*id: "generic",[\s\S]{0,200}implementationStatus: "active"/);
   });
   it("execution order in code: classification (question only) happens inside planning, before routing decides the path", () => {
     const orch = src("lib/adaptiveSchema/orchestrate.ts");
@@ -141,7 +156,7 @@ describe("processors match the deployed integrations", () => {
   });
   it("PostHog: account ID, usage, errors, billing, category only; no question or claim text; no recording", () => {
     expect(privacy).toContain(
-      "PostHog receives your account ID, your IP address and browser information, the pages you visit and which features you use, browser error reports, subscription and plan events, and the category of a research question, but not the text of your questions or claims."
+      "PostHog receives your account ID, your IP address and browser information, the pages you visit and which features you use, browser error reports, subscription and plan events, your onboarding answers (role, intended use, expected usage and, if given, how you heard about us) as properties of an onboarding event, and the category of a research question, but not the text of your questions or claims."
     );
     expect(privacy).toContain("Page text is masked and session recording is off.");
     const ph = src("components/PostHogProvider.tsx");
@@ -207,6 +222,43 @@ describe("account-admin audit snapshots (R3-MINOR-3)", () => {
   });
 });
 
+describe("onboarding answers: profile and analytics (R4-F2)", () => {
+  it("section 2 discloses the profile answers, and the code stores exactly those fields", () => {
+    expect(privacy).toContain(
+      "Profile Information: Your answers during onboarding: your role, how you intend to use ConvergePanel, how often you expect to use it and, if you tell us, how you heard about us. These are stored in your account profile."
+    );
+    const o = src("app/onboarding/page.tsx");
+    for (const k of ["onboardingRole: role", "primaryUseCase: useCase", "expectedUsage: usage", "referralSource: referral || undefined"]) expect(o).toContain(k);
+  });
+  it("the PostHog onboarding event carries the same four answers", () => {
+    expect(src("app/onboarding/page.tsx")).toMatch(
+      /posthog\.capture\("onboarding_completed", \{\s*role,\s*use_case: useCase,\s*usage_frequency: usage,\s*referral_source: referral \|\| undefined,\s*\}\)/
+    );
+  });
+});
+
+describe("Help page agrees with the policy on video storage (R4-F1)", () => {
+  it("discloses the stored file name, technical details and account email, and links to the policy", () => {
+    const helpHtml = renderToStaticMarkup(<HelpPage />);
+    const help = text(helpHtml);
+    expect(help).toContain(
+      "We save the analysis results, the file name you selected, the video's technical details and your account email with the result (see section 5 of our Privacy Policy"
+    );
+    expect(helpHtml).toMatch(/href="\/privacy"/);
+    expect(help).not.toMatch(/only analysis results and structured metadata are saved/i);
+    expect(privacy).toContain("We store the analysis results, the file name you selected");
+    expect(privacy).toContain("and your account email with the result");
+  });
+});
+
+describe("browser extension wording (R4 NIT)", () => {
+  it("describes the URL fragment, matching the extension code", () => {
+    expect(privacy).toContain("the highlighted text is passed in the address fragment");
+    expect(privacy).not.toMatch(/passed as a URL parameter/);
+    expect(src("extension/background.js")).toMatch(/\?source=extension#text=\$\{encodeURIComponent\(selectedText\)\}/);
+  });
+});
+
 describe("claim record contents (round-2 MINOR-4)", () => {
   it("the stored claim record includes the counts-only audit bundle that the policy now discloses", () => {
     expect(privacy).toContain("a technical record of how the check ran (counts, statuses and scores)");
@@ -226,7 +278,7 @@ describe("audit retention (MAJOR-2)", () => {
     expect(privacy).toContain("the first 200 characters of a question or claim you submitted");
     expect(privacy).toContain("email addresses and account identifiers");
     expect(privacy).toContain("your full research question (in team workspace entries)");
-    expect(privacy).toContain("review and policy comments in full");
+    expect(privacy).toContain("review comments and conditions and policy comments in full");
     expect(privacy).toContain("video file names and video details");
     expect(privacy).toContain("project names");
     expect(privacy).not.toMatch(/audit entries[^.]*(expire|deleted after|kept for (a|up to)|limited period)/i);
