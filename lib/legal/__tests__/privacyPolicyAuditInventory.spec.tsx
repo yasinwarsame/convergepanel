@@ -437,9 +437,10 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that is an identifier
  * and does not resolve, through a single unreassigned same-file `const` or `let` definition, to object literals, a
  * primitive literal or a call: parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or
- * via a const), ternaries whose branches are all non-literal, names declared more than once (`const|let|var`) or
- * reassigned with plain `=`, `var` declarations, and calls whose arguments do not resolve (e.g. `build(param)` or a call
- * with no arguments). This is NOT complete fail-closed coverage; the limits below pass silently.
+ * via a const), ternaries whose branches are all non-literal, identifier payloads whose name is declared more than once
+ * (`const|let|var`) or reassigned with plain `=`, `var` declarations, and calls whose arguments do not resolve (e.g.
+ * `build(param)` or a call with no arguments). This is NOT complete fail-closed coverage; the limits below pass
+ * silently.
  *
  * Known limits (documented; NOT fail-closed). No current audit write relies on any of them to hide an undeclared class.
  * Evidence: on 2026-12-02 every write returned by auditWrites() with an audit or unresolved destination in the
@@ -476,18 +477,35 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *  L3. Cross-module builders and wrappers (`tx.set(ref, buildX({ runId }))`, `sanitizeForFirestore({ … })`): only the
  *      call's own arguments are read; fields the function adds itself are not seen. Current use on audit writes:
  *      `sanitizeForFirestore` (adds nothing), `buildWorkspaceMembershipEventDocData` (returns `{ ...args }`) and
- *      `buildGovernanceAuditRow` (adds a 200-character excerpt of the event's own question and a timestamp; its file
- *      declares excerpt200); the reviewed builder in REVIEWED_AUDIT_PAYLOADS is checked separately.
+ *      `buildGovernanceAuditRow` (replaces the event's own `question` with its first 200 characters and adds a
+ *      timestamp; its file declares excerpt200); the reviewed builder in REVIEWED_AUDIT_PAYLOADS is checked separately.
  *  L4. `Object.assign(…)` used as a payload is resolved through its arguments (their keys are read); keys added to its
  *      first argument elsewhere are not (see R4). Current use: none on an audit write.
  *  L5. Writes through `guardedResearchAdd` / `guardedResearchCreate` (lib/firestore/researchDeletionBarrier.ts, role
  *      reader) are not analysed by auditWrites(). Current use: 8 audit writes in lib/firestore/runs.ts (governanceEvents,
  *      humanReviewHistory, humanReviewAssignmentHistory, humanReviewPanelHistory). Their literal payloads hold ids,
- *      statuses, schema fields, counts and `byEmail` (runs.ts declares email); their `entry` payloads are typed
+ *      statuses, schema fields, counts, `reasons` (computed codes), `policyVersion` and `byEmail` (runs.ts declares
+ *      email); their `entry` payloads are typed
  *      AdaptiveHumanReviewHistoryV1, AdaptiveHumanReviewAssignmentHistoryV1, AdaptivePanelFinalizationHistoryV1 and
  *      AdaptivePanelOverrideHistoryV1, whose fields are ids, statuses, revisions, counts, timestamps and booleans
  *      (`commentPresent`, `overrideJustificationPresent`) — no comment or question text.
- *  Failure mode for L1–L5 and R1–R4: a future audit write using the pattern with an undeclared content key would pass
+ *  L6. A SPREAD (`{ ...p }`) of a name declared more than once or reassigned: spreads resolve to the first `= {…}`
+ *      definition in the file, without the duplicate/reassignment check applied to identifier payloads. Current use:
+ *      none on an audit write (the five such spreads in writer files are an HTTP response in
+ *      app/api/teams/adaptive-runs/[runId]/assignment/route.ts, return values in lib/firestore/teamProjects.ts and
+ *      lib/firestore/workspaceMemberships.ts, and a path check in scripts/admin/set-system-admin-claim.ts).
+ *  L7. A Firestore precondition argument (`tx.update(ref, data, { lastUpdateTime })`, `ref.update(data, { exists })`):
+ *      the trailing precondition object is read as the payload and the data argument is not inspected (only a trailing
+ *      `{ merge… }` option is skipped). Current use: six writes, all to non-audit collections — `projects`
+ *      (lib/firestore/projects.ts `ref.update(args.data, { lastUpdateTime })`, lib/firestore/teamProjects.ts
+ *      `tx.update(projectRef, data, { lastUpdateTime })`), `workspaces` and `workspaceMemberships`
+ *      (lib/firestore/workspaceMemberships.ts, three `tx.update(…, { lastUpdateTime })` in the ownership transfer) and
+ *      `runs` (lib/projects/normalizeRunProjectId.ts `.update({ projectId: null }, { lastUpdateTime })`).
+ *  Scope: only INVENTORY files of role writer or helper are analysed. Files of role redactor or seed are not; the one
+ *  current audit write among them is lib/firestore/researchDeletion.ts `jobRef.set({ …, reason: args.reason, … })` to
+ *  runDeletionJobs, where `reason` is typed `"admin_delete" | "admin_purge"` (not user content); the others are e2e
+ *  seed and cleanup scripts writing synthetic data.
+ *  Failure mode for L1–L7 and R1–R4: a future audit write using the pattern with an undeclared content key would pass
  *  this check. Remediation: a separate, type-aware audit-validation task (evidence file 89); not implemented in this PR.
  */
 const CONTENT_KEYS = [
