@@ -438,7 +438,8 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * and does not resolve, through a single unreassigned same-file `const` or `let` definition, to object literals, a
  * primitive literal or a call: parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or
  * via a const), ternaries whose branches are all non-literal, identifier payloads whose name is declared more than once
- * (`const|let|var`) or reassigned with plain `=`, `var` declarations, and calls whose arguments do not resolve (e.g.
+ * (`const|let|var`) or reassigned with a plain `name = …` statement (destructuring reassignment and `for (name of …)`
+ * rebinding are not detected), `var` declarations, and calls whose arguments do not resolve (e.g.
  * `build(param)` or a call with no arguments). This is NOT complete fail-closed coverage; the limits below pass
  * silently.
  *
@@ -452,7 +453,10 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *      make up almost every audit field. Current use: none carrying content — the nested non-literal values in audit
  *      writes are ids, statuses, counts, revisions, timestamps, `reasons` (computed codes), `runQuestion:
  *      runQuestionSnapshot(…)` (key classified fullQuestion), `before/after: createUserSnapshot(…)` (declared
- *      billingSnapshot) and `error: err.message` on failed_governance_audits (technical error text).
+ *      billingSnapshot) and two technical error texts: `error: err.message` on failed_governance_audits and
+ *      `failureReason` (an export renderer's `err.message`, from app/api/user/runs/[runId]/export/route.ts) on
+ *      admin_audit_logs via lib/governance/auditLog.ts. Values under content KEYS (e.g. `byEmail: auth.email`) are not
+ *      a limit: they are classified by their key.
  *  L2. Extra non-literal arguments of an audit-helper call that also has an object-literal argument: only the literal
  *      arguments are read. Current use: `lib/workspaces/workspaceReviewMutations.ts` (lines 342 and 461) calls
  *      `writeReportReviewAssignmentEvent(tx, runRef, { … }, reportReviewContext.runQuestion)` — the extra argument is the
@@ -501,10 +505,12 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *      `tx.update(projectRef, data, { lastUpdateTime })`), `workspaces` and `workspaceMemberships`
  *      (lib/firestore/workspaceMemberships.ts, three `tx.update(…, { lastUpdateTime })` in the ownership transfer) and
  *      `runs` (lib/projects/normalizeRunProjectId.ts `.update({ projectId: null }, { lastUpdateTime })`).
- *  Scope: only INVENTORY files of role writer or helper are analysed. Files of role redactor or seed are not; the one
- *  current audit write among them is lib/firestore/researchDeletion.ts `jobRef.set({ …, reason: args.reason, … })` to
- *  runDeletionJobs, where `reason` is typed `"admin_delete" | "admin_purge"` (not user content); the others are e2e
- *  seed and cleanup scripts writing synthetic data.
+ *  Scope: only INVENTORY files of role writer or helper are analysed. Files of role redactor or seed are not. Their
+ *  current audit writes are all in lib/firestore/researchDeletion.ts: four `jobRef.set(…)` writes to runDeletionJobs
+ *  (ids, state, step, timestamps, attempts, `reason` typed `"admin_delete" | "admin_purge"`, and `lastError`, technical
+ *  error text cut to 300 characters) and two redaction updates that only null or mask fields (workspaceMembershipEvents
+ *  `{ runQuestion: null, contentRedacted: true }`; admin_audit_logs free-text fields set to the redaction marker). The
+ *  remaining redactor and seed files are e2e seed and cleanup scripts and a seed plan for synthetic data.
  *  Failure mode for L1–L7 and R1–R4: a future audit write using the pattern with an undeclared content key would pass
  *  this check. Remediation: a separate, type-aware audit-validation task (evidence file 89); not implemented in this PR.
  */
