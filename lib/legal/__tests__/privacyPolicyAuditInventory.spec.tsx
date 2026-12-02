@@ -486,7 +486,9 @@ function literalsIn(expr: string): string[] {
 }
 /** The `{...}` bound by `const|let NAME (: Type)? = {` in the same file, balanced; null if none. */
 function objectDefinition(c: string, name: string): string | null {
-  const m = new RegExp(`(?:const|let)\\s+${name.replace(/\$/g, "\\$")}\\b[^=;]*=\\s*\\{`).exec(c);
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null; // only identifiers name a same-file definition
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const m = new RegExp(`(?:const|let)\\s+${escaped}(?![\\w$])[^=;]*=\\s*\\{`).exec(c);
   if (!m) return null;
   const open = m.index + m[0].length - 1;
   return `{${argsAt(c, open)}}`;
@@ -612,6 +614,11 @@ describe("the content-key parser and write finder (R6-F3/R7-F3 synthetic negativ
       hits: [".create:displayName", ".set:email", ".update:title", "appendPanelGovernanceEvent:comment", "writeProjectEvent:projectName"].sort(),
       unresolved: [".set(built)"],
     });
+  });
+  it("resolves identifiers containing $ exactly, and never builds a pattern from a non-identifier", () => {
+    expect(writeFindings("const $ev = { action, email };\nconst $evOther = { action };\nawait writeAuditEvent($ev);").hits).toEqual(["writeAuditEvent:email"]);
+    expect(writeFindings("const ev$ = { action };\nconst ev = { action, email };\nawait writeAuditEvent(ev$);").hits).toEqual([]);
+    expect(objectDefinition("const a = { email };", "a.b|.*")).toBeNull();
   });
   it("resolves a named event to its same-file definition, including a type annotation", () => {
     expect(writeFindings("const ev: AuditEvent = { action, userEmail };\nawait writeAuditEvent(ev);").hits).toEqual(["writeAuditEvent:userEmail"]);
