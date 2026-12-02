@@ -412,6 +412,51 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
   });
 });
 
+/**
+ * R6-F3: object keys that carry user content, an email address or a person's or workspace's name. Matched as exact keys
+ * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
+ * Limits (bounded by the round rule): spreads (`...x`) and objects built in another file are not followed.
+ */
+const CONTENT_KEYS = [
+  // submitted content
+  "question", "runQuestion", "questionText", "claim", "claimText", "text", "excerpt", "prompt", "answer",
+  // free-text comments and justifications
+  "comment", "comments", "conditions", "reason", "justification", "note", "notes", "staffNote",
+  // email addresses
+  "email", "userEmail", "actorEmail", "adminEmail", "byEmail", "targetEmail", "runOwnerEmail", "ownerEmail", "inviteeEmail", "inviterEmail", "memberEmail",
+  // names and titles
+  "name", "displayName", "userName", "actorName", "inviterName", "memberName", "workspaceName", "projectName", "title", "fileName",
+] as const;
+const CONTENT_FIELD = new RegExp(`(?<![\\w$.])(${CONTENT_KEYS.join("|")})\\s*:(?!:)`);
+
+describe("the content-field detector (R6-F3 negatives and controls)", () => {
+  it.each([
+    ["email", "writeAuditEvent({ action: 'x', email: user.email })"],
+    ["userEmail", "writeAuditEvent({ action: 'x', userEmail: e })"],
+    ["actorEmail", "{ actorEmail: actor.email }"],
+    ["adminEmail", "{ adminEmail: a }"],
+    ["displayName", "{ displayName: u.displayName }"],
+    ["workspaceName", "{ workspaceName: ws.name }"],
+    ["name", "{ id, name: project.name }"],
+    ["title", "{ title: doc.title }"],
+    ["justification", "{ justification: body.justification }"],
+    ["question", "{ question: q }"],
+    ["comment", "{\n  comment: c,\n}"],
+  ])("flags %s", (_k, snippet) => {
+    expect(snippet).toMatch(CONTENT_FIELD);
+  });
+  it.each([
+    "{ emailCount: 2, nameHash: h, titleLength: 4 }",
+    "{ uid, workspaceId, runId, action: 'member.removed' }",
+    "{ hasEmail: true, isNamed: false }",
+    "{ user: { id } }",
+    "x.email: y",
+    "const a = cond ? 1 : 2",
+  ])("does not flag content-free metadata: %s", (snippet) => {
+    expect(snippet).not.toMatch(CONTENT_FIELD);
+  });
+});
+
 describe("classification matches the code", () => {
   const withContent = Object.entries(INVENTORY).flatMap(([f, e]) => e.content.map((c) => [f, c] as const));
   it.each(withContent)("%s stores %s", (file, c) => {
@@ -430,7 +475,7 @@ describe("classification matches the code", () => {
     }
   });
   it("content-free writers pass no content field to an audit writer or event builder", () => {
-    const FORBIDDEN = /\b(question|runQuestion|claim|claimText|comment|conditions|runOwnerEmail|targetEmail|byEmail|fileName|projectName|reason)\s*:/;
+    const FORBIDDEN = CONTENT_FIELD;
     const free = Object.entries(INVENTORY).filter(([, e]) => e.role === "writer" && e.content.length === 0);
     expect(free.length).toBeGreaterThan(20);
     for (const [file] of free) {
