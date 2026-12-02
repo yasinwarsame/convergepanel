@@ -434,23 +434,46 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
  * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
  * to same-file object literals; same-file builder functions; call and assertion wrappers.
- * Fail closed (reported as unresolved): a TOP-LEVEL payload or spread that does not resolve, through a single
- * unreassigned same-file definition, to object literals or a primitive literal: parameters and their aliases
- * (`const p = event`), member reads (`body.meta`, directly or via a const), ternaries of identifiers, names declared more
- * than once or reassigned (`let p = {…}; p = {…}`), cross-module builders other than the reviewed one in
- * REVIEWED_AUDIT_PAYLOADS, and `Object.assign` results.
- * Known limits (documented, not fail-closed), because without type information these cannot be told apart from the
- * scalar ids, statuses and timestamps that make up almost every audit field:
- *  1. a NESTED property value that is a parameter, member read, call result, later-mutated variable, non-literal array
- *     element, ternary or template (`{ details: build(c) }`, `{ details: body.meta }`, `{ details: ok ? {…} : null }`);
- *  2. an extra non-literal argument of an audit-helper call that also has an object-literal argument
- *     (`writeAuditEvent({ action }, extra)`): only the literal arguments are read.
- * Evidence that no current audit write relies on either limit (2026-12-02 scan of every nested non-literal value in
- * every audit write, 153 sites, re-checked by the final review of 4e1d1659): all are ids, statuses, counts, revisions or
- * timestamps, except `runQuestion: runQuestionSnapshot(…)` (key classified fullQuestion), `before/after:
- * createUserSnapshot(…)` (declared billingSnapshot), `reasons` (computed codes) and `error: err.message` on
- * failed_governance_audits (technical error text, not user content); the only extra non-literal audit-helper argument
- * in current code is a timestamp (`now`).
+ * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that does not resolve,
+ * through a single unreassigned `const|let|var` definition in the same file, to object literals or a primitive literal:
+ * parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or via a const), ternaries whose
+ * branches are all non-literal, names declared more than once with `const|let|var` or reassigned with plain `=`
+ * (`let p = {…}; p = {…}`), cross-module builders other than the reviewed one in REVIEWED_AUDIT_PAYLOADS, and payloads
+ * that are an `Object.assign(…)` result. This is NOT complete fail-closed coverage; the limits below pass silently.
+ *
+ * Known limits (documented; NOT fail-closed). No current audit write uses any of them — evidence: 2026-12-02 scan of
+ * every write with an audit or unresolved destination in every inventoried writer and helper (121 writes), with every
+ * candidate checked by hand against the code.
+ *  L1. NESTED property values that are a parameter, member read, call result, later-mutated variable, non-literal array
+ *      element, ternary or template (`{ details: build(c) }`, `{ details: body.meta }`, `{ details: ok ? {…} : null }`).
+ *      Why missed: without type information they cannot be told apart from the scalar ids, statuses and timestamps that
+ *      make up almost every audit field. Current use: none carrying content — the nested non-literal values in audit
+ *      writes are ids, statuses, counts, revisions, timestamps, `reasons` (computed codes), `runQuestion:
+ *      runQuestionSnapshot(…)` (key classified fullQuestion), `before/after: createUserSnapshot(…)` (declared
+ *      billingSnapshot) and `error: err.message` on failed_governance_audits (technical error text).
+ *  L2. Extra non-literal arguments of an audit-helper call that also has an object-literal argument: only the literal
+ *      arguments are read. Current use: `lib/workspaces/workspaceReviewMutations.ts` (lines 342 and 461) calls
+ *      `writeReportReviewAssignmentEvent(tx, runRef, { … }, reportReviewContext.runQuestion)` — the extra argument is the
+ *      FULL research question. It is not missed content: the helper (lib/workspaces/reportReviewAssignmentAudit.ts,
+ *      declared fullQuestion) puts it as `runQuestion` in its own literal for `writeReportReviewWorkspaceAuditEvent`
+ *      (lib/workspaces/reportReviewWorkspaceAudit.ts, declared fullQuestion), which writes it to workspaceMembershipEvents;
+ *      the policy discloses "your full research question (in team workspace entries)". The other extra arguments are
+ *      `tx`, `runRef` and timestamps. Failure mode: a future extra argument carrying an undeclared class would pass.
+ *  R1. A TOP-LEVEL ternary mixing a literal and a variable (`ok ? { action } : event`, directly or via a const): only the
+ *      literal branch is read; the variable branch is dropped. Current use: none (the only top-level ternary payload,
+ *      lib/firestore/teamProjects.ts `data`, has literal branches only and writes to `projects`, non-audit).
+ *  R2. Shadowing of a payload name by a parameter, destructuring or `catch` binding (`const p = {…}; function w(p) {
+ *      tx.set(ref, p) }`): the declaration count sees only `const|let|var`, so the write resolves to the outer const.
+ *      Current use: none (each audit payload name — auditEntry, statusDoc, eventDoc, auditEvent, patch,
+ *      governanceEventDoc, payload — has a single const and no parameter, destructured or catch binding of that name).
+ *  R3. Logical or nullish assignment (`let p = null; p ??= { comment }`, `||=`, `&&=`): not counted as reassignment, and
+ *      the `null` initializer is accepted as a primitive, so a content key is hidden. Current use: none (no `??=`, `||=`
+ *      or `&&=` in any inventoried writer or helper).
+ *  R4. Mutation after construction with `Object.assign(p, …)`: keys added this way are not seen (only `p.key =` and
+ *      `p["key"] =` are). Current use: none (the only Object.assign in a writer, app/api/governance/policy/route.ts
+ *      `Object.assign(fields, family.fields)`, builds a validation-error response, not an audit payload).
+ *  Failure mode for R1–R4: a future audit write using the pattern with an undeclared content key would pass this
+ *  check. Remediation: a separate, type-aware audit-validation task (evidence file 89); not implemented in this PR.
  */
 const CONTENT_KEYS = [
   // submitted content
