@@ -84,15 +84,16 @@ export default function PrivacyPage() {
           </p>
           <ul className="list-disc list-inside text-cp-muted space-y-1 mb-3">
             <li>
-              <strong className="text-cp-text">Selected text:</strong> In version 1.0.0 of the extension (the version
-              prepared for the Chrome Web Store), when you use the right-click action, the highlighted text is placed
+              <strong className="text-cp-text">Selected text:</strong> In the version 1.0.0 source code prepared in June
+              2026 for Chrome Web Store submission, when you use the right-click action, the highlighted text is placed
               in the web address of a new convergepanel.com tab as a URL parameter (&quot;?text=&quot;). The
               popup&apos;s verify button reopens the stored copy described under &quot;Local storage&quot; in the same
               way. In both cases the text reaches our servers as part of that address and may be saved in your browser
               history. Our analytics and error monitoring remove it from the address before they record the
-              page. Whether our hosting provider&apos;s request logs keep it, and for how long, is not yet verified. A
-              newer version that passes the text in the address fragment (the part after &quot;#&quot;, which browsers
-              do not send to servers) has not been released. The extension does not send the text anywhere else.
+              page. Whether our hosting provider&apos;s request logs keep it, and for how long, is not yet verified.
+              Later source code, still labelled version 1.0.0, places the selected text in the URL fragment rather than
+              the query parameter. We have not verified whether that version was distributed through the Chrome Web
+              Store. The extension does not send the text anywhere else.
             </li>
             <li>
               <strong className="text-cp-text">What the extension reads:</strong> The extension reads the text you

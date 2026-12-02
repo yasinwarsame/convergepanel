@@ -267,7 +267,7 @@ describe("Help page agrees with the policy on video storage (R4-F1)", () => {
 describe("browser extension wording (superseded in round 6 by privacyPolicyExtension.spec.tsx)", () => {
   it("never presents the unreleased fragment hand-off as how the extension works today", () => {
     expect(privacy).not.toMatch(/the highlighted text is passed in the address fragment/i);
-    expect(privacy).toContain("has not been released");
+    expect(privacy).toContain("We have not verified whether that version was distributed through the Chrome Web Store.");
   });
 });
 

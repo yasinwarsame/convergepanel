@@ -29,7 +29,7 @@ const manifestVersion = manifest.match(/"version"\s*:\s*"([^"]+)"/)?.[1];
 describe("the policy describes the released extension, not unpublished code (R5-F1)", () => {
   it("the version the policy describes is still the manifest version (a version bump forces a policy review)", () => {
     expect(manifestVersion).toBe(RELEASED_EXTENSION_VERSION);
-    expect(privacy).toContain(`In version ${RELEASED_EXTENSION_VERSION} of the extension`);
+    expect(privacy).toContain(`In the version ${RELEASED_EXTENSION_VERSION} source code prepared in June 2026 for Chrome Web Store submission`);
   });
   it("discloses the URL parameter, that it reaches our servers, browser history, telemetry scrubbing and the unverified log retention", () => {
     expect(privacy).toContain(
@@ -38,11 +38,23 @@ describe("the policy describes the released extension, not unpublished code (R5-
     expect(privacy).toContain("Our analytics and error monitoring remove it from the address before they record the page.");
     expect(privacy).toContain("Whether our hosting provider's request logs keep it, and for how long, is not yet verified.");
   });
-  it("mentions the address fragment only as an unreleased version", () => {
+  it("mentions the URL fragment only as later source code whose distribution is unverified (R8-F1)", () => {
+    expect(privacy).toContain(
+      "Later source code, still labelled version 1.0.0, places the selected text in the URL fragment rather than the query parameter. We have not verified whether that version was distributed through the Chrome Web Store."
+    );
     const sentences = privacy.split(/(?<=[.;])\s+/).filter((s) => /fragment/i.test(s));
-    expect(sentences.length).toBeGreaterThan(0);
-    for (const s of sentences) expect(s).toMatch(/has not been released/);
+    expect(sentences).toEqual([
+      "Later source code, still labelled version 1.0.0, places the selected text in the URL fragment rather than the query parameter.",
+    ]);
     expect(privacy).not.toMatch(/text is passed in the address fragment/i);
+    // No unverified distribution claim in either direction.
+    expect(privacy).not.toMatch(/has (not )?been released|(was|has been) (not )?(published|distributed|released)\b(?! through the Chrome Web Store\.)/i);
+    expect(privacy).not.toMatch(/version (currently )?(available|published|distributed|installed)/i);
+  });
+  it("the later source really uses the fragment and is still labelled 1.0.0 (the evidence for that sentence)", () => {
+    expect(manifestVersion).toBe("1.0.0");
+    expect(code("extension/popup.js")).toMatch(/\?source=extension#text=\$\{encodeURIComponent\(text\)\}/);
+    expect(code("extension/background.js")).not.toMatch(/\?source=extension&text=/);
   });
   it("the website still accepts the ?text= hand-off the released extension uses, and the repo code uses the fragment", () => {
     // /verify takes `text` from the query (the released extension) or the fragment (newer code) via the scrub rules.
@@ -122,14 +134,17 @@ describe("the historical 1.0.0 source (byte-exact fixture of 0eef4dcb) (R6-F2)",
     expect(pop).not.toMatch(/chrome\.storage\.\w+\.(set|remove|clear)\(/);
     expect(pop).not.toMatch(/#text=/);
   });
-  it("the policy never attributes fragment-only transmission to version 1.0.0", () => {
+  it("the June source is described with the query parameter, the later source with the fragment, and neither as the distributed package", () => {
     const sentences = privacy.split(/(?<=[.;])\s+/);
-    const v1 = sentences.filter((s) => s.includes(`version ${RELEASED_EXTENSION_VERSION}`));
-    expect(v1.length).toBeGreaterThan(0);
-    for (const s of v1) expect(s).not.toMatch(/fragment|#text/i);
-    const transmission = v1.filter((s) => s.includes(`In version ${RELEASED_EXTENSION_VERSION} of the extension`));
-    expect(transmission).toHaveLength(1);
-    expect(transmission[0]).toMatch(/URL parameter \("\?text="\)/);
+    const june = sentences.filter((s) => s.includes(`In the version ${RELEASED_EXTENSION_VERSION} source code prepared in June 2026 for Chrome Web Store submission`));
+    expect(june).toHaveLength(1);
+    expect(june[0]).toMatch(/URL parameter \("\?text="\)/);
+    expect(june[0]).not.toMatch(/fragment|#text/i);
+    for (const s of sentences.filter((x) => /fragment/i.test(x))) {
+      expect(s).toMatch(/^Later source code, still labelled version 1\.0\.0,/);
+      expect(s).not.toMatch(/June/);
+    }
+    expect(privacy).not.toMatch(/the version prepared for the Chrome Web Store\)/);
   });
 });
 
