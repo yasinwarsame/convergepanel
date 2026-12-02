@@ -34,7 +34,7 @@ const NON_AUDIT = new Set([
 /** Shared audit helpers: any caller is an indirect audit writer. */
 const HELPERS = /\b(writeAuditEvent|writeAuditLog|writeGuardedGovernanceAuditRow|writeAdaptive\w*AdminAuditEvent|writeReportReviewWorkspaceAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent|createUserSnapshot)\s*\(/;
 /** Modules that build audit paths for others: any importer is an indirect audit writer. */
-const HELPER_MODULES = /from\s+["'][^"']*\/(adaptiveGovernanceSeedPlan|projectEvents|workspaceMembershipEvents|reportReviewWorkspaceAudit)["']/;
+const HELPER_MODULES = /from\s+["'][^"']*\/(adaptiveGovernanceSeedPlan|projectEvents|writeTeamProjectEventSafely|workspaceMembershipEvents|reportReviewWorkspaceAudit)["']/;
 /** `collection(<non-constant>)` sites: run/verification parent collections and config paths; reviewed. */
 const DYNAMIC_SITES = new Set([
   "app/api/admin/runs/[runId]/route.ts::collection", "app/api/governance/audit/backfill/route.ts::collection",
@@ -106,6 +106,14 @@ const INVENTORY: Record<string, Entry> = {
   "lib/sourceStanding/standingFirestore.ts": { role: "writer", content: [] },
   "lib/projects/projectEvents.ts": { role: "helper", content: [] },
   "lib/projects/writeTeamProjectEventSafely.ts": { role: "writer", content: [] },
+  // Team project routes: call writeTeamProjectEventSafely (imported as writeSafely). projectEvents.ts writes a fixed field
+  // list (ids, event type, timestamp), so no caller argument can add content (pinned below).
+  "app/api/workspaces/[workspaceId]/projects/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/projects/[projectId]/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/projects/[projectId]/archive/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/projects/[projectId]/restore/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/projects/[projectId]/research/snapshots/route.ts": { role: "writer", content: [] },
+  "app/api/workspaces/[workspaceId]/runs/[runId]/project/route.ts": { role: "writer", content: [] },
   "app/api/user/projects/route.ts": { role: "writer", content: [] },
   "app/api/user/projects/[projectId]/route.ts": { role: "writer", content: [] },
   "app/api/user/projects/[projectId]/archive/route.ts": { role: "writer", content: [] },
@@ -427,33 +435,186 @@ const CONTENT_KEYS = [
   // names and titles
   "name", "displayName", "userName", "actorName", "inviterName", "memberName", "workspaceName", "projectName", "title", "fileName",
 ] as const;
-const CONTENT_FIELD = new RegExp(`(?<![\\w$.])(${CONTENT_KEYS.join("|")})\\s*:(?!:)`);
 
-describe("the content-field detector (R6-F3 negatives and controls)", () => {
+/** Top-level properties of an object literal's inner text: [key, value] with key null for a spread. */
+function objectProps(inner: string): Array<{ key: string | null; value: string }> {
+  return splitArgs(inner).map((part) => {
+    if (part.startsWith("...")) return { key: null, value: part.slice(3).trim() };
+    const m = part.match(/^(?:(["'])([^"']+)\1|\[\s*(["'`])([^"'`]+)\3\s*\]|([A-Za-z_$][\w$]*))\s*(:|\(|$)/);
+    if (!m) return { key: "?", value: part };
+    const key = m[2] ?? m[4] ?? m[5];
+    if (m[6] === ":") return { key, value: part.slice(m[0].length).trim() };
+    return { key, value: m[6] === "" ? key : part }; // shorthand `key`, or a method
+  });
+}
+/**
+ * Content keys stored by an object literal (`{...}` text), following nested literals and spreads of identifiers that
+ * resolve to a same-file `const X = {...}`. Unresolvable spreads are reported as `...name`.
+ */
+function contentKeysIn(objText: string, c: string, depth = 0): string[] {
+  if (depth > 4 || !objText.startsWith("{")) return [];
+  const out: string[] = [];
+  for (const { key, value } of objectProps(argsAt(objText, 0))) {
+    if (key && (CONTENT_KEYS as readonly string[]).includes(key)) out.push(key);
+    if (key === "?") out.push(`?${value.slice(0, 40)}`);
+    if (value.startsWith("{")) out.push(...contentKeysIn(value, c, depth + 1));
+    if (key === null) {
+      if (/^[A-Za-z_$][\w$]*$/.test(value)) {
+        const def = objectDefinition(c, value);
+        if (def) out.push(...contentKeysIn(def, c, depth + 1));
+        else out.push(`...${value}`);
+      } else {
+        // `...(cond ? { a } : {})` and similar: every object literal inside the spread expression is inspected.
+        const lits = literalsIn(value);
+        if (lits.length === 0) out.push(`...${value.slice(0, 40)}`);
+        for (const l of lits) out.push(...contentKeysIn(l, c, depth + 1));
+      }
+    }
+  }
+  return out;
+}
+/** Top-level `{...}` literals inside an expression (balanced). */
+function literalsIn(expr: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < expr.length; i++) {
+    if (expr[i] !== "{") continue;
+    const inner = argsAt(expr, i);
+    out.push(`{${inner}}`);
+    i += inner.length + 1;
+  }
+  return out;
+}
+/** The `{...}` bound by `const|let NAME (: Type)? = {` in the same file, balanced; null if none. */
+function objectDefinition(c: string, name: string): string | null {
+  const m = new RegExp(`(?:const|let)\\s+${name.replace(/\$/g, "\\$")}\\b[^=;]*=\\s*\\{`).exec(c);
+  if (!m) return null;
+  const open = m.index + m[0].length - 1;
+  return `{${argsAt(c, open)}}`;
+}
+/**
+ * Helper calls (any argument may be the event) and direct Firestore writes. Direct writes are recognised by their receiver
+ * (a transaction or batch, a `…Ref` variable, or a `.doc(…)`/`.collection(…)` chain) so that `Map.set`/`Set.add` calls are
+ * not inspected. `appendPanelGovernanceEvent` is the panel module's in-file governanceEvents helper.
+ */
+const WRITE_CALL = /\b(writeAuditEvent|writeAuditLog|writeAdaptive\w*AdminAuditEvent|writeReportReviewWorkspaceAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent|writeTeamProjectEventSafely|appendPanelGovernanceEvent)\s*\(|(?:\b(?:tx|txn|transaction|batch|t|b)|\w*[Rr]ef|\))\.(set|add|create|update)\(/g;
+/**
+ * Every data argument of every write call in a file: helper calls (all args) and direct Firestore writes (.set/.add/
+ * .create/.update; the data argument, i.e. the last object or identifier). Returns content keys found per call, and
+ * identifiers whose object cannot be resolved in the file.
+ */
+function writeFindings(c: string): { hits: string[]; unresolved: string[] } {
+  const hits: string[] = [];
+  const unresolved: string[] = [];
+  for (const m of c.matchAll(WRITE_CALL)) {
+    const args = splitArgs(argsAt(c, m.index! + m[0].length - 1));
+    const label = m[1] ?? `.${m[2]}`;
+    // Helpers: their object-literal arguments (or the last argument when none is a literal). Direct writes: the data
+    // argument, which is the last one (`tx.set(ref, data)`, `ref.set(data)`, `col.add(data)`; options objects come last
+    // only as `{ merge: true }`, which holds no content key).
+    const literals = args.filter((x) => x.startsWith("{"));
+    const data = m[1] ? (literals.length > 0 ? literals : args.slice(-1)) : args.slice(-1);
+    for (const a of data) {
+      if (a.startsWith("{")) contentKeysIn(a, c).forEach((k) => hits.push(`${label}:${k}`));
+      else if (/^[A-Za-z_$][\w$]*$/.test(a)) {
+        const def = objectDefinition(c, a);
+        if (def) contentKeysIn(def, c).forEach((k) => hits.push(`${label}:${k}`));
+        else unresolved.push(`${label}(${a})`);
+      }
+    }
+  }
+  return { hits: [...new Set(hits)].sort(), unresolved: [...new Set(unresolved)].sort() };
+}
+
+/** Writes in content-free files whose data has a content key but targets a non-audit collection. Reviewed. */
+const REVIEWED_NON_AUDIT_HITS: Record<string, { reason: string; evidence: RegExp }> = {
+  "lib/firestore/workspaceMemberships.ts::.create:name": {
+    reason: "the workspace document itself (workspaces, non-audit) carries the workspace name",
+    evidence: /const workspaceRef = adminDb\.collection\("workspaces"\)\.doc\(\);[\s\S]*tx\.create\(workspaceRef, workspace\);/,
+  },
+};
+/** Writes whose data is not an in-file object literal. Each was reviewed and its target or builder pinned. */
+const REVIEWED_UNRESOLVED: Record<string, { reason: string; evidence: RegExp }> = {
+  "lib/workspaces/workspaceReviewMutations.ts::.set(nextAssignment)": {
+    reason: "humanReviewAssignment/current (non-audit), built by the assignment builders",
+    evidence: /const assignmentRef = runRef\.collection\("humanReviewAssignment"\)\.doc\("current"\);[\s\S]*tx\.set\(assignmentRef, nextAssignment\);/,
+  },
+  "lib/workspaces/workspaceReviewPanelMutations.ts::.set(event)": {
+    reason: "body of appendPanelGovernanceEvent; every caller passes a literal that is inspected through WRITE_CALL",
+    evidence: /function appendPanelGovernanceEvent\([\s\S]*?tx\.set\(runRef\.collection\("governanceEvents"\)\.doc\(\), event\);/,
+  },
+  "lib/workspaces/workspaceReviewPanelMutations.ts::.set(nextPanel)": {
+    reason: "humanReviewPanel/current (non-audit)",
+    evidence: /tx\.set\(runRef\.collection\("humanReviewPanel"\)\.doc\("current"\), nextPanel\);/,
+  },
+  "lib/workspaces/workspaceReviewPanelMutations.ts::.set(finalizedPanel)": {
+    reason: "humanReviewPanel/current (non-audit)",
+    evidence: /const panelRef = runRef\.collection\("humanReviewPanel"\)\.doc\("current"\);[\s\S]*tx\.set\(panelRef, finalizedPanel\);/,
+  },
+  "lib/workspaces/workspaceReviewPanelMutations.ts::.set(overriddenPanel)": {
+    reason: "humanReviewPanel/current (non-audit)",
+    evidence: /const panelRef = runRef\.collection\("humanReviewPanel"\)\.doc\("current"\);[\s\S]*tx\.set\(panelRef, overriddenPanel\);/,
+  },
+  "lib/workspaces/workspaceReviewPanelMutations.ts::.set(nextVote)": {
+    reason: "humanReviewVotes (non-audit; the vote and its comment are review records, disclosed as stored content)",
+    evidence: /const voteRef = runRef\.collection\("humanReviewVotes"\)\.doc\([\s\S]*tx\.set\(voteRef, nextVote\);/,
+  },
+  "lib/projects/writeTeamProjectEventSafely.ts::writeProjectEvent(args)": {
+    reason: "forwarder; projectEvents.ts writes a fixed field list (pinned below)",
+    evidence: /await writeProjectEvent\(args\);/,
+  },
+  "scripts/admin/set-system-admin-claim.ts::.create(record)": {
+    reason: "persists the record built by lib/admin/systemAdminClaimSafety.ts buildClaimAuditRecord, classified there (email)",
+    evidence: /createAuditRow: async \(auditRowId, record\) => \{\s*const r = await db\.collection\(AUDIT_COLLECTION\)\.doc\(auditRowId\)\.create\(record\);/,
+  },
+};
+
+describe("the content-key parser and write finder (R6-F3/R7-F3 synthetic negatives and controls)", () => {
+  const keys = (obj: string, file = "") => contentKeysIn(obj, file);
   it.each([
-    ["email", "writeAuditEvent({ action: 'x', email: user.email })"],
-    ["userEmail", "writeAuditEvent({ action: 'x', userEmail: e })"],
-    ["actorEmail", "{ actorEmail: actor.email }"],
-    ["adminEmail", "{ adminEmail: a }"],
-    ["displayName", "{ displayName: u.displayName }"],
-    ["workspaceName", "{ workspaceName: ws.name }"],
-    ["name", "{ id, name: project.name }"],
-    ["title", "{ title: doc.title }"],
-    ["justification", "{ justification: body.justification }"],
-    ["question", "{ question: q }"],
-    ["comment", "{\n  comment: c,\n}"],
-  ])("flags %s", (_k, snippet) => {
-    expect(snippet).toMatch(CONTENT_FIELD);
+    ["key: value", "{ action: 'x', email: user.email }", ["email"]],
+    ["shorthand", "{ action, email }", ["email"]],
+    ["shorthand last", "{ uid,\n  displayName\n}", ["displayName"]],
+    ["double-quoted key", '{ "email": e }', ["email"]],
+    ["single-quoted key", "{ 'workspaceName': n }", ["workspaceName"]],
+    ["computed key", '{ ["comment"]: c }', ["comment"]],
+    ["nested object", "{ actor: { actorEmail: a } }", ["actorEmail"]],
+    ["conditional spread", "{ id, ...(c ? { title: t } : {}) }", ["title"]],
+    ["spread of a same-file const", "{ id, ...extra }", ["justification"], "const extra = { justification: j };"],
+    ["unresolvable spread", "{ id, ...fromElsewhere }", ["...fromElsewhere"]],
+    ["name", "{ id, name: project.name }", ["name"]],
+    ["question", "{ question }", ["question"]],
+  ])("flags %s", (_label, obj, want, ...file) => {
+    // Rest parameter: a fourth named parameter would make Jest treat it as a `done` callback.
+    expect(keys(obj as string, (file[0] as string | undefined) ?? "")).toEqual(want);
   });
   it.each([
     "{ emailCount: 2, nameHash: h, titleLength: 4 }",
     "{ uid, workspaceId, runId, action: 'member.removed' }",
-    "{ hasEmail: true, isNamed: false }",
+    "{ hasEmail: true, isNamed: false, at: Timestamp.now() }",
     "{ user: { id } }",
-    "x.email: y",
-    "const a = cond ? 1 : 2",
-  ])("does not flag content-free metadata: %s", (snippet) => {
-    expect(snippet).not.toMatch(CONTENT_FIELD);
+    "{ kind: c ? 'a' : 'b', commentPresent: true }",
+    "{ status: x.email ? 1 : 2 }",
+  ])("does not flag content-free metadata: %s", (obj) => {
+    expect(keys(obj)).toEqual([]);
+  });
+  it("finds direct Firestore writes and helper calls, and ignores Map.set / Set.add", () => {
+    const src = [
+      "tx.set(runRef.collection('governanceEvents').doc(), { action, email });",
+      "await eventRef.create({ \"displayName\": d });",
+      "await db.collection('x').doc(id).update({ ['title']: t });",
+      "batch.set(ref, built);",
+      "cache.set(id, { reason: 'chain_too_deep' });",
+      "seen.add(key);",
+      "writeProjectEvent({ eventType, projectName });",
+      "appendPanelGovernanceEvent(tx, runRef, { action, comment });",
+    ].join("\n");
+    expect(writeFindings(src)).toEqual({
+      hits: [".create:displayName", ".set:email", ".update:title", "appendPanelGovernanceEvent:comment", "writeProjectEvent:projectName"].sort(),
+      unresolved: [".set(built)"],
+    });
+  });
+  it("resolves a named event to its same-file definition, including a type annotation", () => {
+    expect(writeFindings("const ev: AuditEvent = { action, userEmail };\nawait writeAuditEvent(ev);").hits).toEqual(["writeAuditEvent:userEmail"]);
   });
 });
 
@@ -474,19 +635,28 @@ describe("classification matches the code", () => {
       expect(REPO.get(f)).not.toMatch(/comment[^;\n]{0,40}\.(substring|slice)\(/);
     }
   });
-  it("content-free writers pass no content field to an audit writer or event builder", () => {
-    const FORBIDDEN = CONTENT_FIELD;
-    const free = Object.entries(INVENTORY).filter(([, e]) => e.role === "writer" && e.content.length === 0);
-    expect(free.length).toBeGreaterThan(20);
+  it("content-free writers and helpers store no content key in any write (R7-F3: shorthand, quoted, computed, spreads, direct writes)", () => {
+    const free = Object.entries(INVENTORY).filter(([, e]) => (e.role === "writer" || e.role === "helper") && e.content.length === 0);
+    expect(free.length).toBeGreaterThan(30);
+    const hits: string[] = [];
+    const unresolved: string[] = [];
     for (const [file] of free) {
-      const c = REPO.get(file)!;
-      const calls = c.match(/\b(writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*\{[\s\S]*?\}\s*\)/g) ?? [];
-      for (const call of calls) expect([file, call]).not.toEqual([file, expect.stringMatching(FORBIDDEN)]);
-      // Events built first and passed by name: check the object literal bound to that name in the same file.
-      for (const m of c.matchAll(/\b(?:writeAuditEvent|writeAdaptive\w*AdminAuditEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent)\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*[,)]/g)) {
-        const def = c.match(new RegExp(`(?:const|let)\\s+${m[1]}\\b[^=]*=\\s*\\{[\\s\\S]*?\\n\\s*\\};`));
-        if (def) expect([file, m[1], def[0]]).not.toEqual([file, m[1], expect.stringMatching(FORBIDDEN)]);
-      }
+      const r = writeFindings(REPO.get(file)!);
+      r.hits.forEach((h) => hits.push(`${file}::${h}`));
+      r.unresolved.forEach((u) => unresolved.push(`${file}::${u}`));
     }
+    // Exactly the reviewed exceptions: a new content key, or a new write whose data cannot be resolved, fails.
+    expect(hits.sort()).toEqual(Object.keys(REVIEWED_NON_AUDIT_HITS).sort());
+    expect(unresolved.sort()).toEqual(Object.keys(REVIEWED_UNRESOLVED).sort());
+  });
+  it.each(Object.entries({ ...REVIEWED_NON_AUDIT_HITS, ...REVIEWED_UNRESOLVED }))("reviewed exception %s is still as reviewed", (site, r) => {
+    expect(REPO.get(site.split("::")[0])).toMatch(r.evidence);
+  });
+  it("projectEvents.ts writes a fixed, content-free field list whatever its callers pass", () => {
+    const c = REPO.get("lib/projects/projectEvents.ts")!;
+    const add = c.match(/adminDb\.collection\("projectEvents"\)\.add\((\{[\s\S]*?\n {4}\})\);/);
+    expect(add).not.toBeNull();
+    expect(contentKeysIn(add![1], c)).toEqual([]);
+    expect(add![1]).not.toMatch(/\.\.\.args\b|:\s*args\s*[,}]/);
   });
 });

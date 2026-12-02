@@ -7,6 +7,7 @@
  * later without a version bump, so it cannot be the distributed build. RELEASED_EXTENSION_VERSION below is the version
  * the policy describes. Bumping extension/manifest.json fails this suite until the policy is reviewed for the new release.
  */
+import { execFileSync } from "child_process";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -125,9 +126,96 @@ describe("the historical 1.0.0 source (byte-exact fixture of 0eef4dcb) (R6-F2)",
     const sentences = privacy.split(/(?<=[.;])\s+/);
     const v1 = sentences.filter((s) => s.includes(`version ${RELEASED_EXTENSION_VERSION}`));
     expect(v1.length).toBeGreaterThan(0);
-    for (const s of v1) {
-      expect(s).toMatch(/URL parameter \("\?text="\)/);
-      expect(s).not.toMatch(/fragment|#text/i);
+    for (const s of v1) expect(s).not.toMatch(/fragment|#text/i);
+    const transmission = v1.filter((s) => s.includes(`In version ${RELEASED_EXTENSION_VERSION} of the extension`));
+    expect(transmission).toHaveLength(1);
+    expect(transmission[0]).toMatch(/URL parameter \("\?text="\)/);
+  });
+});
+
+/**
+ * R7-F1/R7-F2: two June 2026 source trees are labelled version 1.0.0 for Chrome Web Store submission.
+ *   2a4c098b (2026-06-04) declares a content script on <all_urls> whose file (content.js) contains only a comment.
+ *   0eef4dcb (2026-06-15) removed that declaration.
+ * Neither tree is evidence of the package Google distributes: no source property (for example update_url or key)
+ * establishes Store publication, so the policy may describe behaviour common to both trees and must not claim the
+ * extension never injects a script.
+ */
+const EARLY_DIR = "lib/legal/__tests__/fixtures/extension-1.0.0-2a4c098b";
+const EARLY = {
+  "manifest.json": { blob: "986a3da674592c2b45947747488a62d8343e9cbd", sha256: "4de1d8c79451479560764bf487c5654ed11323a04f7d8b56f50038c472f8f8a8" },
+  "content.js": { blob: "60593309b19a98404faf2fc73a36be13d5ae1395", sha256: "1fadc9240ab4fb807828b67122d4c2601d10e813a6dfca9edc257b77b34bd21f" },
+  "background.js": { blob: "cecab414f449973dc87028384ab7fce3386bc39e", sha256: "259ac4f25414be938e97da382d71a18d4fd1094d7936b5626914004d48b7ae10" },
+  "popup.js": { blob: "5fd5b7a9842ea137e96b8caf9ecb58e7c9038d92", sha256: "a0562feb3ef8b197aef5ae68936bf5569dd3cb62477f07592ebc964a03f07e31" },
+} as const;
+const earlyBytes = (f: keyof typeof EARLY) => fs.readFileSync(path.join(ROOT, EARLY_DIR, `${f}.txt`));
+const early = (f: keyof typeof EARLY) => earlyBytes(f).toString("utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const contentScripts = (manifestText: string) => manifestText.match(/"content_scripts"\s*:\s*\[([\s\S]*?)\]\s*\}?\s*\]/)?.[0] ?? null;
+
+describe("both June 1.0.0 source trees (R7-F2)", () => {
+  it.each(Object.entries(EARLY))("2a4c098b %s fixture is byte-identical to the blob in that commit", (f, want) => {
+    const b = earlyBytes(f as keyof typeof EARLY);
+    expect(gitBlobId(b)).toBe(want.blob);
+    expect(crypto.createHash("sha256").update(b).digest("hex")).toBe(want.sha256);
+  });
+  it("both trees are version 1.0.0 with the same permissions and no source property establishing Store publication", () => {
+    for (const m of [early("manifest.json"), fx("manifest.json")]) {
+      expect(m.match(/"version"\s*:\s*"([^"]+)"/)?.[1]).toBe(RELEASED_EXTENSION_VERSION);
+      expect(m).toMatch(/"permissions": \["contextMenus", "storage", "activeTab"\]/);
+      expect(m).not.toMatch(/"(update_url|key|host_permissions)"/);
     }
+  });
+  it("2a4c098b declares a content script on every page; 0eef4dcb declares none", () => {
+    const cs = contentScripts(early("manifest.json"));
+    expect(cs).not.toBeNull();
+    expect(cs).toMatch(/"matches": \["<all_urls>"\]/);
+    expect(cs).toMatch(/"js": \["content\.js"\]/);
+    expect(fx("manifest.json")).not.toMatch(/content_scripts/);
+  });
+  it("the 2a4c098b content script contains no instructions (comment only)", () => {
+    const body = earlyBytes("content.js").toString("utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(body.trim()).toBe("");
+  });
+  it("both trees read the selection only in the right-click handler and send it as ?text=; neither reads pages or uses the network", () => {
+    for (const [bg, pop] of [[early("background.js"), early("popup.js")], [fx("background.js"), fx("popup.js")]]) {
+      expect(bg).toMatch(/info\.selectionText/);
+      expect(bg).toMatch(/\?source=extension&text=\$\{encodeURIComponent\(selectedText\)\}/);
+      expect(pop).toMatch(/\?source=extension&text=\$\{encodeURIComponent\(text\)\}/);
+      const all = bg + pop;
+      expect(all).not.toMatch(/#text=|fetch\(|XMLHttpRequest|sendBeacon|chrome\.(scripting|history|webNavigation|webRequest|cookies)\b|chrome\.tabs\.(onUpdated|onActivated|query|executeScript)/);
+      expect(all.match(/chrome\.\w+\.\w+/g)!.filter((a) => !/^chrome\.(runtime\.onInstalled|contextMenus\.(create|onClicked)|storage\.local|tabs\.create)$/.test(a))).toEqual([]);
+    }
+  });
+  const history = (() => {
+    try {
+      execFileSync("git", ["cat-file", "-e", "2a4c098b^{commit}"], { cwd: ROOT, stdio: "ignore" });
+      execFileSync("git", ["cat-file", "-e", "0eef4dcb^{commit}"], { cwd: ROOT, stdio: "ignore" });
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  // Independent of the constants above: where git history is available (local clones), compare with the commits.
+  (history ? it : it.skip)("fixtures equal the files read directly from git history", () => {
+    const show = (ref: string, f: string) => execFileSync("git", ["show", `${ref}:extension/${f}`], { cwd: ROOT });
+    for (const f of Object.keys(EARLY)) expect(earlyBytes(f as keyof typeof EARLY).equals(show("2a4c098b", f))).toBe(true);
+    for (const f of Object.keys(FIXTURES)) expect(fixtureBytes(f as keyof typeof FIXTURES).equals(show("0eef4dcb", f))).toBe(true);
+  });
+});
+
+describe("the policy's page-access statement matches both trees (R7-F1)", () => {
+  it("no categorical claim that the extension never injects or loads a script", () => {
+    expect(privacy).not.toMatch(/does not inject scripts?/i);
+    expect(privacy).not.toMatch(/(never|not) (inject|load|run)s? (any )?(content )?scripts?/i);
+    expect(privacy).not.toMatch(/No background collection/);
+  });
+  it("describes the verified selection behaviour and discloses the inert declared script without implying collection", () => {
+    expect(privacy).toContain(
+      "What the extension reads: The extension reads the text you have highlighted only when you choose its right-click action, and its popup reads only the copy stored by that action. It does not record the pages you visit and does not read or send any other page content. One June 2026 build of version 1.0.0 also declared a script to load on every page; that script contains no instructions and does not read or send anything. A later build of the same version removed it."
+    );
+  });
+  it("never states which build the Chrome Web Store distributes", () => {
+    expect(privacy).not.toMatch(/available (on|in|from) the Chrome Web Store/i);
+    expect(privacy).not.toMatch(/(published|distributed|installed) (version|build)/i);
   });
 });

@@ -95,9 +95,11 @@ export default function PrivacyPage() {
               do not send to servers) has not been released. The extension does not send the text anywhere else.
             </li>
             <li>
-              <strong className="text-cp-text">No background collection:</strong> The extension does not
-              inject scripts into pages, does not monitor your browsing, and does not read page content
-              unless you explicitly initiate a verification.
+              <strong className="text-cp-text">What the extension reads:</strong> The extension reads the text you
+              have highlighted only when you choose its right-click action, and its popup reads only the copy stored by
+              that action. It does not record the pages you visit and does not read or send any other page content.
+              One June 2026 build of version 1.0.0 also declared a script to load on every page; that script contains
+              no instructions and does not read or send anything. A later build of the same version removed it.
             </li>
             <li>
               <strong className="text-cp-text">Local storage:</strong> When you use the right-click action, the
@@ -119,15 +121,17 @@ export default function PrivacyPage() {
           <p className="text-cp-muted mb-3">
             When you use video verification, your video file is processed in your browser. ConvergePanel
             does not upload, store, or retain your complete video files on our servers. Only extracted
-            frame images, the file name you selected and the video&apos;s technical details are transmitted to our
+            frame images, the file name you selected, the video&apos;s technical details and any frame-extraction
+            warnings from your browser (for example, that a frame could not be read) are transmitted to our
             servers for the duration of the analysis request. The frames and the technical details are sent to
             OpenAI, Anthropic and Google for every video, whichever models you select, for analysis and are subject to
             their respective privacy policies. The technical details always include the duration, resolution, codec,
             frame rate, file size, format and whether the video has audio, and, when the file contains them, its
             creation date, encoding software and camera or device model, together with our automated observations
-            about these details. The file name, the video file itself and its audio are not sent to these providers.
+            about these details. The file name, the extraction warnings, the video file itself and its audio are not
+            sent to these providers.
             After analysis is complete, frame data is discarded. We store the analysis results, the file name you selected, the video
-            metadata your browser provides, each AI model&apos;s verdict and findings, and your account email
+            metadata your browser provides, any frame-extraction warnings, each AI model&apos;s verdict and findings, and your account email
             with the result. We do not store your video file or the extracted frames.
           </p>
           <p className="text-cp-muted">

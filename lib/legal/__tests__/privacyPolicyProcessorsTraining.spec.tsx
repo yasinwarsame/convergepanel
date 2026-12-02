@@ -186,12 +186,25 @@ describe("processors match the deployed integrations", () => {
 
 describe("video payload to providers (R3-MAJOR-1)", () => {
   it("discloses frames plus the technical details, always-sent vs when-present, and what is not sent", () => {
-    expect(privacy).toContain("Only extracted frame images, the file name you selected and the video's technical details are transmitted to our servers");
+    expect(privacy).toContain(
+      "Only extracted frame images, the file name you selected, the video's technical details and any frame-extraction warnings from your browser (for example, that a frame could not be read) are transmitted to our servers"
+    );
     expect(privacy).toContain("The frames and the technical details are sent to OpenAI, Anthropic and Google for every video, whichever models you select");
     expect(privacy).toContain(
       "The technical details always include the duration, resolution, codec, frame rate, file size, format and whether the video has audio, and, when the file contains them, its creation date, encoding software and camera or device model, together with our automated observations about these details."
     );
-    expect(privacy).toContain("The file name, the video file itself and its audio are not sent to these providers.");
+    expect(privacy).toContain("The file name, the extraction warnings, the video file itself and its audio are not sent to these providers.");
+  });
+  it("frame-extraction warnings (R7-F4): sent by the browser, stored and shown with the result, never in the provider prompt", () => {
+    expect(src("lib/video/extractFramesClient.ts")).toMatch(/warnings\.push\(`Seek failed or timed out at \$\{ts\}s; skipped\.`\)/);
+    const route = src("app/api/verify-video/route.ts");
+    expect(route).toMatch(/const clientWarningsIn = payload\.warnings;/);
+    expect(route.match(/warnings: allWarnings,/g)).toHaveLength(2); // stored result document + response
+    expect(src("components/verification/VideoVerificationResultView.tsx")).toMatch(/data\.warnings\.map\(/);
+    // Only the count reaches execution (a score penalty); the prompt builder never receives the warnings.
+    expect(src("lib/video/videoVerificationExecution.ts")).toMatch(/if \(allWarnings\.length > 2\)/);
+    expect(src("lib/video/videoVerificationPrompt.ts")).not.toMatch(/warning/i);
+    expect(privacy).toContain("the video metadata your browser provides, any frame-extraction warnings, each AI model's verdict");
   });
   it("the provider prompt carries exactly those fields; optional ones fall back to 'Not available'; no file name", () => {
     const p = src("lib/video/videoVerificationPrompt.ts");
