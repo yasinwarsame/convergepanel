@@ -434,16 +434,17 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
  * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
  * to same-file object literals; same-file builder functions; call and assertion wrappers.
- * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that does not resolve,
- * through a single unreassigned `const|let|var` definition in the same file, to object literals or a primitive literal:
- * parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or via a const), ternaries whose
- * branches are all non-literal, names declared more than once with `const|let|var` or reassigned with plain `=`
- * (`let p = {…}; p = {…}`), cross-module builders other than the reviewed one in REVIEWED_AUDIT_PAYLOADS, and payloads
- * that are an `Object.assign(…)` result. This is NOT complete fail-closed coverage; the limits below pass silently.
+ * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that is an identifier
+ * and does not resolve, through a single unreassigned same-file `const` or `let` definition, to object literals, a
+ * primitive literal or a call: parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or
+ * via a const), ternaries whose branches are all non-literal, names declared more than once (`const|let|var`) or
+ * reassigned with plain `=`, `var` declarations, and calls whose arguments do not resolve (e.g. `build(param)` or a call
+ * with no arguments). This is NOT complete fail-closed coverage; the limits below pass silently.
  *
- * Known limits (documented; NOT fail-closed). No current audit write uses any of them — evidence: 2026-12-02 scan of
- * every write with an audit or unresolved destination in every inventoried writer and helper (121 writes), with every
- * candidate checked by hand against the code.
+ * Known limits (documented; NOT fail-closed). No current audit write relies on any of them to hide an undeclared class.
+ * Evidence: on 2026-12-02 every write returned by auditWrites() with an audit or unresolved destination in the
+ * INVENTORY files of role writer or helper (121 writes) was checked, and every candidate for each limit was read by hand;
+ * the guarded writes in L5, which auditWrites() does not see, were checked separately.
  *  L1. NESTED property values that are a parameter, member read, call result, later-mutated variable, non-literal array
  *      element, ternary or template (`{ details: build(c) }`, `{ details: body.meta }`, `{ details: ok ? {…} : null }`).
  *      Why missed: without type information they cannot be told apart from the scalar ids, statuses and timestamps that
@@ -454,8 +455,8 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *  L2. Extra non-literal arguments of an audit-helper call that also has an object-literal argument: only the literal
  *      arguments are read. Current use: `lib/workspaces/workspaceReviewMutations.ts` (lines 342 and 461) calls
  *      `writeReportReviewAssignmentEvent(tx, runRef, { … }, reportReviewContext.runQuestion)` — the extra argument is the
- *      FULL research question. It is not missed content: the helper (lib/workspaces/reportReviewAssignmentAudit.ts,
- *      declared fullQuestion) puts it as `runQuestion` in its own literal for `writeReportReviewWorkspaceAuditEvent`
+ *      FULL research question. It is not missed content: that writer function (lib/workspaces/reportReviewAssignmentAudit.ts,
+ *      role writer, declared fullQuestion) puts it as `runQuestion` in its own literal for `writeReportReviewWorkspaceAuditEvent`
  *      (lib/workspaces/reportReviewWorkspaceAudit.ts, declared fullQuestion), which writes it to workspaceMembershipEvents;
  *      the policy discloses "your full research question (in team workspace entries)". The other extra arguments are
  *      `tx`, `runRef` and timestamps. Failure mode: a future extra argument carrying an undeclared class would pass.
@@ -472,8 +473,22 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *  R4. Mutation after construction with `Object.assign(p, …)`: keys added this way are not seen (only `p.key =` and
  *      `p["key"] =` are). Current use: none (the only Object.assign in a writer, app/api/governance/policy/route.ts
  *      `Object.assign(fields, family.fields)`, builds a validation-error response, not an audit payload).
- *  Failure mode for R1–R4: a future audit write using the pattern with an undeclared content key would pass this
- *  check. Remediation: a separate, type-aware audit-validation task (evidence file 89); not implemented in this PR.
+ *  L3. Cross-module builders and wrappers (`tx.set(ref, buildX({ runId }))`, `sanitizeForFirestore({ … })`): only the
+ *      call's own arguments are read; fields the function adds itself are not seen. Current use on audit writes:
+ *      `sanitizeForFirestore` (adds nothing), `buildWorkspaceMembershipEventDocData` (returns `{ ...args }`) and
+ *      `buildGovernanceAuditRow` (adds a 200-character excerpt of the event's own question and a timestamp; its file
+ *      declares excerpt200); the reviewed builder in REVIEWED_AUDIT_PAYLOADS is checked separately.
+ *  L4. `Object.assign(…)` used as a payload is resolved through its arguments (their keys are read); keys added to its
+ *      first argument elsewhere are not (see R4). Current use: none on an audit write.
+ *  L5. Writes through `guardedResearchAdd` / `guardedResearchCreate` (lib/firestore/researchDeletionBarrier.ts, role
+ *      reader) are not analysed by auditWrites(). Current use: 8 audit writes in lib/firestore/runs.ts (governanceEvents,
+ *      humanReviewHistory, humanReviewAssignmentHistory, humanReviewPanelHistory). Their literal payloads hold ids,
+ *      statuses, schema fields, counts and `byEmail` (runs.ts declares email); their `entry` payloads are typed
+ *      AdaptiveHumanReviewHistoryV1, AdaptiveHumanReviewAssignmentHistoryV1, AdaptivePanelFinalizationHistoryV1 and
+ *      AdaptivePanelOverrideHistoryV1, whose fields are ids, statuses, revisions, counts, timestamps and booleans
+ *      (`commentPresent`, `overrideJustificationPresent`) — no comment or question text.
+ *  Failure mode for L1–L5 and R1–R4: a future audit write using the pattern with an undeclared content key would pass
+ *  this check. Remediation: a separate, type-aware audit-validation task (evidence file 89); not implemented in this PR.
  */
 const CONTENT_KEYS = [
   // submitted content
