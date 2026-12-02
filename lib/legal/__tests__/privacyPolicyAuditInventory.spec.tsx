@@ -434,15 +434,23 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
  * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
  * to same-file object literals; same-file builder functions; call and assertion wrappers.
- * Fail closed (reported as unresolved): a TOP-LEVEL payload or spread that cannot be resolved in the file (parameters,
- * cross-module builders other than the reviewed one in REVIEWED_AUDIT_PAYLOADS, `Object.assign` results).
- * Known limit (documented, not fail-closed): a NESTED property value that is a parameter, member read, call result,
- * later-mutated variable or non-literal array element (`{ details: build(c) }`, `{ details: body.meta }`) is not
- * followed, because without type information it cannot be told apart from the scalar ids, statuses and timestamps
- * that make up almost every audit field. Evidence that no current audit write relies on this (2026-12-02 scan of every
- * nested non-literal value in every audit write, 153 sites): all are ids, statuses, counts or timestamps, except
- * `runQuestion: runQuestionSnapshot(…)` (key classified fullQuestion), `before/after: createUserSnapshot(…)` (declared
- * billingSnapshot) and `error: err.message` on failed_governance_audits (technical error text, not user content).
+ * Fail closed (reported as unresolved): a TOP-LEVEL payload or spread that does not resolve, through a single
+ * unreassigned same-file definition, to object literals or a primitive literal: parameters and their aliases
+ * (`const p = event`), member reads (`body.meta`, directly or via a const), ternaries of identifiers, names declared more
+ * than once or reassigned (`let p = {…}; p = {…}`), cross-module builders other than the reviewed one in
+ * REVIEWED_AUDIT_PAYLOADS, and `Object.assign` results.
+ * Known limits (documented, not fail-closed), because without type information these cannot be told apart from the
+ * scalar ids, statuses and timestamps that make up almost every audit field:
+ *  1. a NESTED property value that is a parameter, member read, call result, later-mutated variable, non-literal array
+ *     element, ternary or template (`{ details: build(c) }`, `{ details: body.meta }`, `{ details: ok ? {…} : null }`);
+ *  2. an extra non-literal argument of an audit-helper call that also has an object-literal argument
+ *     (`writeAuditEvent({ action }, extra)`): only the literal arguments are read.
+ * Evidence that no current audit write relies on either limit (2026-12-02 scan of every nested non-literal value in
+ * every audit write, 153 sites, re-checked by the final review of 4e1d1659): all are ids, statuses, counts, revisions or
+ * timestamps, except `runQuestion: runQuestionSnapshot(…)` (key classified fullQuestion), `before/after:
+ * createUserSnapshot(…)` (declared billingSnapshot), `reasons` (computed codes) and `error: err.message` on
+ * failed_governance_audits (technical error text, not user content); the only extra non-literal audit-helper argument
+ * in current code is a timestamp (`now`).
  */
 const CONTENT_KEYS = [
   // submitted content
@@ -662,6 +670,8 @@ function functionParams(c: string, name: string): string[] {
   if (list === null) return [];
   return splitArgs(list).map((p) => p.match(/^([A-Za-z_$][\w$]*)\s*[?:=]?/)?.[1] ?? "");
 }
+/** A primitive literal initializer (no object can flow through it). */
+const PRIMITIVE_LITERAL = /^(?:"[^"]*"|'[^']*'|`[^`$]*`|-?\d[\d_.eE]*|true|false|null|undefined)$/;
 /** A value expression that cannot carry an object: literals, member reads, comparisons and ternaries without objects. */
 const isScalar = (e: string) => !e.includes("{") && !/[A-Za-z_$][\w$]*\s*\(/.test(e.replace(/\btypeof\s+/g, ""));
 /**
@@ -683,8 +693,16 @@ function payloadKeys(expr: string, c: string, depth = 0): { keys: string[]; unre
     }
   } else if (/^[A-Za-z_$][\w$]*$/.test(e)) {
     const def = expressionDefinition(c, e);
+    const esc0 = escapeRegExp(e);
+    const declarations = [...c.matchAll(new RegExp(`(?:const|let|var)\\s+${esc0}(?![\\w$])`, "g"))].length;
+    const reassigned = new RegExp(`(?<![\\w$.]|const\\s|let\\s|var\\s)${esc0}\\s*=(?![=>])`).test(c);
     if (def === null) unresolved.push(e);
-    else if (!isScalar(def)) {
+    else if (declarations > 1 || reassigned) unresolved.push(`${e} (multiple definitions or reassigned)`);
+    else if (PRIMITIVE_LITERAL.test(def)) {
+      // a string, number, boolean, null or plain template: carries no object
+    } else {
+      // Anything else is resolved further: object literals, builders, wrappers; an alias of a parameter, a member
+      // read or a ternary of identifiers ends in `unresolved` (fail closed).
       add(payloadKeys(def, c, depth + 1));
       // Keys added after construction: `name.key = …` / `name["key"] = …`.
       const esc = escapeRegExp(e);
@@ -1066,6 +1084,21 @@ describe("content-bearing writers: every content key written to an audit destina
     const f = "app/api/workspaces/[workspaceId]/projects/[projectId]/archive/route.ts";
     expect(helperAliases(REPO.get(f)!)).toEqual(["writeSafely"]);
     expect(auditWrites(REPO.get(f)!, found.aliases).some((w) => w.site.startsWith("writeSafely@"))).toBe(true);
+  });
+  it.each([
+    ["alias of a parameter", "function w(event: E) { const payload = event; tx.set(db.collection(\"auditEvents\").doc(), payload); }", "(event)"],
+    ["member read through a const", "const payload = body.meta;\ntx.set(db.collection(\"auditEvents\").doc(), payload);", "body.meta"],
+    ["ternary of identifiers", "const payload = ok ? a : b;\ntx.set(db.collection(\"auditEvents\").doc(), payload);", ""],
+    ["name declared twice", "const payload = { action };\nfunction g() { const payload = { comment }; tx.set(db.collection(\"auditEvents\").doc(), payload); }", "payload (multiple definitions or reassigned)"],
+    ["reassigned let", "let payload = { action };\npayload = { comment };\ntx.set(db.collection(\"auditEvents\").doc(), payload);", "payload (multiple definitions or reassigned)"],
+  ])("D (final review F1): top-level %s fails closed", (_label, src, want) => {
+    const r = auditViolations("synthetic.ts", src as string, [], found.aliases, {});
+    expect(r.undeclared).toEqual([]);
+    expect(r.unreviewed.length).toBeGreaterThan(0);
+    if (want) expect(r.unreviewed.join("|")).toContain(want as string);
+  });
+  it("a primitive literal const is not a payload problem", () => {
+    expect(auditViolations("synthetic.ts", 'const payload = "x";\ntx.set(db.collection("auditEvents").doc(), { action, kind: payload });', [], found.aliases, {})).toEqual({ undeclared: [], unreviewed: [] });
   });
   it("D: an unresolvable audit payload fails closed unless reviewed", () => {
     const src = 'tx.set(db.collection("auditEvents").doc(), makeEventElsewhere);';
