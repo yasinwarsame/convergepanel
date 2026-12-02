@@ -434,12 +434,12 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
  * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
  * to same-file object literals; same-file builder functions; call and assertion wrappers.
- * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that is an identifier
- * and does not resolve, through a single unreassigned same-file `const` or `let` definition, to object literals, a
- * primitive literal or a call: parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or
+ * Fail closed (reported as unresolved) — only for these constructs: a TOP-LEVEL payload or spread that does not
+ * resolve — directly, or for an identifier through a single unreassigned same-file `const` or `let` definition — to
+ * object literals, a primitive literal or a call with a resolvable argument: parameters and their aliases (`const p = event`), member reads (`body.meta`, directly or
  * via a const), ternaries whose branches are all non-literal, identifier payloads whose name is declared more than once
  * (`const|let|var`) or reassigned with a plain `name = …` statement (destructuring reassignment and `for (name of …)`
- * rebinding are not detected), `var` declarations, and calls whose arguments do not resolve (e.g.
+ * rebinding are not detected), `var` declarations, and calls none of whose object-carrying arguments resolve (e.g.
  * `build(param)` or a call with no arguments). This is NOT complete fail-closed coverage; the limits below pass
  * silently.
  *
@@ -454,7 +454,8 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *      writes are ids, statuses, counts, revisions, timestamps, `reasons` (computed codes), `runQuestion:
  *      runQuestionSnapshot(…)` (key classified fullQuestion), `before/after: createUserSnapshot(…)` (declared
  *      billingSnapshot) and two technical error texts: `error: err.message` on failed_governance_audits and
- *      `failureReason` (an export renderer's `err.message`, from app/api/user/runs/[runId]/export/route.ts) on
+ *      `failureReason` (an export renderer's `err.message`, from app/api/user/runs/[runId]/export/route.ts and
+ *      app/api/workspaces/[workspaceId]/runs/[runId]/export/route.ts) on
  *      admin_audit_logs via lib/governance/auditLog.ts. Values under content KEYS (e.g. `byEmail: auth.email`) are not
  *      a limit: they are classified by their key.
  *  L2. Extra non-literal arguments of an audit-helper call that also has an object-literal argument: only the literal
@@ -479,7 +480,9 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *      `p["key"] =` are). Current use: none (the only Object.assign in a writer, app/api/governance/policy/route.ts
  *      `Object.assign(fields, family.fields)`, builds a validation-error response, not an audit payload).
  *  L3. Cross-module builders and wrappers (`tx.set(ref, buildX({ runId }))`, `sanitizeForFirestore({ … })`): only the
- *      call's own arguments are read; fields the function adds itself are not seen. Current use on audit writes:
+ *      call's literal and identifier arguments are read; fields the function adds itself are not seen, and when at
+ *      least one argument resolves, other arguments that are member reads, ternaries or templates are dropped silently
+ *      (`build({ action }, body.meta)` passes; `build(body.meta)` alone fails closed). Current use on audit writes:
  *      `sanitizeForFirestore` (adds nothing), `buildWorkspaceMembershipEventDocData` (returns `{ ...args }`) and
  *      `buildGovernanceAuditRow` (replaces the event's own `question` with its first 200 characters and adds a
  *      timestamp; its file declares excerpt200); the reviewed builder in REVIEWED_AUDIT_PAYLOADS is checked separately.
@@ -495,7 +498,7 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  *      (`commentPresent`, `overrideJustificationPresent`) — no comment or question text.
  *  L6. A SPREAD (`{ ...p }`) of a name declared more than once or reassigned: spreads resolve to the first `= {…}`
  *      definition in the file, without the duplicate/reassignment check applied to identifier payloads. Current use:
- *      none on an audit write (the five such spreads in writer files are an HTTP response in
+ *      none on an audit write (the five such spreads in writer files are two HTTP responses in
  *      app/api/teams/adaptive-runs/[runId]/assignment/route.ts, return values in lib/firestore/teamProjects.ts and
  *      lib/firestore/workspaceMemberships.ts, and a path check in scripts/admin/set-system-admin-claim.ts).
  *  L7. A Firestore precondition argument (`tx.update(ref, data, { lastUpdateTime })`, `ref.update(data, { exists })`):
