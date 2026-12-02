@@ -20,6 +20,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import PrivacyPage from "@/app/privacy/page";
 
 const ROOT = path.resolve(__dirname, "../../..");
+/** Every dynamic pattern in this spec is built through this: all regex metacharacters, including `\\`, are escaped. */
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const AUDIT = new Set([
   "admin_audit_logs", "workspaceMembershipEvents", "auditEvents", "governanceEvents", "reportReviewEvents", "projectEvents",
@@ -304,7 +306,7 @@ function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
   const aliases = [...vals].filter(([, v]) => audit.has(v)).map(([k]) => k);
   // A name counts when quoted, or as a whole segment inside a path string ("runs/x/governanceEvents").
   const names = [...audit].map((n) => `["'\`/]${n}(?=["'\`/])`);
-  const tokens = new RegExp([...names, ...aliases.map((a) => `\\b${a}\\b`)].join("|"));
+  const tokens = new RegExp([...names, ...aliases.map((a) => `\\b${escapeRegExp(a)}\\b`)].join("|"));
   const touching = [...sources].filter(([, c]) => tokens.test(c) || HELPERS.test(c) || HELPER_MODULES.test(c)).map(([f]) => f).sort();
   return { touching, unclassified: [...unclassified].sort(), dynamic, aliases };
 }
@@ -494,7 +496,7 @@ function literalsIn(expr: string): string[] {
 /** The `{...}` bound by `const|let NAME (: Type)? = {` in the same file, balanced; null if none. */
 function objectDefinition(c: string, name: string): string | null {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null; // only identifiers name a same-file definition
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(name);
   const m = new RegExp(`(?:const|let)\\s+${escaped}(?![\\w$])[^=;]*=\\s*\\{`).exec(c);
   if (!m) return null;
   const open = m.index + m[0].length - 1;
@@ -566,7 +568,7 @@ function stripAssertions(e: string): string {
 /** The initializer expression bound by `const|let NAME (: T)? = <expr>;` in the same file (balanced), or null. */
 function expressionDefinition(c: string, name: string): string | null {
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(name);
   const m = new RegExp(`(?:const|let)\\s+${escaped}(?![\\w$])\\s*`).exec(c);
   if (!m) return null;
   // Skip a type annotation, balanced over {}, <>, () and [], up to the top-level `=` that is not `=>`/`==`.
@@ -605,7 +607,7 @@ function functionReturns(c: string, name: string): string[] | null {
     if (!arrow) return null;
     body = init.slice(arrow[0].length).trim();
   } else {
-    const fn = new RegExp(`function\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])\\s*(?:<[^>]*>)?\\(`).exec(c);
+    const fn = new RegExp(`function\\s+${escapeRegExp(name)}(?![\\w$])\\s*(?:<[^>]*>)?\\(`).exec(c);
     if (!fn) return null;
     const paramsOpen = fn.index + fn[0].length - 1;
     const afterParams = paramsOpen + argsAt(c, paramsOpen).length + 2;
@@ -639,7 +641,7 @@ function functionParams(c: string, name: string): string[] {
     if (m) list = argsAt(init, m[0].length - 1);
     else list = init.match(/^(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/)?.[1] ?? null;
   } else {
-    const fn = new RegExp(`function\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])\\s*(?:<[^>]*>)?\\(`).exec(c);
+    const fn = new RegExp(`function\\s+${escapeRegExp(name)}(?![\\w$])\\s*(?:<[^>]*>)?\\(`).exec(c);
     if (fn) list = argsAt(c, fn.index + fn[0].length - 1);
   }
   if (list === null) return [];
@@ -670,7 +672,7 @@ function payloadKeys(expr: string, c: string, depth = 0): { keys: string[]; unre
     else if (!isScalar(def)) {
       add(payloadKeys(def, c, depth + 1));
       // Keys added after construction: `name.key = …` / `name["key"] = …`.
-      const esc = e.replace(/\$/g, "\\$");
+      const esc = escapeRegExp(e);
       for (const a of c.matchAll(new RegExp(`(?<![\\w$.])${esc}(?:\\.([A-Za-z_$][\\w$]*)|\\[\\s*["'\`]([^"'\`]+)["'\`]\\s*\\])\\s*=(?![=>])`, "g"))) {
         const k = a[1] ?? a[2];
         if ((CONTENT_KEYS as readonly string[]).includes(k)) keys.push(k);
@@ -715,9 +717,9 @@ function payloadKeys(expr: string, c: string, depth = 0): { keys: string[]; unre
 const AUDIT_HELPER_CALL = /\b(writeAuditEvent|writeAuditLog|writeGuardedGovernanceAuditRow|writeAdaptive\w*AdminAuditEvent|writeReportReviewWorkspaceAuditEvent|writeReportReviewAssignmentEvent|buildWorkspaceMembershipEventDocData|writeProjectEvent|writeTeamProjectEventSafely|appendPanelGovernanceEvent)\s*\(/g;
 /** Where a Firestore write goes: "audit", "other" (a classified non-audit collection) or "unresolved". */
 function writeTarget(text: string, c: string, aliases: string[], depth = 0): "audit" | "other" | "unresolved" {
-  const auditName = new RegExp([...AUDIT].map((n) => `["'\`/]${n}(?=["'\`/])`).concat(aliases.map((a) => `\\b${a}\\b`)).join("|"));
+  const auditName = new RegExp([...AUDIT].map((n) => `["'\`/]${escapeRegExp(n)}(?=["'\`/])`).concat(aliases.map((a) => `\\b${escapeRegExp(a)}\\b`)).join("|"));
   if (auditName.test(text)) return "audit";
-  const otherName = new RegExp([...NON_AUDIT].map((n) => `["'\`/]${n}(?=["'\`/])`).join("|"));
+  const otherName = new RegExp([...NON_AUDIT].map((n) => `["'\`/]${escapeRegExp(n)}(?=["'\`/])`).join("|"));
   if (otherName.test(text)) return "other";
   const id = text.trim().match(/^([A-Za-z_$][\w$]*)!?$/);
   if (id && depth < 4) {
@@ -753,7 +755,7 @@ function auditWrites(c: string, aliases: string[]): AuditWrite[] {
     if (recvDef && (NOT_FIRESTORE.test(recvDef) || !/\.(collection|doc|batch|collectionGroup)\(|\b(collection|doc)\(|[Rr]ef\b|adminDb|firestore|\bdb\b/.test(recvDef))) continue;
     if (recvId && !recvDef && !/^(tx|txn|transaction|t|batch|b|\w*[Rr]ef|db|adminDb|firestore)$/.test(recvId)) {
       // A parameter or import: Firestore only if it is typed as one in its declaration.
-      if (!new RegExp(`\\b${recvId}\\s*:\\s*(FirebaseFirestore\\.|Transaction|WriteBatch|DocumentReference|CollectionReference|Firestore)`).test(c)) continue;
+      if (!new RegExp(`\\b${escapeRegExp(recvId)}\\s*:\\s*(FirebaseFirestore\\.|Transaction|WriteBatch|DocumentReference|CollectionReference|Firestore)`).test(c)) continue;
     }
     if (/(?:^|[^\w$])(new Map|new Set)\b/.test(recv)) continue;
     const args = splitArgs(argsAt(c, m.index! + m[0].length - 1));
@@ -894,6 +896,11 @@ describe("the content-key parser and write finder (R6-F3/R7-F3 synthetic negativ
       hits: [".create:displayName", ".set:email", ".update:title", "appendPanelGovernanceEvent:comment", "writeProjectEvent:projectName"].sort(),
       unresolved: [".set(built)"],
     });
+  });
+  it("escapeRegExp escapes every metacharacter, including backslash", () => {
+    const raw = "a.b*c+d?e^f$g{h}i(j)k|l[m]n\\o";
+    expect(new RegExp(`^${escapeRegExp(raw)}$`).test(raw)).toBe(true);
+    expect(new RegExp(`^${escapeRegExp("a\\")}$`).test("a\\")).toBe(true);
   });
   it("resolves identifiers containing $ exactly, and never builds a pattern from a non-identifier", () => {
     expect(writeFindings("const $ev = { action, email };\nconst $evOther = { action };\nawait writeAuditEvent($ev);").hits).toEqual(["writeAuditEvent:email"]);
