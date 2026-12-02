@@ -432,7 +432,10 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
 /**
  * R6-F3: object keys that carry user content, an email address or a person's or workspace's name. Matched as exact keys
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
- * Limits (bounded by the round rule): spreads (`...x`) and objects built in another file are not followed.
+ * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
+ * to same-file objects; same-file builder functions; call and assertion wrappers. Known limits (documented, R8-F3):
+ * objects built by `Object.assign`, by later `let` reassignment, or by functions in another module (other than the
+ * reviewed builder in REVIEWED_AUDIT_PAYLOADS) are not followed; such payloads surface as unresolved and fail closed.
  */
 const CONTENT_KEYS = [
   // submitted content
@@ -467,6 +470,11 @@ function contentKeysIn(objText: string, c: string, depth = 0): string[] {
     if (key && (CONTENT_KEYS as readonly string[]).includes(key)) out.push(key);
     if (key === "?") out.push(`?${value.slice(0, 40)}`);
     if (value.startsWith("{")) out.push(...contentKeysIn(value, c, depth + 1));
+    else if (value.startsWith("[")) for (const l of literalsIn(value.slice(1))) out.push(...contentKeysIn(l, c, depth + 1));
+    else if (key !== null && /^[A-Za-z_$][\w$]*$/.test(value) && value !== key) {
+      const bound = objectDefinition(c, value); // a property whose value is a same-file object: `{ details: extra }`
+      if (bound) out.push(...contentKeysIn(bound, c, depth + 1));
+    }
     if (key === null) {
       if (/^[A-Za-z_$][\w$]*$/.test(value)) {
         const def = objectDefinition(c, value);
@@ -728,14 +736,58 @@ function writeTarget(text: string, c: string, aliases: string[], depth = 0): "au
   }
   return "unresolved";
 }
-const DIRECT_WRITE = /\.(set|add|create|update)\(/g;
+const DIRECT_WRITE = /\.(set|add|create|update)\(|(?<![.\w$])(setDoc|addDoc|updateDoc)\(/g;
 const NOT_FIRESTORE = /^new (Map|Set|WeakMap|WeakSet|URLSearchParams|Headers)\b|^\[\]$|^new Array\b/;
+const TX_NAME = /^(tx|txn|trx|transaction|t|batch|b|wb|writeBatch)$/;
 interface AuditWrite { site: string; target: "audit" | "other" | "unresolved"; keys: string[]; unresolved: string[] }
-/** Every write in a file: audit-helper calls (target audit) and direct Firestore writes (target resolved from the ref). */
+/** Exactly the helper names in AUDIT_HELPER_CALL (`\b(a|b|…)\s*\(` → `^(a|b|…)$`). */
+const HELPER_NAME = new RegExp(`^${AUDIT_HELPER_CALL.source.slice(2, AUDIT_HELPER_CALL.source.lastIndexOf("\\s*\\("))}$`);
+/** Local names under which a file imports an audit helper (`import { writeTeamProjectEventSafely as writeSafely }`). */
+function helperAliases(c: string): string[] {
+  const out: string[] = [];
+  for (const m of c.matchAll(/import\s*(?:type\s+)?\{([^}]*)\}\s*from/g)) {
+    for (const spec of m[1].split(",")) {
+      const a = spec.trim().match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+      if (a && HELPER_NAME.test(a[1])) out.push(a[2]);
+    }
+  }
+  return out;
+}
+/** The receiver expression a `.method(` call is made on: scanned backwards over a member/call chain (balanced). */
+function receiverBefore(c: string, dotIndex: number): string {
+  let i = dotIndex - 1;
+  for (;;) {
+    while (i >= 0 && /\s/.test(c[i])) i--;
+    if (c[i] === "!") i--;
+    if (c[i] === ")" || c[i] === "]") {
+      const close = c[i];
+      const open = close === ")" ? "(" : "[";
+      let d = 0;
+      for (; i >= 0; i--) { if (c[i] === close) d++; else if (c[i] === open && --d === 0) break; }
+      i--;
+      continue; // e.g. `.doc(x)` — keep scanning for the identifier before the call
+    }
+    const id = c.slice(0, i + 1).match(/[A-Za-z_$][\w$]*$/);
+    if (!id) break;
+    i -= id[0].length;
+    while (i >= 0 && /\s/.test(c[i])) i--;
+    if (c[i] === "." || (c[i] === "?" && c[i + 1] === ".")) { i -= c[i] === "?" ? 1 : 1; if (c[i] === "?") i--; continue; }
+    break;
+  }
+  return c.slice(i + 1, dotIndex).trim();
+}
+/**
+ * Every write in a file. Audit-helper calls (including aliased imports) have an audit target. Direct writes
+ * (`.set/.add/.create/.update`, and modular `setDoc/addDoc/updateDoc`) resolve their target from the reference; a
+ * receiver that is not provably a Map/Set and not provably Firestore gives an "unresolved" target, which fails when the
+ * payload carries content or cannot be resolved (fail closed).
+ */
 function auditWrites(c: string, aliases: string[]): AuditWrite[] {
   const out: AuditWrite[] = [];
   const line = (i: number) => c.slice(0, i).split("\n").length;
-  for (const m of c.matchAll(AUDIT_HELPER_CALL)) {
+  const localHelpers = helperAliases(c);
+  const helperCall = new RegExp(localHelpers.length ? `${AUDIT_HELPER_CALL.source}|\\b(${localHelpers.map(escapeRegExp).join("|")})\\s*\\(` : AUDIT_HELPER_CALL.source, "g");
+  for (const m of c.matchAll(helperCall)) {
     if (/function\s*$/.test(c.slice(Math.max(0, m.index! - 20), m.index!))) continue; // the helper's own declaration
     const args = splitArgs(argsAt(c, m.index! + m[0].length - 1));
     const lits = args.filter((a) => stripAssertions(a).startsWith("{"));
@@ -743,40 +795,55 @@ function auditWrites(c: string, aliases: string[]): AuditWrite[] {
     const keys: string[] = [];
     const unresolved: string[] = [];
     for (const d of data) { const r = payloadKeys(d, c); keys.push(...r.keys); unresolved.push(...r.unresolved); }
-    out.push({ site: `${m[1]}@${line(m.index!)}`, target: "audit", keys: [...new Set(keys)].sort(), unresolved });
+    out.push({ site: `${m[1] ?? m[2]}@${line(m.index!)}`, target: "audit", keys: [...new Set(keys)].sort(), unresolved });
   }
   for (const m of c.matchAll(DIRECT_WRITE)) {
-    // Receiver: the expression the method is called on, from the statement start.
-    const before = c.slice(0, m.index!);
-    const stmtStart = Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}"), before.lastIndexOf("=>")) + 1;
-    const recv = before.slice(stmtStart).replace(/^\s*(?:return|await|void)\s+/, "").replace(/^\s*(?:const|let)\s+[\w$]+\s*=\s*(?:await\s+)?/, "").trim();
-    const recvId = recv.match(/^([A-Za-z_$][\w$]*)!?$/)?.[1];
-    const recvDef = recvId ? expressionDefinition(c, recvId) : null;
-    if (recvDef && (NOT_FIRESTORE.test(recvDef) || !/\.(collection|doc|batch|collectionGroup)\(|\b(collection|doc)\(|[Rr]ef\b|adminDb|firestore|\bdb\b/.test(recvDef))) continue;
-    if (recvId && !recvDef && !/^(tx|txn|transaction|t|batch|b|\w*[Rr]ef|db|adminDb|firestore)$/.test(recvId)) {
-      // A parameter or import: Firestore only if it is typed as one in its declaration.
-      if (!new RegExp(`\\b${escapeRegExp(recvId)}\\s*:\\s*(FirebaseFirestore\\.|Transaction|WriteBatch|DocumentReference|CollectionReference|Firestore)`).test(c)) continue;
-    }
-    if (/(?:^|[^\w$])(new Map|new Set)\b/.test(recv)) continue;
     const args = splitArgs(argsAt(c, m.index! + m[0].length - 1));
     if (args.length === 0) continue;
-    const isTx = recvId !== undefined && /^(tx|txn|transaction|t|batch|b)$/.test(recvId) || /\.(batch|runTransaction)\b/.test(recvDef ?? "");
-    const refText = isTx ? args[0] : recv;
-    if (!isTx && !/\.(doc|collection)\(|^[A-Za-z_$][\w$]*!?$/.test(recv)) continue; // not a document/collection reference
-    let data = args[args.length - 1];
-    if (args.length >= 2 && /^\{\s*merge:\s*true\s*\}$/.test(data)) data = args[args.length - 2];
-    if (isTx && args.length < 2) continue;
+    let refText: string;
+    let data: string;
+    let firestore: "yes" | "no" | "unknown";
+    if (m[2]) {
+      // Modular SDK: setDoc(ref, data), addDoc(colRef, data), updateDoc(ref, data).
+      if (args.length < 2) continue;
+      refText = args[0];
+      data = args[1];
+      firestore = "yes";
+    } else {
+      const recv = receiverBefore(c, m.index!);
+      const recvId = recv.match(/^([A-Za-z_$][\w$]*)!?$/)?.[1];
+      const recvDef = recvId ? expressionDefinition(c, recvId) : null;
+      const typedAs = (re: string) => recvId !== undefined && new RegExp(`(?<![\\w$.])${escapeRegExp(recvId)}\\??\\s*:\\s*(?:${re})`).test(c);
+      if (recvDef && NOT_FIRESTORE.test(recvDef)) continue;
+      if (/(?:^|[^\w$])new (Map|Set)\b/.test(recv) || typedAs("(?:Readonly)?(?:Map|Set|WeakMap|WeakSet|URLSearchParams|Headers)\\b")) continue;
+      if (/\b(searchParams|headers|cookies)$/.test(recv)) continue; // web platform objects, not Firestore
+      const isTx = (recvId !== undefined && TX_NAME.test(recvId)) || typedAs("FirebaseFirestore\\.(?:Transaction|WriteBatch)|Transaction|WriteBatch") || /\.(batch|runTransaction)\b/.test(recvDef ?? "");
+      if (isTx) {
+        if (args.length < 2) continue;
+        refText = args[0];
+        data = args[args.length - 1];
+        if (args.length >= 3 && /^\{\s*merge(Fields)?:/.test(data)) data = args[args.length - 2];
+        firestore = "yes";
+      } else {
+        refText = recv;
+        data = args[args.length - 1];
+        if (args.length >= 2 && /^\{\s*merge(Fields)?:/.test(data)) data = args[args.length - 2];
+        const looksRef = /\.(doc|collection)\(|\b(doc|collection)\(/.test(recv) || /\.(collection|doc|collectionGroup)\(|\b(collection|doc)\(/.test(recvDef ?? "") || typedAs("FirebaseFirestore\\.(?:DocumentReference|CollectionReference)|DocumentReference|CollectionReference");
+        firestore = looksRef ? "yes" : "unknown";
+      }
+    }
     const target = writeTarget(refText, c, aliases);
     const r = payloadKeys(data, c);
-    out.push({ site: `.${m[1]}@${line(m.index!)}`, target, keys: [...new Set(r.keys)].sort(), unresolved: r.unresolved });
+    out.push({ site: `${m[2] ?? "." + m[1]}@${line(m.index!)}`, target: firestore === "unknown" && target === "other" ? "other" : target, keys: [...new Set(r.keys)].sort(), unresolved: r.unresolved });
   }
   return out;
 }
 
 /**
  * Audit writes whose payload is not resolvable in the writer's own file. Each is narrowly reviewed:
- *  - "forwards": the payload is the named helper's own parameter. Every call site of that helper is analysed as an
- *    AUDIT_HELPER_CALL in its caller's file, so the payload is checked there against the caller's classes.
+ *  - "forwards": the payload is the named helper's own parameter. Every call site of that helper, including calls
+ *    through an aliased import (`import { X as Y }`, see helperAliases), is analysed as an audit-helper call in its
+ *    caller's file, so the payload is checked there against the caller's classes.
  *  - "builder": the payload is returned by a function in another module; its returned keys are checked here against
  *    the WRITER's declared classes.
  *  - "nonAudit": the write's destination is a classified non-audit collection the target resolver cannot name.
@@ -794,6 +861,7 @@ const REVIEWED_AUDIT_PAYLOADS: Record<string, { forwards?: string; builder?: { f
     builder: { file: "lib/admin/systemAdminClaimSafety.ts", fn: "buildClaimAuditRecord" },
     evidence: /createAuditRow: async \(auditRowId, record\) => \{\s*const r = await db\.collection\(AUDIT_COLLECTION\)\.doc\(auditRowId\)\.create\(record\);/,
   },
+  "lib/firestore/teamRunSnapshots.ts::.create(displayCopy.record)": { nonAudit: "adaptiveDisplayResults (via adaptiveDisplayResultsRef)", evidence: /displayCopy = \{ ref: adaptiveDisplayResultsRef\(adminDb!, newRunId\), record: [\s\S]*?if \(displayCopy\) tx\.create\(displayCopy\.ref, displayCopy\.record\);/ },
   "lib/governance/governancePolicyStore.ts::.set(getDefaultGovernancePolicy())": { nonAudit: "appConfig/governancePolicy (GOVERNANCE_POLICY_DOC_PATH)", evidence: /const ref = db\.collection\(GOVERNANCE_POLICY_DOC_PATH\.collection\)\.doc\(GOVERNANCE_POLICY_DOC_PATH\.docId\);/ },
   "lib/governance/governancePolicyStore.ts::.set(legacyNext)": { nonAudit: "appConfig/governancePolicy (GOVERNANCE_POLICY_DOC_PATH)", evidence: /const ref = db\.collection\(GOVERNANCE_POLICY_DOC_PATH\.collection\)\.doc\(GOVERNANCE_POLICY_DOC_PATH\.docId\);/ },
 };
@@ -973,6 +1041,25 @@ describe("content-bearing writers: every content key written to an audit destina
   ])("D: %s cannot bypass the check", (_label, src, want) => {
     const r = auditViolations("synthetic.ts", src as string, [], found.aliases, {});
     expect(r.undeclared.map((x) => x.split(":").pop())).toEqual(want);
+  });
+  it.each([
+    ["statement prefix: if", 'if (ok) tx.set(db.collection("auditEvents").doc(), { action, comment });', ["comment"]],
+    ["statement prefix: void arrow", 'await run((tx) => void tx.set(db.collection("auditEvents").doc(), { comment }));', ["comment"]],
+    ["statement prefix: &&", 'ok && tx.create(db.collection("governanceEvents").doc(), { comment });', ["comment"]],
+    ["untyped transaction alias", 'db.runTransaction(async (trx) => { trx.set(db.collection("auditEvents").doc(), { comment }); });', ["comment"]],
+    ["unknown receiver", "r().set({ action, comment });", ["comment"]],
+    ["property bound to a local object", 'const extra = { comment: c };\ntx.set(db.collection("auditEvents").doc(), { action, details: extra });', ["comment"]],
+    ["array of objects", 'tx.set(db.collection("auditEvents").doc(), { action, items: [{ comment: c }] });', ["comment"]],
+    ["modular setDoc", 'await setDoc(doc(db, "auditEvents", id), { action, comment });', ["comment"]],
+    ["aliased helper import", 'import { writeTeamProjectEventSafely as writeSafely } from "@/lib/projects/writeTeamProjectEventSafely";\nawait writeSafely({ eventType, comment: c });', ["comment"]],
+  ])("D (review R8 closeout F2/F3): %s cannot bypass the check", (_label, src, want) => {
+    const r = auditViolations("synthetic.ts", src as string, [], found.aliases, {});
+    expect(r.undeclared.map((x) => x.replace(/ \(destination unresolved\)$/, "").split(":").pop())).toEqual(want);
+  });
+  it("aliased helper imports are resolved in the real routes that use them", () => {
+    const f = "app/api/workspaces/[workspaceId]/projects/[projectId]/archive/route.ts";
+    expect(helperAliases(REPO.get(f)!)).toEqual(["writeSafely"]);
+    expect(auditWrites(REPO.get(f)!, found.aliases).some((w) => w.site.startsWith("writeSafely@"))).toBe(true);
   });
   it("D: an unresolvable audit payload fails closed unless reviewed", () => {
     const src = 'tx.set(db.collection("auditEvents").doc(), makeEventElsewhere);';
