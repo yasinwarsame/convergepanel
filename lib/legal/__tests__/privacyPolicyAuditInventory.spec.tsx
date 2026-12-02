@@ -305,7 +305,7 @@ function discover(sources: Sources, audit: Set<string>, nonAudit: Set<string>) {
   }
   const aliases = [...vals].filter(([, v]) => audit.has(v)).map(([k]) => k);
   // A name counts when quoted, or as a whole segment inside a path string ("runs/x/governanceEvents").
-  const names = [...audit].map((n) => `["'\`/]${n}(?=["'\`/])`);
+  const names = [...audit].map((n) => `["'\`/]${escapeRegExp(n)}(?=["'\`/])`);
   const tokens = new RegExp([...names, ...aliases.map((a) => `\\b${escapeRegExp(a)}\\b`)].join("|"));
   const touching = [...sources].filter(([, c]) => tokens.test(c) || HELPERS.test(c) || HELPER_MODULES.test(c)).map(([f]) => f).sort();
   return { touching, unclassified: [...unclassified].sort(), dynamic, aliases };
@@ -433,9 +433,16 @@ describe("every content class a writer can store is disclosed on the Privacy Pol
  * R6-F3: object keys that carry user content, an email address or a person's or workspace's name. Matched as exact keys
  * (word boundary + colon), not substrings, so ids and counts such as `emailCount` or `nameHash` are not flagged.
  * Followed: shorthand, quoted and computed keys; nested literals; arrays of literals; spreads and property values bound
- * to same-file objects; same-file builder functions; call and assertion wrappers. Known limits (documented, R8-F3):
- * objects built by `Object.assign`, by later `let` reassignment, or by functions in another module (other than the
- * reviewed builder in REVIEWED_AUDIT_PAYLOADS) are not followed; such payloads surface as unresolved and fail closed.
+ * to same-file object literals; same-file builder functions; call and assertion wrappers.
+ * Fail closed (reported as unresolved): a TOP-LEVEL payload or spread that cannot be resolved in the file (parameters,
+ * cross-module builders other than the reviewed one in REVIEWED_AUDIT_PAYLOADS, `Object.assign` results).
+ * Known limit (documented, not fail-closed): a NESTED property value that is a parameter, member read, call result,
+ * later-mutated variable or non-literal array element (`{ details: build(c) }`, `{ details: body.meta }`) is not
+ * followed, because without type information it cannot be told apart from the scalar ids, statuses and timestamps
+ * that make up almost every audit field. Evidence that no current audit write relies on this (2026-12-02 scan of every
+ * nested non-literal value in every audit write, 153 sites): all are ids, statuses, counts or timestamps, except
+ * `runQuestion: runQuestionSnapshot(…)` (key classified fullQuestion), `before/after: createUserSnapshot(…)` (declared
+ * billingSnapshot) and `error: err.message` on failed_governance_audits (technical error text, not user content).
  */
 const CONTENT_KEYS = [
   // submitted content
@@ -745,7 +752,7 @@ const HELPER_NAME = new RegExp(`^${AUDIT_HELPER_CALL.source.slice(2, AUDIT_HELPE
 /** Local names under which a file imports an audit helper (`import { writeTeamProjectEventSafely as writeSafely }`). */
 function helperAliases(c: string): string[] {
   const out: string[] = [];
-  for (const m of c.matchAll(/import\s*(?:type\s+)?\{([^}]*)\}\s*from/g)) {
+  for (const m of c.matchAll(/import\s+(?:type\s+)?(?:[A-Za-z_$][\w$]*\s*,\s*)?\{([^}]*)\}\s*from/g)) {
     for (const spec of m[1].split(",")) {
       const a = spec.trim().match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
       if (a && HELPER_NAME.test(a[1])) out.push(a[2]);
@@ -802,13 +809,11 @@ function auditWrites(c: string, aliases: string[]): AuditWrite[] {
     if (args.length === 0) continue;
     let refText: string;
     let data: string;
-    let firestore: "yes" | "no" | "unknown";
     if (m[2]) {
       // Modular SDK: setDoc(ref, data), addDoc(colRef, data), updateDoc(ref, data).
       if (args.length < 2) continue;
       refText = args[0];
       data = args[1];
-      firestore = "yes";
     } else {
       const recv = receiverBefore(c, m.index!);
       const recvId = recv.match(/^([A-Za-z_$][\w$]*)!?$/)?.[1];
@@ -823,18 +828,15 @@ function auditWrites(c: string, aliases: string[]): AuditWrite[] {
         refText = args[0];
         data = args[args.length - 1];
         if (args.length >= 3 && /^\{\s*merge(Fields)?:/.test(data)) data = args[args.length - 2];
-        firestore = "yes";
       } else {
         refText = recv;
         data = args[args.length - 1];
         if (args.length >= 2 && /^\{\s*merge(Fields)?:/.test(data)) data = args[args.length - 2];
-        const looksRef = /\.(doc|collection)\(|\b(doc|collection)\(/.test(recv) || /\.(collection|doc|collectionGroup)\(|\b(collection|doc)\(/.test(recvDef ?? "") || typedAs("FirebaseFirestore\\.(?:DocumentReference|CollectionReference)|DocumentReference|CollectionReference");
-        firestore = looksRef ? "yes" : "unknown";
       }
     }
     const target = writeTarget(refText, c, aliases);
     const r = payloadKeys(data, c);
-    out.push({ site: `${m[2] ?? "." + m[1]}@${line(m.index!)}`, target: firestore === "unknown" && target === "other" ? "other" : target, keys: [...new Set(r.keys)].sort(), unresolved: r.unresolved });
+    out.push({ site: `${m[2] ?? "." + m[1]}@${line(m.index!)}`, target, keys: [...new Set(r.keys)].sort(), unresolved: r.unresolved });
   }
   return out;
 }
@@ -1055,6 +1057,10 @@ describe("content-bearing writers: every content key written to an audit destina
   ])("D (review R8 closeout F2/F3): %s cannot bypass the check", (_label, src, want) => {
     const r = auditViolations("synthetic.ts", src as string, [], found.aliases, {});
     expect(r.undeclared.map((x) => x.replace(/ \(destination unresolved\)$/, "").split(":").pop())).toEqual(want);
+  });
+  it("aliased helper imports are resolved alongside a default import", () => {
+    expect(helperAliases('import def, { writeAuditEvent as w } from "@/lib/governance/auditLog";')).toEqual(["w"]);
+    expect(auditViolations("synthetic.ts", 'import def, { writeAuditEvent as w } from "x";\nawait w({ action, comment });', [], found.aliases, {}).undeclared).toEqual([expect.stringMatching(/w@\d+:comment$/)]);
   });
   it("aliased helper imports are resolved in the real routes that use them", () => {
     const f = "app/api/workspaces/[workspaceId]/projects/[projectId]/archive/route.ts";
