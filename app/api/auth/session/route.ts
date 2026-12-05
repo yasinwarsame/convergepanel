@@ -16,7 +16,6 @@ import { adminAuth } from "@/lib/firebase/admin";
 import { verifySessionCookie } from "@/lib/firebase/auth-helpers";
 import { logAuthSessionEvent } from "@/lib/authTelemetry";
 import { logger } from "@/lib/logger";
-import { withSessionCallerCounter } from "@/lib/auth/sessionCallerCounter";
 
 // Ensure Node.js runtime (Firebase Admin requires Node.js, not Edge)
 export const runtime = "nodejs";
@@ -42,7 +41,7 @@ function noStore(response: NextResponse): NextResponse {
   return response;
 }
 
-async function handlePost(request: NextRequest) {
+export async function POST(request: NextRequest) {
   let body: unknown;
   try {
     body = await request.json();
@@ -95,7 +94,7 @@ async function handlePost(request: NextRequest) {
  * whether or not a cookie was present, so a caller never needs to check
  * existence first, and a retried DELETE is always safe.
  */
-async function handleDelete(_request: NextRequest) {
+export async function DELETE(_request: NextRequest) {
   const response = NextResponse.json({ authenticated: false });
   // `attributes` (not just the name) must match creation exactly — Next.js's
   // `.delete(name)` shorthand omits `secure`/`sameSite`, which can leave the
@@ -116,7 +115,7 @@ async function handleDelete(_request: NextRequest) {
  * claims, the token/cookie itself, team data, or a raw verification error.
  * This is the read side of the Step 6.9 client/server identity check.
  */
-async function handleGet(request: NextRequest) {
+export async function GET(request: NextRequest) {
   try {
     const result = await verifySessionCookie(request);
     if (!result) {
@@ -131,12 +130,3 @@ async function handleGet(request: NextRequest) {
     return noStore(NextResponse.json({ authenticated: false }));
   }
 }
-
-/**
- * D-Z7 Gate A — temporary aggregate caller counter (lib/auth/sessionCallerCounter.ts). Inert outside the code-constant
- * window in lib/auth/sessionCallerCounterConfig.ts; inside it, each handler's Response is returned unchanged after a
- * bounded, fully caught count of (method, credential presence, status class, UTC day). Remove with that module.
- */
-export const POST = withSessionCallerCounter("POST", handlePost);
-export const DELETE = withSessionCallerCounter("DELETE", handleDelete);
-export const GET = withSessionCallerCounter("GET", handleGet);
