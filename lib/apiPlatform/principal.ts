@@ -62,12 +62,14 @@ function orgHasActiveApiPlan(org: Record<string, unknown>): boolean {
 export async function requireApiPrincipal(headers: Headers, scope: ApiScope, deps: PrincipalDeps): Promise<PrincipalDecision> {
   if (!(API_SCOPES as readonly string[]).includes(scope)) return deny("api_unavailable"); // programming error: fail closed
   try {
+    // Row 3 before row 4 (proposed B-1): with no usable pepper EVERY request is 503, so the response
+    // never depends on the presented token's shape during an outage.
+    const peppers = deps.peppers();
+    if (peppers.status !== "available") return deny("api_unavailable");
+
     const m = AUTH_RE.exec(headers.get("authorization") ?? "");
     const parsed = m ? parseApiKey(m[1]) : null;
     if (!parsed) return deny("invalid_api_key");
-
-    const peppers = deps.peppers();
-    if (peppers.status !== "available") return deny("api_unavailable");
 
     const key = ownRecord(await deps.getKey(parsed.keyId));
     if (!key) {
