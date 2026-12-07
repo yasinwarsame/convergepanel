@@ -3,12 +3,15 @@
  * Uses the REAL apiPlans module (API_PLANS empty), so live keys are structurally refused.
  */
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { mintApiKey, type KeyMode, type PepperSet } from "@/lib/apiPlatform/keys";
 import type { PrincipalDeps } from "@/lib/apiPlatform/principal";
 import { newAppId, newOrgId } from "@/lib/apiPlatform/ids";
 import * as secrets from "@/lib/apiPlatform/secrets.server";
+
+/** A typed ProcessEnv for the reader under test (Next's ProcessEnv requires NODE_ENV). No cast. */
+const testEnv = (vars: Readonly<Record<string, string>>): NodeJS.ProcessEnv => ({ ...vars, NODE_ENV: "test" });
 import { handleListModels, type ModelsHandlerDeps } from "@/lib/apiPlatform/modelsHandler";
 import { MODEL_CATALOG_V1, MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
 
@@ -96,6 +99,37 @@ describe("row 0 — switch off (T-B7)", () => {
     expect(get).not.toHaveBeenCalled();
     expect(w.calls).toEqual([]);
   });
+  it.each([
+    ["omitted", {}],
+    ["undefined", { enabled: undefined }],
+    ["string 'true'", { enabled: "true" }],
+    ["1", { enabled: 1 }],
+  ])("default OFF: enabled %s → 404, zero reads", async (_n, over) => {
+    const w = world();
+    const { enabled: _drop, ...rest } = w.deps;
+    const r = await handleListModels(w.req(), { ...rest, ...(over as object) } as ModelsHandlerDeps);
+    expect(r.status).toBe(404);
+    expect(w.calls).toEqual([]);
+  });
+  it("library-only: no app/ file imports the handler or defines a v1/models route", () => {
+    const hits: string[] = [];
+    const walkApp = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) { if (/v1/.test(n) && /models/.test(p)) hits.push(p); walkApp(p); continue; }
+        if (/\.(ts|tsx|js)$/.test(n) && /modelsHandler|modelCatalog/.test(readFileSync(p, "utf8"))) hits.push(p);
+      }
+    };
+    walkApp(join(process.cwd(), "app"));
+    expect(hits).toEqual([]);
+  });
+  it("handler and catalog read no environment variable and import only apiPlatform modules", () => {
+    for (const f of ["modelsHandler.ts", "modelCatalog.ts"]) {
+      const src = readFileSync(join(process.cwd(), "lib/apiPlatform", f), "utf8");
+      expect(src).not.toMatch(/process\.env|import\.meta\.env/);
+      for (const m of src.matchAll(/from\s+"([^"]+)"/g)) expect(m[1]).toMatch(/^@\/lib\/apiPlatform\//);
+    }
+  });
 });
 
 describe("row 4 — every credential failure is byte-identical 401 (T-B2, T-B3)", () => {
@@ -148,7 +182,15 @@ describe("rows 5/7/8 — 403s only after a successful match", () => {
     const w = world({ mode: "live", org: { plan: { planId: "anything", status: "active" } } });
     expect(JSON.parse(await (await handleListModels(w.req(), w.deps)).text()).error.code).toBe("live_key_requires_plan");
   });
-  it("CODE ORDER: live-without-plan is evaluated before missing scope (file 116 lists scope first)", async () => {
+  it.each([
+    ["live key", { mode: "live" as KeyMode }],
+    ["test key without scope", { key: { scopes: [] } }],
+    ["live key without scope", { mode: "live" as KeyMode, key: { scopes: [] } }],
+  ])("CD-3: %s with a WRONG secret → 401 (no 403 is reachable before the hash match)", async (_n, o) => {
+    const w = world(o);
+    expect((await handleListModels(w.req(`Bearer ${wrongSecret(w.secret)}`), w.deps)).status).toBe(401);
+  });
+  it("CODE ORDER (CD-3, accepted): live-without-plan is evaluated before missing scope", async () => {
     const w = world({ mode: "live", key: { scopes: [] } });
     expect(JSON.parse(await (await handleListModels(w.req(), w.deps)).text()).error.code).toBe("live_key_requires_plan");
   });
@@ -174,9 +216,44 @@ describe("row 3 — fail closed on pepper/store failure (T-B6, B-1)", () => {
     expect(r.status).toBe(503);
     expect(await r.text()).not.toMatch(/UNAVAILABLE|detail/);
   });
+  const throwingStore = (w: ReturnType<typeof world>) => {
+    const boom = async (id: string): Promise<null> => { w.calls.push(`THROW:${id}`); throw new Error("store down"); };
+    return { ...w.deps, principal: { ...w.deps.principal, getKey: boom, getOrg: boom, getApp: boom } };
+  };
+  it.each([["malformed token", "Bearer cpk_test_short"], ["missing header", null], ["not Bearer", "Basic x"]])(
+    "CD-2: store down + healthy pepper + %s → identical 401, ZERO store reads (no probe on junk input)",
+    async (_n, auth) => {
+      const w = world();
+      const healthy = await snap(await handleListModels(w.req(auth as string | null), w.deps));
+      const down = await snap(await handleListModels(w.req(auth as string | null), throwingStore(w)));
+      expect(down.status).toBe(401);
+      expect({ ...down, raw: undefined }).toEqual({ ...healthy, raw: undefined });
+      expect(w.calls.filter((c) => c !== "peppers")).toEqual([]);
+    },
+  );
+  it.each([["valid key", (w: ReturnType<typeof world>) => w.secret], ["unknown well-formed key", () => world().secret]])(
+    "CD-2: store down + %s (reaches a store read) → 503",
+    async (_n, pick) => {
+      const w = world();
+      const r = await handleListModels(w.req(`Bearer ${pick(w)}`), throwingStore(w));
+      expect(r.status).toBe(503);
+      expect(w.calls.some((c) => c.startsWith("THROW:"))).toBe(true);
+    },
+  );
+  it("CD-4: a guard-dependency failure is a generic 503 (no message, stack or identifier)", async () => {
+    const w = world();
+    const r = await handleListModels(w.req(), {
+      ...w.deps, principal: { ...w.deps.principal, peppers: () => { throw new Error(`pepper boom ${w.orgId}`); } },
+    });
+    expect(r.status).toBe(503);
+    const t = await r.text();
+    expect(JSON.parse(t).error.code).toBe("api_unavailable");
+    expect(t).not.toMatch(/boom|Error|at |org_|app_|cpk_/);
+    expect(t).not.toContain(w.m.key.keyId);
+  });
   it("real reader: a short pepper in the environment → unavailable (no fallback)", () => {
-    expect(secrets.readApiKeyPeppers({ API_KEY_PEPPER: "c2hvcnQ" } as unknown as NodeJS.ProcessEnv).status).toBe("unavailable");
-    expect(secrets.readApiKeyPeppers({} as unknown as NodeJS.ProcessEnv).status).toBe("unavailable");
+    expect(secrets.readApiKeyPeppers(testEnv({ API_KEY_PEPPER: "c2hvcnQ" })).status).toBe("unavailable");
+    expect(secrets.readApiKeyPeppers(testEnv({})).status).toBe("unavailable");
   });
 });
 
@@ -190,6 +267,7 @@ describe("post-authentication failure → generic 500 (T-B8, rescoped)", () => {
     const t = await r.text();
     expect(JSON.parse(t).error.code).toBe("internal_error");
     expect(t).not.toContain("INJECTED");
+    expect(t).not.toMatch(/boom|Error|at |cpk_|org_|app_/);
     expect(t).not.toContain(w.m.key.keyId);
   });
 });

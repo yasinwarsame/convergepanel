@@ -4,20 +4,26 @@
  * GET /v1/models handler as a plain function so the security contract can be tested without exposing
  * an endpoint. Precedence (evidence file 116 item B, PROPOSED; rows 1/2/6 rate limiting not built):
  *   0 switch off            → 404, before reading headers, secrets or the store
- *   3 pepper/store failure  → 503 api_unavailable (from the guard)
+ *   3 pepper failure        → 503 api_unavailable for EVERY request (B-1 / P-1, approved for local test)
+ *   3 store failure         → 503 only for a request that actually reaches a store read (CD-2); a
+ *                             malformed or missing token never reads the store and stays 401
  *   4 credential failures   → 401 invalid_api_key (byte-identical apart from request_id)
  *   5 suspended             → 403 org_suspended
  *   8 live key without plan → 403 live_key_requires_plan (API_PLANS empty → every live key)
- *   7 missing models:read   → 403 insufficient_scope
- *   unexpected handler error after authentication → 500 internal_error (generic)
+ *   7 missing models:read   → 403 insufficient_scope   (plan before scope: CD-3, PRD §7.2)
+ *   any exception inside the guard → 503 (CD-4); unexpected error after authentication → 500
+ *   internal_error (generic; no message, stack, credential or tenant identifier)
  */
 import { apiErrorResponse } from "@/lib/apiPlatform/errors";
 import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
 import { MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
 
 export interface ModelsHandlerDeps {
-  /** Compile-time switch in a real route (API_PLATFORM_DATA_PLANE_ENABLED); injected here for tests. */
-  readonly enabled: boolean;
+  /**
+   * Compile-time switch in a real route (API_PLATFORM_DATA_PLANE_ENABLED); injected here for tests.
+   * Optional and default OFF: omitted, undefined or any value other than the boolean `true` → 404.
+   */
+  readonly enabled?: boolean;
   readonly principal: PrincipalDeps;
   readonly newRequestId: () => string;
   /** Test seam for the post-authentication path; production would use MODEL_CATALOG_V1_JSON directly. */
