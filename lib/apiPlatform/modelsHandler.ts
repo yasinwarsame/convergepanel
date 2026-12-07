@@ -1,0 +1,44 @@
+/**
+ * REHEARSAL / EXPERIMENTAL — not approved implementation. NOT wired to any route (no app/ file).
+ *
+ * GET /v1/models handler as a plain function so the security contract can be tested without exposing
+ * an endpoint. Precedence (evidence file 116 item B, PROPOSED; rows 1/2/6 rate limiting not built):
+ *   0 switch off            → 404, before reading headers, secrets or the store
+ *   3 pepper/store failure  → 503 api_unavailable (from the guard)
+ *   4 credential failures   → 401 invalid_api_key (byte-identical apart from request_id)
+ *   5 suspended             → 403 org_suspended
+ *   8 live key without plan → 403 live_key_requires_plan (API_PLANS empty → every live key)
+ *   7 missing models:read   → 403 insufficient_scope
+ *   unexpected handler error after authentication → 500 internal_error (generic)
+ */
+import { apiErrorResponse } from "@/lib/apiPlatform/errors";
+import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
+import { MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
+
+export interface ModelsHandlerDeps {
+  /** Compile-time switch in a real route (API_PLATFORM_DATA_PLANE_ENABLED); injected here for tests. */
+  readonly enabled: boolean;
+  readonly principal: PrincipalDeps;
+  readonly newRequestId: () => string;
+  /** Test seam for the post-authentication path; production would use MODEL_CATALOG_V1_JSON directly. */
+  readonly catalogJson?: () => string;
+}
+
+/** Same bytes as an unknown path would get from this handler family: no body, no API headers. */
+const notFound = (): Response => new Response(null, { status: 404 });
+
+export async function handleListModels(req: Request, deps: ModelsHandlerDeps): Promise<Response> {
+  if (deps.enabled !== true) return notFound();
+  const requestId = deps.newRequestId();
+  const decision = await requireApiPrincipal(req.headers, "models:read", deps.principal);
+  if (!decision.ok) return apiErrorResponse(decision.code, requestId);
+  try {
+    const body = (deps.catalogJson ?? (() => MODEL_CATALOG_V1_JSON))();
+    return new Response(body, {
+      status: 200,
+      headers: { "content-type": "application/json", "cache-control": "no-store", "x-request-id": requestId },
+    });
+  } catch {
+    return apiErrorResponse("internal_error", requestId);
+  }
+}
