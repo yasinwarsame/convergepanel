@@ -85,7 +85,7 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 
 `hash = HMAC-SHA-256(pepper, secret)`, stored as hex with `hashVersion`.
 
-**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read through `lib/env.ts` (requires the Order 6 boundary change, OD-21), or held as a managed KMS MAC key if that is selected in API-1 design (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` accepted during a window; each successful verify under the old pepper rewrites the hash under the new one.
+**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read only by the server-only secret reader `lib/apiPlatform/secrets.server.ts` (`secret-boundary.md`, owner Addendum 1 D3), never through `lib/env.ts`. `lib/env.ts` stays byte-identical under the Order 6 lock. This reader is a scoped exception to the `CLAUDE.md` single-source rule. It takes effect only with the governance approval of the API-1 merge. A managed KMS MAC key remains an option (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` accepted during a window; each successful verify under the old pepper rewrites the hash under the new one.
 
 ### 4.3 Verification (constant-time)
 1. Parse the bearer with a strict regex; reject on mismatch (same 401).
@@ -93,7 +93,21 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 3. Compute HMAC of the presented secret; compare with `crypto.timingSafeEqual` on equal-length buffers.
 4. Reject with `401 invalid_api_key` if `revokedAt` is set, `expiresAt` has passed, the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
 5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, two states return a `403` that reveals only what the key holder already knows: `403 org_suspended`, and, for a **live** key whose org has no active API plan, `403 live_key_requires_plan`. That second response is the same on every data-plane route; test keys are unaffected.
-6. `lastUsedAt` is written at most once per minute per key (sampled) to avoid hot documents.
+6. Verification performs no writes (owner ruling R-7; `api-1a-contract-reconciliation.md`). The data plane does not maintain `lastUsedAt`.
+
+**Precedence (owner direction Q-2, 2026-12-07).** The first matching row decides the response:
+
+| # | Condition | Response |
+|---|---|---|
+| 0 | Endpoint disabled | `404`, no body; no header, secret or store read |
+| 1 | A dependency the request actually needs is unavailable (pepper for every request; the store only once the request reaches a store read) | `503 api_unavailable`, generic |
+| 2 | Credential failure (steps 1–4), including a verified key of a `canceled` org | identical `401 invalid_api_key` |
+| 3 | Verified key, org `suspended` | `403 org_suspended` |
+| 4 | Verified live key, no active API plan | `403 live_key_requires_plan` |
+| 5 | Verified key without the route's scope | `403 insufficient_scope` |
+| 6 | Unexpected failure after authentication | `500 internal_error`, generic |
+
+No response carries a tenant identifier, account-existence signal, credential material or internal state. A malformed or missing credential never causes a store read. `429` rate limiting is a future requirement (§9.3 of the PRD), not part of API-1.
 
 ### 4.4 Scopes
 
@@ -130,7 +144,7 @@ Written in the **same transaction** as the mutation. Fields: `eventType`, `orgId
 
 | Event | Trigger |
 |---|---|
-| `org.created`, `org.deleted`, `org.suspended`, `org.reactivated` | management, billing, abuse controls |
+| `org.created`, `org.deleted`, `org.suspended`, `org.reactivated`, `org.canceled` | management, billing, abuse controls. `org.canceled` is written in the same transaction as the status change to `canceled`. The writer is deferred to the organization-lifecycle stage (owner direction Q-1) |
 | `member.invited`, `member.invite_revoked`, `member.added`, `member.role_changed`, `member.removed` | management |
 | `api_key.created`, `api_key.revoked`, `api_key.expired`, `api_key.auto_revoked` | management, system |
 | `webhook.created`, `webhook.updated`, `webhook.disabled`, `webhook.secret_rotated` | management, dispatcher |
@@ -149,7 +163,7 @@ Retention: 7 years placeholder (counsel to confirm).
 | `apiOrgMemberships/{membershipId}` | `orgId`, `uid`, `role`, `status`, `addedBy`, `addedAt`, `inviteId` | management (invite acceptance) |
 | `apiOrgInvites/{inviteId}` + guard doc per `(orgId, emailNormalized)` | `orgId`, `role`, `emailNormalized`, `tokenHash`, `invitedBy`, `expiresAt`, `status` | management |
 | `apiApplications/{appId}` | `orgId`, `name`, `status`, `createdAt` | management |
-| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `lastUsedAt`, `expiresAt?`, `revokedAt?`, `revokedBy?` | management; `lastUsedAt` by data plane |
+| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `lastUsedAt`, `expiresAt?`, `revokedAt?`, `revokedBy?` | management only (authentication is read-only, R-7) |
 | `apiWebhookEndpoints/{endpointId}` | `orgId`, `appId`, `url`, `events[]`, `secretCiphertext`, `kmsKeyVersion`, `status`, `failureSince` | management, dispatcher |
 | `apiAuditEvents/{autoId}` | §6 | same transaction as mutation |
 | `apiOrganizations/{orgId}/…` | verifications, ledger, periods, idempotency, webhookDeliveries | see PRD §12.1 |

@@ -78,6 +78,22 @@ The documents also store their own ID (`orgId` on orgs, `appId` on apps, `keyId`
 - **Own fields only.** `authorizeOrgManagement` (identity and membership) and `requireApiPrincipal` (key, org, app, plan) read null-prototype copies of the records' own fields, so an inherited property never satisfies a check.
 - **Deferred: type-enforced identity provenance** (a branded type that only the resolver can produce). `lib/apiPlatform` may import nothing outside itself, and the resolver may not import `lib/apiPlatform`, so a shared brand would need an ambient global declaration or a boundary-spec change. It would also be type-only: `as` can forge it, and the jest specs are transpile-only. `authorizeOrgManagement` instead re-checks every identity field at runtime (well-formed uid, integer non-future `auth_time`, `disabled === false`, `emailVerified === true`, freshness), and it always reads membership server-side. Revisit when the first management route is added: the route module is the one place that can import both.
 
+### R-12. API-1 contract closure (owner technical directions, 2026-12-07; local rehearsal, not merged)
+
+The owner approved these directions on 2026-12-07. They are technical directions: they do not amend the 11-24 governance gate and do not authorize remote integration.
+
+- **DOC-1 Suspension:** every request with a verified key of a suspended org, reads included, gets `403 org_suspended` (PRD §10.4).
+- **DOC-2 Cancellation:** access ends when the status change to `canceled` is committed. Every key gets the identical `401`. There is no grace period.
+- **DOC-3:** authentication performs no writes, so the data plane does not maintain `lastUsedAt`.
+- **DOC-4:** `GET /v1/models` serves `ModelCatalogV1`. `ModelList`/`Model` are kept unreferenced for the deferred model-selection and processing-disclosure contract.
+- **DOC-5:** IP signals throttle and alert only. There is no IP-only lockout. A limiter outage gives `503`.
+- **Q-1:** the `org.canceled` audit event is atomic with the future cancellation transition. The writer is deferred, and no timestamp is back-filled.
+- **Q-2:** precedence table in tenancy-and-auth.md §4.3. `429` is future.
+- **Q-3:** `pipeline_providers` disclosure is preserved and moves to a versioned contract approved before any endpoint accepts customer content (PRD §9.2).
+- **Q-4:** the pepper is read only by `secrets.server.ts`. `lib/env.ts` stays under the Order 6 byte lock, and the exception is subject to governance approval. Amended: T&A §4.2 and PRD §7.2, §14 (webhook KMS fallback) and §15.1. The OD-21 and OQ-1 decision-log rows are historical and left as written; for secrets they are superseded by secret-boundary.md.
+
+Pinned by `lib/apiPlatform/__tests__/modelsHandler.rehearsal.spec.ts` and `docReferences.rehearsal.spec.ts` (contract text).
+
 ## C. Not differences (checked)
 
 - Collections: `apiOrganizations`, `apiApplications`, `apiKeys`, `apiOrgMemberships`, `apiAuditEvents` match §7.

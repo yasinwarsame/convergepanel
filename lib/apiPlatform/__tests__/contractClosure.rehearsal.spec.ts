@@ -1,0 +1,163 @@
+/**
+ * REHEARSAL — API-1 contract closure (owner directions DOC-1..5, Q-1..Q-4, 2026-12-07).
+ * Checks the served bytes against the API-0 documents (openapi.yaml, PRD §9.2, tenancy-and-auth §4.3/§6)
+ * by reading the real files. Dependency-free: the YAML blocks are extracted by indentation and only
+ * flow-style lists/consts are read, so no unlisted package is needed.
+ */
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { MODEL_CATALOG_V1, MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
+import { apiErrorBody, API_ERRORS, type ApiErrorCode } from "@/lib/apiPlatform/errors";
+
+const ROOT = path.resolve(__dirname, "../../..");
+const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
+const OPENAPI = read("docs/product/api-0/openapi.yaml");
+const PRD = read("docs/product/api-platform-prd.md");
+const TA = read("docs/product/api-0/tenancy-and-auth.md");
+
+/** The lines of the YAML mapping entry `key:` at `indent`, up to the next sibling or shallower key. */
+function block(src: string, key: string, indent: number): string {
+  const lines = src.split("\n");
+  const start = lines.findIndex((l) => l === `${" ".repeat(indent)}${key}:`);
+  if (start < 0) throw new Error(`block ${key} not found`);
+  const out: string[] = [];
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (l.trim() !== "" && !l.trimStart().startsWith("#") && l.length - l.trimStart().length <= indent) break;
+    out.push(l);
+  }
+  return out.join("\n");
+}
+const flowList = (s: string, label: string): string[] => {
+  const m = new RegExp(`${label}:\\s*\\[([^\\]]*)\\]`).exec(s);
+  if (!m) throw new Error(`no ${label} list`);
+  return m[1].split(",").map((x) => x.trim().replace(/^'|'$/g, "")).filter(Boolean);
+};
+
+const HANDLER_CODES: ApiErrorCode[] = ["invalid_api_key", "org_suspended", "live_key_requires_plan", "insufficient_scope", "api_unavailable", "internal_error"];
+
+describe("DOC-4: served ModelCatalogV1 matches the openapi schema exactly", () => {
+  const schema = block(OPENAPI, "ModelCatalogV1", 4);
+
+  it("top level: required keys = served keys, additionalProperties false, consts match", () => {
+    expect([...flowList(schema, "required")].sort()).toEqual(Object.keys(MODEL_CATALOG_V1).sort());
+    expect(schema.match(/additionalProperties: false/g)?.length).toBe(2);
+    expect(schema).toContain(`object: { const: ${MODEL_CATALOG_V1.object} }`);
+    expect(schema).toContain(`catalog_version: { const: '${MODEL_CATALOG_V1.catalog_version}' }`);
+    expect(typeof MODEL_CATALOG_V1.notice).toBe("string");
+  });
+
+  it("entries: required = entry keys, id enum = served ids in order", () => {
+    const items = block(schema, "items", 10);
+    expect(flowList(items, "required").sort()).toEqual(["display_name", "id"]);
+    for (const e of MODEL_CATALOG_V1.models) expect(Object.keys(e).sort()).toEqual(["display_name", "id"]);
+    expect(flowList(items, "enum")).toEqual(MODEL_CATALOG_V1.models.map((m) => m.id));
+  });
+
+  it("GET /models: 200 → ModelCatalogV1 (not ModelList) and documents 401, 403 and 503", () => {
+    const op = block(OPENAPI, "/models", 2);
+    expect(op).toContain("$ref: '#/components/schemas/ModelCatalogV1'");
+    expect(op).not.toContain("ModelList");
+    for (const r of ["'200'", "'401'", "'403'", "'503'"]) expect(op).toContain(`${r}:`);
+  });
+
+  it("ModelList/Model are retained only as unreferenced definitions (Q-3 keeps the disclosure fields)", () => {
+    expect(OPENAPI).toContain("    ModelList:");
+    expect(block(OPENAPI, "ModelList", 4)).toContain("pipeline_providers");
+    expect(OPENAPI.match(/#\/components\/schemas\/ModelList'/g) ?? []).toEqual([]);
+  });
+
+  it("PRD §9.2 example is byte-for-byte the served catalog", () => {
+    const at = PRD.indexOf("**Models (API-1: `ModelCatalogV1`)**");
+    expect(at).toBeGreaterThan(0);
+    const json = /```json\n([\s\S]*?)\n```/.exec(PRD.slice(at))![1];
+    expect(JSON.stringify(JSON.parse(json))).toBe(MODEL_CATALOG_V1_JSON);
+  });
+});
+
+describe("error bodies conform to the openapi Error schema and documented responses", () => {
+  const err = block(block(OPENAPI, "Error", 4), "error", 8);
+  const required = flowList(err, "required");
+  const props = [...err.matchAll(/^ {12}([a-z_]+):/gm)].map((m) => m[1]);
+  const knownTypes = /Known: ([^.]+)\./.exec(err.replace(/\s+/g, " "))![1].split(",").map((s) => s.trim());
+  const responseFor: Record<number, string> = { 401: "Unauthorized", 403: "Forbidden", 500: "InternalError", 503: "ServiceUnavailable" };
+
+  it.each(HANDLER_CODES)("%s: required fields present, no undeclared field, known type, listed in its response", (code) => {
+    const body = apiErrorBody(code, "req_x");
+    expect(Object.keys(body)).toEqual(["error"]);
+    for (const r of required) expect(body.error).toHaveProperty(r);
+    for (const k of Object.keys(body.error)) expect(props).toContain(k);
+    expect(knownTypes).toContain(body.error.type);
+    const resp = block(block(OPENAPI, "responses", 2), responseFor[API_ERRORS[code].status], 4);
+    expect(resp).toContain(`\`${code}\``);
+  });
+});
+
+describe("contract text: approved clauses present, superseded clauses gone (DOC-1..5, Q-1..Q-4)", () => {
+  const ALL = `${PRD}\n${TA}\n${OPENAPI}`;
+  it.each([
+    ["DOC-1 suspension reads", "reads continue for 30 days"],
+    ["DOC-2 cancellation grace", "test keys keep working for 30 days"],
+    ["DOC-3 lastUsedAt write", "`lastUsedAt` is written at most once"],
+    ["DOC-3 data-plane writer", "`lastUsedAt` by data plane"],
+    ["Q-4 pepper via env.ts", "read through `lib/env.ts`"],
+    ["DOC-4 availability in /v1/models", "`/v1/models` shows"],
+    ["Q-2 two-403 sentence", "only two states return `403`"],
+  ])("%s is gone", (_n, phrase) => {
+    expect(ALL).not.toContain(phrase);
+  });
+
+  it("Q-2 precedence table rows are in the approved order", () => {
+    const rows = [...TA.matchAll(/^\| (\d) \| [^|]+\| ([^|]+)\|$/gm)].map((m) => [Number(m[1]), m[2].trim()] as const);
+    expect(rows.map((r) => r[0])).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    const resp = rows.map((r) => r[1].split(/[ ,]/)[0].replace(/`/g, ""));
+    expect(resp).toEqual(["404", "503", "identical", "403", "403", "403", "500"]);
+    expect(rows.map((r) => /`\d{3} (\w+)`/.exec(r[1])?.[1] ?? null)).toEqual([null, "api_unavailable", "invalid_api_key", "org_suspended", "live_key_requires_plan", "insufficient_scope", "internal_error"]);
+    expect(TA).toContain("`429` rate limiting is a future requirement");
+  });
+
+  it("Q-1: org.canceled is in the audit catalog, atomic with the transition, writer deferred", () => {
+    expect(TA).toMatch(/`org\.canceled` \| [^\n]*same transaction as the status change[^\n]*deferred/);
+  });
+
+  it("Q-4: the pepper is read only by secrets.server.ts; exception subject to governance approval", () => {
+    expect(TA).toContain("read only by the server-only secret reader `lib/apiPlatform/secrets.server.ts`");
+    expect(TA).toContain("takes effect only with the governance approval of the API-1 merge");
+  });
+
+  it("Q-3: pipeline_providers disclosure preserved and gated before content is accepted", () => {
+    expect(PRD).toContain("must be defined and approved **before any endpoint accepts customer content**");
+    expect(PRD).toContain("`pipeline_providers` discloses every provider that can receive a request's content");
+  });
+});
+
+describe("no deployed route or credential-issuance path", () => {
+  function walk(dir: string, out: string[] = []): string[] {
+    for (const n of readdirSync(dir)) {
+      if (n === "node_modules" || n === "__tests__" || n.startsWith(".")) continue;
+      const p = path.join(dir, n);
+      if (statSync(p).isDirectory()) walk(p, out);
+      else if (/\.(ts|tsx|js|mjs)$/.test(n) && !/\.(spec|test)\./.test(n)) out.push(p);
+    }
+    return out;
+  }
+  const importsApiPlatform = (src: string) => /(from\s+|require\(\s*|import\(\s*)["'][^"']*lib\/apiPlatform\b/.test(src);
+
+  it("no non-test file outside lib/apiPlatform imports lib/apiPlatform (no route, no key minting, no store)", () => {
+    const files = ["app", "lib", "components", "hooks", "scripts", "pages"]
+      .map((d) => path.join(ROOT, d))
+      .filter((d) => { try { return statSync(d).isDirectory(); } catch { return false; } })
+      .flatMap((d) => walk(d))
+      .concat(["middleware.ts", "next.config.js"].map((f) => path.join(ROOT, f)).filter((f) => { try { return statSync(f).isFile(); } catch { return false; } }))
+      .filter((f) => !f.startsWith(path.join(ROOT, "lib/apiPlatform") + path.sep));
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.filter((f) => importsApiPlatform(readFileSync(f, "utf8"))).map((f) => path.relative(ROOT, f))).toEqual([]);
+  });
+
+  it("positive control: the import detector sees static, require and dynamic imports", () => {
+    expect(importsApiPlatform('import { mintApiKey } from "@/lib/apiPlatform/keys";')).toBe(true);
+    expect(importsApiPlatform('const s = require("../../lib/apiPlatform/store")')).toBe(true);
+    expect(importsApiPlatform('await import("@/lib/apiPlatform/modelsHandler")')).toBe(true);
+    expect(importsApiPlatform('import x from "@/lib/apiPlatformX"')).toBe(false);
+  });
+});

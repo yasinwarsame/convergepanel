@@ -324,3 +324,62 @@ describe("redaction, tenant isolation, read-only, work equivalence", () => {
     expect(new Set([valid, wrong, unknown]).size).toBe(1);
   });
 });
+
+describe("Q-2 precedence (tenancy-and-auth §4.3 table): the first matching row wins, nothing leaks", () => {
+  const throwing = () => { throw new Error("dep down"); };
+  type Row = [string, number, string | null, () => { w: ReturnType<typeof world>; deps: ModelsHandlerDeps; req: Request }];
+  const rows: Row[] = [
+    ["0 disabled beats a broken pepper and store", 404, null, () => {
+      const w = world({ peppers: throwing });
+      return { w, req: w.req(), deps: { ...w.deps, enabled: false, principal: { ...w.deps.principal, getKey: async () => throwing() } } };
+    }],
+    ["1 pepper down beats a malformed credential", 503, "api_unavailable", () => {
+      const w = world({ peppers: () => ({ status: "unavailable", reason: "missing" }) });
+      return { w, req: w.req("Bearer junk"), deps: w.deps };
+    }],
+    ["1 pepper down beats canceled + suspended-looking + live + no scope", 503, "api_unavailable", () => {
+      const w = world({ mode: "live", org: { status: "canceled" }, key: { scopes: [] }, peppers: () => ({ status: "unavailable", reason: "missing" }) });
+      return { w, req: w.req(), deps: w.deps };
+    }],
+    ["2 canceled (verified key) beats live-without-plan and missing scope", 401, "invalid_api_key", () => {
+      const w = world({ mode: "live", org: { status: "canceled" }, key: { scopes: [] } });
+      return { w, req: w.req(), deps: w.deps };
+    }],
+    ["2 wrong secret beats suspended", 401, "invalid_api_key", () => {
+      const w = world({ org: { status: "suspended" } });
+      return { w, req: w.req(`Bearer ${wrongSecret(w.secret)}`), deps: w.deps };
+    }],
+    ["3 suspended beats live-without-plan and missing scope", 403, "org_suspended", () => {
+      const w = world({ mode: "live", org: { status: "suspended" }, key: { scopes: [] } });
+      return { w, req: w.req(), deps: w.deps };
+    }],
+    ["4 live-without-plan beats missing scope", 403, "live_key_requires_plan", () => {
+      const w = world({ mode: "live", key: { scopes: [] } });
+      return { w, req: w.req(), deps: w.deps };
+    }],
+    ["5 missing scope (test key, active org)", 403, "insufficient_scope", () => {
+      const w = world({ key: { scopes: ["verifications:read"] } });
+      return { w, req: w.req(), deps: w.deps };
+    }],
+    ["6 post-authentication failure", 500, "internal_error", () => {
+      const w = world();
+      return { w, req: w.req(), deps: { ...w.deps, catalogJson: throwing } };
+    }],
+  ];
+  it.each(rows)("%s → %i %s", async (_n, status, code, mk) => {
+    const { w, deps, req } = mk();
+    const r = await handleListModels(req, deps);
+    expect(r.status).toBe(status);
+    const text = await r.text();
+    if (code === null) {
+      expect(text).toBe("");
+      expect(w.calls).toEqual([]);
+    } else {
+      expect(JSON.parse(text).error.code).toBe(code);
+    }
+    const all = text + JSON.stringify([...r.headers.entries()]);
+    for (const secretish of [w.orgId, w.appId, w.m.key.keyId, w.secret.split("_")[3], "dep down", "canceled", "Error"]) {
+      expect(all).not.toContain(secretish);
+    }
+  });
+});

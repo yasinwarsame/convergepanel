@@ -224,18 +224,21 @@ paths:
     get:
       tags: [Models]
       operationId: listModels
-      summary: Selectable models, observed availability, credit weights, schemas
+      summary: Static, versioned catalog of model identifiers (ModelCatalogV1)
       description: |
-        Requires `models:read`. Availability is observed from provider health; ConvergePanel
-        does not change provider configuration (e.g. Gemini) through this API.
+        Requires `models:read`. Returns a compile-time catalog of the model identifiers the
+        ConvergePanel panel uses. It states nothing about provider availability, cost, routing
+        or selection limits, and contains no per-request or per-tenant data (`Cache-Control: no-store`).
       responses:
         '200':
-          description: Model list.
+          description: Model catalog.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ModelList'
+                $ref: '#/components/schemas/ModelCatalogV1'
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
 webhooks:
   verificationEvent:
     post:
@@ -344,7 +347,7 @@ components:
       description: '`internal_error`.'
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     ServiceUnavailable:
-      description: '`queue_unavailable` (pre-write queue health check only; nothing written), `capacity_protection` (CR-2), `platform_spend_ceiling`, `maintenance`.'
+      description: '`api_unavailable` (a required authentication dependency is unavailable; generic), `queue_unavailable` (pre-write queue health check only; nothing written), `capacity_protection` (CR-2), `platform_spend_ceiling`, `maintenance`.'
       headers:
         Retry-After: { $ref: '#/components/headers/RetryAfter' }
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
@@ -695,6 +698,26 @@ components:
         supports:
           type: array
           items: { type: string }
+    ModelCatalogV1:
+      type: object
+      additionalProperties: false
+      required: [object, catalog_version, notice, models]
+      properties:
+        object: { const: model_catalog }
+        catalog_version: { const: '1' }
+        notice: { type: string }
+        models:
+          type: array
+          description: Sorted by id.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, display_name]
+            properties:
+              id: { type: string, enum: [chatgpt, claude, gemini, grok, perplexity] }
+              display_name: { type: string }
+    # ModelList and Model are not served by GET /models in API-1. They are kept for the stage that
+    # offers verification creation, together with the P-2/P-9 pipeline_providers disclosure.
     ModelList:
       type: object
       required: [object, data, types, pipeline_providers, min_models, max_models]
