@@ -11,7 +11,8 @@
  *   5 suspended             → 403 org_suspended
  *   8 live key without plan → 403 live_key_requires_plan (API_PLANS empty → every live key)
  *   7 missing models:read   → 403 insufficient_scope   (plan before scope: CD-3, PRD §7.2)
- *   any exception inside the guard → 503 (CD-4); unexpected error after authentication → 500
+ *   any exception inside the guard → 503 (CD-4); unexpected error outside the guard (request-id generation,
+ *   or after authentication) → 500
  *   internal_error (generic; no message, stack, credential or tenant identifier)
  */
 import { apiErrorResponse } from "@/lib/apiPlatform/errors";
@@ -30,15 +31,24 @@ export interface ModelsHandlerDeps {
   readonly catalogJson?: () => string;
 }
 
-/** Same bytes as an unknown path would get from this handler family: no body, no API headers. */
+/**
+ * Empty 404 with no API headers and no body. A future route that mounts this handler must still prove it is
+ * indistinguishable from the framework's own 404 for an unknown path; that is not established here (no route exists).
+ */
 const notFound = (): Response => new Response(null, { status: 404 });
+
+/** Used only if request-id generation itself throws. Fixed, never derived from the request. */
+export const UNAVAILABLE_REQUEST_ID = "req_unavailable";
 
 export async function handleListModels(req: Request, deps: ModelsHandlerDeps): Promise<Response> {
   if (deps.enabled !== true) return notFound();
-  const requestId = deps.newRequestId();
-  const decision = await requireApiPrincipal(req.headers, "models:read", deps.principal);
-  if (!decision.ok) return apiErrorResponse(decision.code, requestId);
+  let requestId = UNAVAILABLE_REQUEST_ID;
   try {
+    // R7: request-id generation sits inside the exception boundary, so no failure escapes as a rejection.
+    requestId = deps.newRequestId();
+    // The guard never throws (its own failures are 503 api_unavailable); it is inside the boundary regardless.
+    const decision = await requireApiPrincipal(req.headers, "models:read", deps.principal);
+    if (!decision.ok) return apiErrorResponse(decision.code, requestId);
     const body = (deps.catalogJson ?? (() => MODEL_CATALOG_V1_JSON))();
     return new Response(body, {
       status: 200,

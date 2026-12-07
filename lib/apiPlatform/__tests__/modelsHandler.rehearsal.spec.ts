@@ -13,7 +13,7 @@ import * as secrets from "@/lib/apiPlatform/secrets.server";
 
 /** A typed ProcessEnv for the reader under test (Next's ProcessEnv requires NODE_ENV). No cast. */
 const testEnv = (vars: Readonly<Record<string, string>>): NodeJS.ProcessEnv => ({ ...vars, NODE_ENV: "test" });
-import { handleListModels, type ModelsHandlerDeps } from "@/lib/apiPlatform/modelsHandler";
+import { handleListModels, UNAVAILABLE_REQUEST_ID, type ModelsHandlerDeps } from "@/lib/apiPlatform/modelsHandler";
 import { MODEL_CATALOG_V1, MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
 
 const NOW = 1_800_000_000_000;
@@ -381,5 +381,24 @@ describe("Q-2 precedence (tenancy-and-auth §4.3 table): the first matching row 
     for (const secretish of [w.orgId, w.appId, w.m.key.keyId, w.secret.split("_")[3], "dep down", "canceled", "Error"]) {
       expect(all).not.toContain(secretish);
     }
+  });
+});
+
+describe("R7: request-id generation is inside the exception boundary", () => {
+  it("newRequestId throws → generic 500 with the fixed placeholder id; the handler never rejects; no store read", async () => {
+    const w = world();
+    const r = await handleListModels(w.req(), { ...w.deps, newRequestId: () => { throw new Error(`rng down ${w.orgId}`); } });
+    expect(r.status).toBe(500);
+    const t = await r.text();
+    expect(JSON.parse(t).error).toMatchObject({ code: "internal_error", request_id: UNAVAILABLE_REQUEST_ID });
+    expect(r.headers.get("x-request-id")).toBe(UNAVAILABLE_REQUEST_ID);
+    expect(t).not.toMatch(/rng|Error|org_|app_|cpk_/);
+    expect(w.calls).toEqual([]);
+  });
+  it("control: a working generator's id is used on success and on every error path", async () => {
+    const w = world();
+    expect((await handleListModels(w.req(), w.deps)).headers.get("x-request-id")).toMatch(/^req_test\d{20}$/);
+    const e = await handleListModels(w.req("Bearer junk"), w.deps);
+    expect(JSON.parse(await e.text()).error.request_id).toMatch(/^req_test\d{20}$/);
   });
 });

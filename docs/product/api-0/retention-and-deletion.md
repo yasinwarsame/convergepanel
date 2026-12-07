@@ -81,7 +81,7 @@ Customer content (class a) is sent to the models the customer selected; to the p
 - Every retained result, report and compact model result is retrievable through the `GET` endpoints.
 - Dashboard export (owner/admin/billing): usage and ledger history (CSV/JSON), audit events for the org, list of retained verifications.
 - Bulk result export (archive) is v1.x.
-- On cancellation, data stays readable for 30 days for export, then normal retention applies.
+- On cancellation, data is retained for 30 days for export, then normal retention applies. API keys stop working when the cancellation is committed (PRD §10.4), so this export does not use an API key. Its access path (signed-in management or dashboard) is an **open owner decision** (R2-open). Retention and web-session rights are unchanged here.
 
 ## 7. Operator access (OD-13)
 

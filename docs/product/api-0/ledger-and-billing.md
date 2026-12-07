@@ -125,8 +125,8 @@ Because fully failed jobs are free to the customer, repeated failures could othe
 Lifting a hard state needs SYSTEM_ADMIN review, recorded in `apiAuditEvents` (`abuse.suspended`, `org.reactivated`).
 
 ### 4.4 Suspension and cancellation
-- Stripe `past_due` beyond grace, or abuse decision → `status = suspended`: creates `403 org_suspended`; queued jobs canceled with full release; reads continue 30 days.
-- Subscription ends → `status = canceled` at period end: live keys stop; test keys work 30 days; data follows retention (OD-10).
+- Stripe `past_due` beyond grace, or abuse decision → `status = suspended`: every request with a verified key, reads included, gets `403 org_suspended` until reactivation (PRD §10.4, DOC-1); queued jobs canceled with full release; nothing is deleted.
+- Subscription ends → `status = canceled` at period end: from the committed status change every key, live and test, gets the identical `401` (PRD §10.4, DOC-2); data follows retention (OD-10), including the 30-day export window (`retention-and-deletion.md`).
 
 ## 5. Stripe integration (separate endpoint, OD-7)
 

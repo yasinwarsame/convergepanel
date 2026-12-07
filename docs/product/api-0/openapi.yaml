@@ -238,6 +238,7 @@ paths:
                 $ref: '#/components/schemas/ModelCatalogV1'
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 webhooks:
   verificationEvent:

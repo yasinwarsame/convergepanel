@@ -211,20 +211,29 @@ export async function rotateApiKey(
     if (d.expiresAt !== null && !(typeof d.expiresAt === "number" && d.expiresAt > ctx.now)) return { ok: false, reason: "already_revoked" } as const;
     // A key rotates once: a second rotation (double submit, tx retry) would fork two live successors.
     if (d.rotatedTo !== null) return { ok: false, reason: "already_rotated" } as const;
+    // R5/R6: the stored record is validated in full BEFORE it reaches a path builder or a successor key. Nothing is
+    // defaulted or normalized from a malformed record (normalizeScopes(undefined) would grant the DEFAULT scopes).
+    const mode = d.mode === "live" ? "live" : d.mode === "test" ? "test" : null;
+    const scopes = Array.isArray(d.scopes) ? normalizeScopes(d.scopes as unknown[]) : null;
+    if (
+      d.keyId !== input.keyId || !isAppId(d.appId) || !mode || !scopes || typeof d.appScoped !== "boolean" ||
+      d.prefix !== `cpk_${mode}_${input.keyId}`
+    ) return { ok: false, reason: "invalid_input" } as const;
+    // The successor gets exactly the stored breadth, so the actor must hold every right createApiKey requires for it.
+    if (!roleHasCapability(input.actorRole, mode === "live" ? "keys.live.create" : "keys.test.create")) return { ok: false, reason: "not_permitted" } as const;
+    if (d.appScoped === false && !roleHasCapability(input.actorRole, "keys.orgWide.create")) return { ok: false, reason: "not_permitted" } as const;
+    if (scopes.some((s) => UNGRANTABLE_SCOPES.has(s))) return { ok: false, reason: "not_permitted" } as const;
+    const appId: string = d.appId;
     const org = await tx.get(ctx.db.doc(orgPath(input.orgId)));
-    const app = await tx.get(ctx.db.doc(appPath(String(d.appId))));
+    const app = await tx.get(ctx.db.doc(appPath(appId)));
     if (!org.exists || !app.exists || app.data()?.orgId !== input.orgId) return { ok: false, reason: "not_found" } as const;
     if (org.data()?.status !== "active") return { ok: false, reason: "org_not_active" } as const;
     if (app.data()?.status !== "active") return { ok: false, reason: "app_not_active" } as const;
-    const mode = d.mode === "live" ? "live" : d.mode === "test" ? "test" : null;
-    const scopes = normalizeScopes(Array.isArray(d.scopes) ? (d.scopes as unknown[]) : undefined);
-    if (!mode || !scopes || typeof d.appScoped !== "boolean") return { ok: false, reason: "invalid_input" } as const;
-    if (!roleHasCapability(input.actorRole, mode === "live" ? "keys.live.create" : "keys.test.create")) return { ok: false, reason: "not_permitted" } as const;
     const minted = mintApiKey(mode, peppers);
     if (!minted.ok) return { ok: false, reason: "peppers_unavailable" } as const;
     const k = minted.key;
     tx.create(ctx.db.doc(keyPath(k.keyId)), {
-      keyId: k.keyId, orgId: input.orgId, appId: d.appId, mode, scopes, appScoped: d.appScoped,
+      keyId: k.keyId, orgId: input.orgId, appId, mode, scopes, appScoped: d.appScoped,
       hash: k.hash, hashVersion: 1, prefix: k.prefix, createdBy: ctx.actorUid, createdAt: ctx.now,
       // The successor never outlives the original's expiry (a short-lived key stays short-lived).
       expiresAt: typeof d.expiresAt === "number" ? d.expiresAt : null, revokedAt: null, revokedBy: null, rotatedTo: null,
@@ -234,7 +243,7 @@ export async function rotateApiKey(
       ? { rotatedTo: k.keyId, revokedAt: ctx.now, revokedBy: ctx.actorUid }
       : { rotatedTo: k.keyId, expiresAt: oldExpiry });
     audit(tx, ctx, "api_key.rotated", input.orgId, {
-      appId: String(d.appId), credentialPrefix: k.prefix, replacedCredentialPrefix: String(d.prefix),
+      appId, credentialPrefix: k.prefix, replacedCredentialPrefix: d.prefix,
     });
     return { ok: true, value: { keyId: k.keyId, prefix: k.prefix, displaySecret: k.displaySecret } } as const;
   });

@@ -56,7 +56,7 @@ The input fingerprint (class d) is **not** derived from the pepper. It needs sta
 
 - **Single reader:** a repository scan (excluding tests and docs) finds reserved names only in `secrets.server.ts`, with a positive control showing the scan finds the module itself.
 - **`server-only` guard:** the first statement of `secrets.server.ts` is `import "server-only"`.
-- **Importer allow-list:** no non-test file imports the module (empty allow-list), with a positive control.
+- **Importer allow-list:** only allow-listed non-test files import the module (empty on the boundary branch; `lib/apiPlatform/keys.ts` only from API-1a), with a positive control.
 - **`lib/env.ts` unchanged:** its git blob is still `2b81ae7239ea4fd655b8320d5bf726c778149a20`, and it contains no reserved name.
 - **No exposure:** no reserved name starts with `NEXT_PUBLIC_`; `next.config.js` does not mention any.
 - **Behaviour:** absent, empty, non-base64url and short values give `unavailable` with a reason code and never the value. A valid value gives a 32+-byte `Buffer`. The previous pepper is optional; when it equals the current one it is `unavailable` (`previous_equals_current`). Subkeys are deterministic, differ by label, differ from the raw pepper, and are 32 bytes.

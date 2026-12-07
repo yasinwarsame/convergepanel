@@ -83,16 +83,16 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 
 ### 4.2 Hashing: HMAC-SHA-256 with a server pepper (decided)
 
-`hash = HMAC-SHA-256(pepper, secret)`, stored as hex with `hashVersion`.
+`hash = hex(HMAC-SHA-256(HKDF-SHA-256(pepper, "cp-api/key-verifier/v1"), "<mode>:<keyId>:<secret>"))`, stored with `hashVersion: 1`.
 
-**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read only by the server-only secret reader `lib/apiPlatform/secrets.server.ts` (`secret-boundary.md`, owner Addendum 1 D3), never through `lib/env.ts`. `lib/env.ts` stays byte-identical under the Order 6 lock. This reader is a scoped exception to the `CLAUDE.md` single-source rule. It takes effect only with the governance approval of the API-1 merge. A managed KMS MAC key remains an option (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` accepted during a window; each successful verify under the old pepper rewrites the hash under the new one.
+**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read only by the server-only secret reader `lib/apiPlatform/secrets.server.ts` (`secret-boundary.md`, owner Addendum 1 D3), never through `lib/env.ts`. `lib/env.ts` stays byte-identical under the Order 6 lock. This reader is a scoped exception to the `CLAUDE.md` single-source rule. It takes effect only with the governance approval of the API-1 merge. A managed KMS MAC key remains an option (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` is accepted during an owner-approved window (see api-key-pepper-rotation.md). Hashes are not rewritten on use: authentication is read-only. Keys created before the rotation must be replaced (rotate, or create and revoke) before the previous pepper is removed, after which they are refused.
 
 ### 4.3 Verification (constant-time)
 1. Parse the bearer with a strict regex; reject on mismatch (same 401).
 2. Single read `apiKeys/{keyId}`; if missing, still compute an HMAC over a dummy value so timing does not reveal existence.
 3. Compute HMAC of the presented secret; compare with `crypto.timingSafeEqual` on equal-length buffers.
 4. Reject with `401 invalid_api_key` if `revokedAt` is set, `expiresAt` has passed, the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
-5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, two states return a `403` that reveals only what the key holder already knows: `403 org_suspended`, and, for a **live** key whose org has no active API plan, `403 live_key_requires_plan`. That second response is the same on every data-plane route; test keys are unaffected.
+5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, three states return a `403` that reveals only what the key holder already knows, in this order: `403 org_suspended`; for a **live** key whose org has no active API plan, `403 live_key_requires_plan` (the same response on every data-plane route; test keys are unaffected); then `403 insufficient_scope`. The full order is the precedence table below.
 6. Verification performs no writes (owner ruling R-7; `api-1a-contract-reconciliation.md`). The data plane does not maintain `lastUsedAt`.
 
 **Precedence (owner direction Q-2, 2026-12-07).** The first matching row decides the response:
@@ -163,7 +163,7 @@ Retention: 7 years placeholder (counsel to confirm).
 | `apiOrgMemberships/{membershipId}` | `orgId`, `uid`, `role`, `status`, `addedBy`, `addedAt`, `inviteId` | management (invite acceptance) |
 | `apiOrgInvites/{inviteId}` + guard doc per `(orgId, emailNormalized)` | `orgId`, `role`, `emailNormalized`, `tokenHash`, `invitedBy`, `expiresAt`, `status` | management |
 | `apiApplications/{appId}` | `orgId`, `name`, `status`, `createdAt` | management |
-| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `lastUsedAt`, `expiresAt?`, `revokedAt?`, `revokedBy?` | management only (authentication is read-only, R-7) |
+| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `expiresAt?`, `revokedAt?`, `revokedBy?`, `rotatedTo?` | management only (authentication is read-only, R-7) |
 | `apiWebhookEndpoints/{endpointId}` | `orgId`, `appId`, `url`, `events[]`, `secretCiphertext`, `kmsKeyVersion`, `status`, `failureSince` | management, dispatcher |
 | `apiAuditEvents/{autoId}` | §6 | same transaction as mutation |
 | `apiOrganizations/{orgId}/…` | verifications, ledger, periods, idempotency, webhookDeliveries | see PRD §12.1 |

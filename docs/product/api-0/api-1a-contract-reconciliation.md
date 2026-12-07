@@ -1,6 +1,6 @@
 # API-1a contract reconciliation (D-1, C-2)
 
-**Status:** reconciliation record for draft PR #327 (`feat/api-1a-foundation`). The API-0 docs are reviewed in #325 (CLEAN at `75c2b86`) and are **not** edited here. This file lists every place where the API-1a code and the agreed contract (`docs/product/api-0/tenancy-and-auth.md` and `docs/product/api-platform-prd.md` at #325 `75c2b86`) differ, the resolution, and the exact doc text to amend in a follow-up docs PR after #325 merges.
+**Status:** reconciliation record for draft PR #327 (`feat/api-1a-foundation`). The API-0 docs are reviewed in #325 (CLEAN at `75c2b86`) and were **not** edited by #327. The local API-1 candidate applies the owner-approved amendments (R-12) to them. This file lists every place where the API-1a code and the agreed contract (`docs/product/api-0/tenancy-and-auth.md` and `docs/product/api-platform-prd.md` at #325 `75c2b86`) differ, the resolution, and the exact doc text to amend in a follow-up docs PR after #325 merges.
 
 Source of the findings: `ConvergePanel-Deployment-Evidence/2026-11-17-api-v1/03-quality-and-acceptance-contract.md` §9 (C-2, D-1).
 

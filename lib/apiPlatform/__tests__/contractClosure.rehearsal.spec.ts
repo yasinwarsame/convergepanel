@@ -14,6 +14,8 @@ const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const OPENAPI = read("docs/product/api-0/openapi.yaml");
 const PRD = read("docs/product/api-platform-prd.md");
 const TA = read("docs/product/api-0/tenancy-and-auth.md");
+const LB = read("docs/product/api-0/ledger-and-billing.md");
+const RD = read("docs/product/api-0/retention-and-deletion.md");
 
 /** The lines of the YAML mapping entry `key:` at `indent`, up to the next sibling or shallower key. */
 function block(src: string, key: string, indent: number): string {
@@ -58,7 +60,7 @@ describe("DOC-4: served ModelCatalogV1 matches the openapi schema exactly", () =
     const op = block(OPENAPI, "/models", 2);
     expect(op).toContain("$ref: '#/components/schemas/ModelCatalogV1'");
     expect(op).not.toContain("ModelList");
-    for (const r of ["'200'", "'401'", "'403'", "'503'"]) expect(op).toContain(`${r}:`);
+    for (const r of ["'200'", "'401'", "'403'", "'500'", "'503'"]) expect(op).toContain(`${r}:`); // R8: 500 documented
   });
 
   it("ModelList/Model are retained only as unreferenced definitions (Q-3 keeps the disclosure fields)", () => {
@@ -94,7 +96,7 @@ describe("error bodies conform to the openapi Error schema and documented respon
 });
 
 describe("contract text: approved clauses present, superseded clauses gone (DOC-1..5, Q-1..Q-4)", () => {
-  const ALL = `${PRD}\n${TA}\n${OPENAPI}`;
+  const ALL = `${PRD}\n${TA}\n${OPENAPI}\n${LB}\n${RD}`;
   it.each([
     ["DOC-1 suspension reads", "reads continue for 30 days"],
     ["DOC-2 cancellation grace", "test keys keep working for 30 days"],
@@ -103,6 +105,16 @@ describe("contract text: approved clauses present, superseded clauses gone (DOC-
     ["Q-4 pepper via env.ts", "read through `lib/env.ts`"],
     ["DOC-4 availability in /v1/models", "`/v1/models` shows"],
     ["Q-2 two-403 sentence", "only two states return `403`"],
+    ["R1 rehash-on-verify", "rewrites the hash under the new one"],
+    ["R3 two-403 step 5", "two states return a `403`"],
+    ["R4 lastUsedAt field (T&A)", "`createdAt`, `lastUsedAt`"],
+    ["R4 lastUsedAt field (PRD)", "createdAt, lastUsedAt"],
+    ["R4 old hash formula (T&A)", "`hash = HMAC-SHA-256(pepper, secret)`"],
+    ["R4 old hash formula (PRD)", "`hash = HMAC-SHA256(API_KEY_PEPPER, secret)`"],
+    ["R2 P-8 readable via API", "results stay readable for 30 days"],
+    ["DOC-1 ledger §4.4", "reads continue 30 days"],
+    ["DOC-2 ledger §4.4", "test keys work 30 days"],
+    ["R2 retention 'readable'", "data stays readable for 30 days"],
   ])("%s is gone", (_n, phrase) => {
     expect(ALL).not.toContain(phrase);
   });
@@ -128,6 +140,15 @@ describe("contract text: approved clauses present, superseded clauses gone (DOC-
   it("Q-3: pipeline_providers disclosure preserved and gated before content is accepted", () => {
     expect(PRD).toContain("must be defined and approved **before any endpoint accepts customer content**");
     expect(PRD).toContain("`pipeline_providers` discloses every provider that can receive a request's content");
+  });
+});
+
+describe("R2: API-key access, retention and web-session access are kept separate", () => {
+  it("P-8, retention and ledger state that keys end at cancellation, retention is unchanged, and the export path is an open owner decision", () => {
+    for (const doc of [PRD, RD]) expect(doc).toContain("R2-open");
+    expect(PRD).toMatch(/\(1\) \*\*API-key access\*\* ends when the cancellation is committed[\s\S]*\(2\) \*\*Retention\*\* is unchanged[\s\S]*\(3\) \*\*Signed-in web or management-session access\*\* is not changed/);
+    expect(RD).toContain("data is retained for 30 days for export");
+    expect(LB).toContain("including the 30-day export window");
   });
 });
 
