@@ -2,6 +2,7 @@
  * REHEARSAL — security contract for GET /v1/models (evidence file 116 items B/C, PROPOSED).
  * Uses the REAL apiPlans module (API_PLANS empty), so live keys are structurally refused.
  */
+import nodeCrypto from "node:crypto"; // the real module object (spy-able), not an interop namespace
 import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -298,6 +299,17 @@ describe("redaction, tenant isolation, read-only, work equivalence", () => {
     a.key.appId = b.appId;
     const principal = { ...a.deps.principal, getApp: b.deps.principal.getApp };
     expect((await handleListModels(a.req(), { ...a.deps, principal })).status).toBe(401);
+  });
+  it("constant-time comparison: valid and wrong secrets are both compared with crypto.timingSafeEqual on 32-byte digests", async () => {
+    const spy = jest.spyOn(nodeCrypto, "timingSafeEqual");
+    const w = world();
+    for (const auth of [`Bearer ${w.secret}`, `Bearer ${wrongSecret(w.secret)}`]) {
+      spy.mockClear();
+      await handleListModels(w.req(auth), w.deps);
+      expect(spy).toHaveBeenCalledTimes(1); // one candidate (no previous pepper)
+      for (const [x, y] of spy.mock.calls) expect([(x as Buffer).length, (y as Buffer).length]).toEqual([32, 32]);
+    }
+    spy.mockRestore();
   });
   it("unknown keyId, wrong secret and valid key cost the same number of HMAC computations", async () => {
     const spy = jest.spyOn(secrets, "hmacWith");
