@@ -3,6 +3,8 @@
  * Uses the REAL apiPlans module (API_PLANS empty), so live keys are structurally refused.
  */
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { mintApiKey, type KeyMode, type PepperSet } from "@/lib/apiPlatform/keys";
 import type { PrincipalDeps } from "@/lib/apiPlatform/principal";
 import { newAppId, newOrgId } from "@/lib/apiPlatform/ids";
@@ -65,6 +67,15 @@ describe("GET /v1/models rehearsal — success shape (item C)", () => {
     for (const e of MODEL_CATALOG_V1.models) expect(Object.keys(e).sort()).toEqual(["display_name", "id"]);
     expect(MODEL_CATALOG_V1_JSON).not.toMatch(/availab(le|ility)"\s*:|credit|provider"|supports|max_models|min_models/);
     expect(Object.isFrozen(MODEL_CATALOG_V1.models[0])).toBe(true);
+  });
+
+  it("catalog ids equal lib/types.ts ModelId exactly (reads the real source, not a copy)", () => {
+    const src = readFileSync(join(process.cwd(), "lib/types.ts"), "utf8");
+    const m = /export type ModelId\s*=\s*([^;]+);/.exec(src);
+    expect(m).not.toBeNull();
+    const ids = [...m![1].matchAll(/"([a-z]+)"/g)].map((x) => x[1]).sort();
+    expect(ids.length).toBeGreaterThan(0);
+    expect(MODEL_CATALOG_V1.models.map((x) => x.id)).toEqual(ids);
   });
 
   it("a client x-request-id is never used as the request id", async () => {

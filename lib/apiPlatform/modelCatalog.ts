@@ -3,9 +3,10 @@
  *
  * ModelCatalogV1: a static, compile-time, versioned list of the model identifiers the web panel uses.
  * It states NOTHING about provider availability, cost, routing or selection limits.
- * Exhaustive over `ModelId` (lib/types.ts): adding or removing a ModelId is a compile error here.
+ * lib/apiPlatform may import only its own modules (apiPrincipalBoundary.spec.ts), so the id union is
+ * restated here and pinned equal to the lib/types.ts union by the rehearsal spec (reads the real source).
  */
-import type { ModelId } from "@/lib/types";
+export type CatalogModelId = "chatgpt" | "claude" | "gemini" | "grok" | "perplexity";
 
 export const MODEL_CATALOG_VERSION = "1" as const;
 
@@ -18,10 +19,10 @@ const DISPLAY_NAMES = {
   gemini: "Gemini",
   grok: "Grok",
   perplexity: "Perplexity",
-} as const satisfies Record<ModelId, string>;
+} as const satisfies Record<CatalogModelId, string>;
 
 export interface ModelCatalogEntryV1 {
-  readonly id: ModelId;
+  readonly id: CatalogModelId;
   readonly display_name: string;
 }
 
@@ -44,7 +45,7 @@ export const MODEL_CATALOG_V1: ModelCatalogV1 = deepFreeze({
   object: "model_catalog",
   catalog_version: MODEL_CATALOG_VERSION,
   notice: MODEL_CATALOG_NOTICE,
-  models: (Object.keys(DISPLAY_NAMES) as ModelId[])
+  models: (Object.keys(DISPLAY_NAMES) as CatalogModelId[])
     .sort()
     .map((id) => ({ id, display_name: DISPLAY_NAMES[id] })),
 });
