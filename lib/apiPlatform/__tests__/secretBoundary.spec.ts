@@ -18,6 +18,9 @@ import {
   readApiKeyPeppers,
 } from "@/lib/apiPlatform/secrets.server";
 
+/** A typed ProcessEnv for the reader under test (Next's ProcessEnv requires NODE_ENV). No cast. */
+const testEnv = (vars: Readonly<Record<string, string>>): NodeJS.ProcessEnv => ({ ...vars, NODE_ENV: "test" });
+
 const ROOT = path.resolve(__dirname, "../../..");
 const MODULE = "lib/apiPlatform/secrets.server.ts";
 const ALL_NAMES = [...Object.values(API_SECRET_NAMES), ...RESERVED_API_SECRET_NAMES];
@@ -165,19 +168,19 @@ describe("readApiKeyPeppers (fail closed)", () => {
     [{ API_KEY_PEPPER: cur, API_KEY_PEPPER_PREVIOUS: b64(8) }, "too_short"],
     [{ API_KEY_PEPPER: cur, API_KEY_PEPPER_PREVIOUS: cur }, "previous_equals_current"],
   ] as const)("%j → unavailable(%s), never the value", (env, reason) => {
-    const r = readApiKeyPeppers(env as NodeJS.ProcessEnv);
+    const r = readApiKeyPeppers(testEnv(env));
     expect(r).toEqual({ status: "unavailable", reason });
     expect(JSON.stringify(r)).not.toContain(cur);
   });
 
   it.each(["", "   "])("an empty previous pepper (%j) is ignored, not an outage", (prev) => {
-    const r = readApiKeyPeppers({ API_KEY_PEPPER: cur, API_KEY_PEPPER_PREVIOUS: prev } as NodeJS.ProcessEnv);
+    const r = readApiKeyPeppers(testEnv({ API_KEY_PEPPER: cur, API_KEY_PEPPER_PREVIOUS: prev }));
     expect(r.status).toBe("available");
     if (r.status === "available") expect(r.previous).toBeNull();
   });
 
   it("valid current, no previous → decoded Buffer, previous null", () => {
-    const r = readApiKeyPeppers({ API_KEY_PEPPER: cur } as NodeJS.ProcessEnv);
+    const r = readApiKeyPeppers(testEnv({ API_KEY_PEPPER: cur }));
     expect(r.status).toBe("available");
     if (r.status !== "available") return;
     expect(Buffer.isBuffer(r.current)).toBe(true);
@@ -187,7 +190,7 @@ describe("readApiKeyPeppers (fail closed)", () => {
 
   it("valid current + distinct previous → both decoded", () => {
     const prev = b64(48);
-    const r = readApiKeyPeppers({ API_KEY_PEPPER: ` ${cur} `, API_KEY_PEPPER_PREVIOUS: prev } as NodeJS.ProcessEnv);
+    const r = readApiKeyPeppers(testEnv({ API_KEY_PEPPER: ` ${cur} `, API_KEY_PEPPER_PREVIOUS: prev }));
     expect(r.status).toBe("available");
     if (r.status !== "available") return;
     expect(r.current.equals(Buffer.from(cur, "base64url"))).toBe(true);
@@ -195,7 +198,7 @@ describe("readApiKeyPeppers (fail closed)", () => {
   });
 
   it("reads at call time (rotation applies on the next call)", () => {
-    const env: NodeJS.ProcessEnv = { API_KEY_PEPPER: cur };
+    const env = testEnv({ API_KEY_PEPPER: cur });
     const a = readApiKeyPeppers(env);
     env.API_KEY_PEPPER = b64(32);
     const b = readApiKeyPeppers(env);

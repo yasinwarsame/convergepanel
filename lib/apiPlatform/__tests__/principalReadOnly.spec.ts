@@ -15,6 +15,9 @@ import path from "node:path";
 import { mintApiKey, type PepperSet } from "@/lib/apiPlatform/keys";
 import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
 import { MIN_PEPPER_BYTES, readApiKeyPeppers } from "@/lib/apiPlatform/secrets.server";
+
+/** A typed ProcessEnv for the reader under test (Next's ProcessEnv requires NODE_ENV). No cast. */
+const testEnv = (vars: Readonly<Record<string, string>>): NodeJS.ProcessEnv => ({ ...vars, NODE_ENV: "test" });
 import { createApiKey, createApplication, createOrganization, revokeApiKey, rotateApiKey, type StoreContext } from "@/lib/apiPlatform/store";
 import { FakeFirestore } from "@/lib/apiPlatform/__tests__/helpers/fakeFirestore";
 import { newAppId, newOrgId } from "@/lib/apiPlatform/ids";
@@ -226,7 +229,7 @@ describe("R-7: missing or malformed peppers make authentication unavailable, nev
 
   it.each(ENVS)("pepper %s → api_unavailable, before ANY lookup, for a valid, a wrong and a missing key", async (_n, env) => {
     const w = world({ status: "available", current: Buffer.from(goodPepper, "base64url"), previous: null }, "test");
-    const deps: PrincipalDeps = { ...w.base(), peppers: () => readApiKeyPeppers(env as NodeJS.ProcessEnv) };
+    const deps: PrincipalDeps = { ...w.base(), peppers: () => readApiKeyPeppers(testEnv(env)) };
     for (const h of [w.headers(), w.headers(`${w.minted.key.prefix}_${"A".repeat(43)}`), new Headers({ authorization: `Bearer cpk_test_ZZZZZZZZZZZZ_${"A".repeat(43)}` })]) {
       expect(await requireApiPrincipal(h, "verifications:read", deps)).toEqual({ ok: false, code: "api_unavailable" });
     }
@@ -235,7 +238,7 @@ describe("R-7: missing or malformed peppers make authentication unavailable, nev
 
   it("control: the same key with the valid env authenticates (the matrix above is not vacuous)", async () => {
     const w = world({ status: "available", current: Buffer.from(goodPepper, "base64url"), previous: null }, "test");
-    const deps: PrincipalDeps = { ...w.base(), peppers: () => readApiKeyPeppers({ API_KEY_PEPPER: goodPepper } as NodeJS.ProcessEnv) };
+    const deps: PrincipalDeps = { ...w.base(), peppers: () => readApiKeyPeppers(testEnv({ API_KEY_PEPPER: goodPepper })) };
     expect((await requireApiPrincipal(w.headers(), "verifications:read", deps)).ok).toBe(true);
   });
 
@@ -254,7 +257,7 @@ describe("R-7: missing or malformed peppers make authentication unavailable, nev
   });
 
   it("minting is refused without a valid pepper (no key can be created that a bypass could later accept)", () => {
-    for (const [, env] of ENVS) expect(mintApiKey("test", readApiKeyPeppers(env as NodeJS.ProcessEnv))).toEqual({ ok: false, reason: "peppers_unavailable" });
+    for (const [, env] of ENVS) expect(mintApiKey("test", readApiKeyPeppers(testEnv(env)))).toEqual({ ok: false, reason: "peppers_unavailable" });
   });
 });
 
