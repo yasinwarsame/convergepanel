@@ -94,13 +94,17 @@ maybe("REAL Firestore (emulator): API-1a store, principal and management", () =>
     expect((await audits()).map((a) => a.eventType).sort()).toEqual(["api_key.created", "api_key.revoked", "api_key.rotated", "app.created", "member.added", "org.created"]);
   }, 60_000);
 
-  it("N2: records authentication rejects are refused by rotation under a real transaction, with no write", async () => {
+  it("N2: auth-rejected records and non-canonical stored scopes are refused by rotation under a real transaction, with no write", async () => {
     const { FieldValue } = jest.requireActual("firebase-admin/firestore");
     const cases: [string, Record<string, unknown>, string][] = [
       ["revokedAt missing", { revokedAt: FieldValue.delete() }, "invalid_input"],
       ["hashVersion 2", { hashVersion: 2 }, "invalid_input"],
       ["unsorted scopes", { scopes: ["verifications:read", "models:read"] }, "invalid_input"],
       ["duplicate scopes", { scopes: ["verifications:read", "verifications:read"] }, "invalid_input"],
+      ["hash a one-element array (F1)", { hash: ["a".repeat(64)] }, "invalid_input"],
+      ["expiresAt missing (F2)", { expiresAt: FieldValue.delete() }, "invalid_input"],
+      ["expiresAt a string (F2)", { expiresAt: "2099-01-01" }, "invalid_input"],
+      ["expiresAt in the past (F2 control)", { expiresAt: NOW - 1 }, "already_revoked"],
     ];
     for (const [name, patch, reason] of cases) {
       const { orgId, appId } = await orgWithApp();

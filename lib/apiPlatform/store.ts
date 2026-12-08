@@ -225,7 +225,12 @@ export async function rotateApiKey(
     if (d.revokedAt !== null) {
       return typeof d.revokedAt === "number" ? { ok: false, reason: "already_revoked" } as const : { ok: false, reason: "invalid_input" } as const;
     }
-    if (d.expiresAt !== null && !(typeof d.expiresAt === "number" && d.expiresAt > ctx.now)) return { ok: false, reason: "already_revoked" } as const;
+    // F2: `null` is "no expiry"; an integer timestamp (the only form createApiKey writes) is a real expiry, and one at or
+    // before now is an expired key. A missing or malformed value is an invalid record, never reported as expired.
+    if (d.expiresAt !== null) {
+      if (typeof d.expiresAt !== "number" || !Number.isInteger(d.expiresAt)) return { ok: false, reason: "invalid_input" } as const;
+      if (d.expiresAt <= ctx.now) return { ok: false, reason: "already_revoked" } as const;
+    }
     // A key rotates once: a second rotation (double submit, tx retry) would fork two live successors.
     if (d.rotatedTo !== null) return { ok: false, reason: "already_rotated" } as const;
     // R5/R6/N2: the stored record is validated in full BEFORE it reaches a path builder or a successor key. Nothing is

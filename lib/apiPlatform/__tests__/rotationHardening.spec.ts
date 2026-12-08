@@ -155,7 +155,7 @@ describe("R6: a malformed stored appId fails closed with a StoreResult (never a 
   });
 });
 
-describe("N2: rotation refuses every stored record that authentication would refuse (no partial writes)", () => {
+describe("N2: rotation refuses auth-rejected records and non-canonical stored scopes (no partial writes)", () => {
   const HEX = "a".repeat(64);
   it.each([
     ["revokedAt missing", null, "invalid_input"],
@@ -183,11 +183,60 @@ describe("N2: rotation refuses every stored record that authentication would ref
     ["hash upper-case hex", { hash: "A".repeat(64) }],
     ["hash too short", { hash: "a".repeat(63) }],
     ["hash too long", { hash: HEX + "a" }],
+    // F1: HASH_V1_RE.test() coerces its argument, so a one-element array of a valid-looking hash matches the regex.
+    // Only the typeof check refuses it (authentication's keyHashMatches requires a string).
+    ["hash a one-element array of a valid-looking hash", { hash: [HEX] }],
+    ["hash an empty array", { hash: [] }],
+    ["hash an object", { hash: { hash: HEX } }],
+    ["hash a number", { hash: 123 }],
+    ["hash null", { hash: null }],
   ])("%s → invalid_input, nothing written", async (_n, patch) => {
     const w = await world();
     if (typeof patch === "string") w.tamper({}, [patch.slice(5)]);
     else w.tamper(patch);
     await expectRefused(w, "invalid_input");
+  });
+
+  it("F1 premise: the hash regex alone accepts a one-element array (so the typeof check is load-bearing)", () => {
+    expect(/^[0-9a-f]{64}$/.test([HEX] as unknown as string)).toBe(true);
+  });
+
+  it.each([
+    ["expiresAt missing", "drop:expiresAt"],
+    ["expiresAt undefined", { expiresAt: undefined }],
+    ["expiresAt a far-future string", { expiresAt: "2099-01-01T00:00:00Z" }],
+    ["expiresAt a numeric string", { expiresAt: String(now + 60_000) }],
+    ["expiresAt NaN", { expiresAt: Number.NaN }],
+    ["expiresAt Infinity", { expiresAt: Number.POSITIVE_INFINITY }],
+    ["expiresAt a fractional future number", { expiresAt: now + 60_000.5 }],
+    ["expiresAt an object", { expiresAt: { seconds: 1 } }],
+    ["expiresAt true", { expiresAt: true }],
+  ])("F2: malformed %s → invalid_input (not already_revoked), nothing written", async (_n, patch) => {
+    const w = await world();
+    if (typeof patch === "string") w.tamper({}, [patch.slice(5)]);
+    else w.tamper(patch);
+    await expectRefused(w, "invalid_input");
+  });
+
+  it.each([
+    ["expiresAt == now", now],
+    ["expiresAt in the past", now - 1],
+    ["expiresAt 0", 0],
+  ])("F2: genuinely expired (%s) → already_revoked, nothing written", async (_n, expiresAt) => {
+    const w = await world();
+    w.tamper({ expiresAt });
+    await expectRefused(w, "already_revoked");
+  });
+
+  it("F2: a valid future expiry still rotates; the successor keeps it and the old key expires at min(expiry, now+overlap)", async () => {
+    for (const [expiresAt, oldExpiry] of [[now + 1, now + 1], [now + 3_600_000, now + 60_000]]) {
+      const w = await world({ expiresAt });
+      const r = await w.rotate();
+      expect(r.ok).toBe(true);
+      if (!r.ok) continue;
+      expect(w.db.get(`apiKeys/${r.value.keyId}`)!.expiresAt).toBe(expiresAt);
+      expect(w.db.get(w.path)!.expiresAt).toBe(oldExpiry);
+    }
   });
 
   it.each([
@@ -220,6 +269,9 @@ describe("N2: rotation refuses every stored record that authentication would ref
     ["hashVersion missing", "drop:hashVersion"],
     ["hash malformed", { hash: "zz" }],
     ["hash missing", "drop:hash"],
+    ["hash a one-element array of a valid-looking hash (F1)", { hash: [HEX] }],
+    ["expiresAt missing (F2)", "drop:expiresAt"],
+    ["expiresAt a string (F2)", { expiresAt: "2099-01-01T00:00:00Z" }],
     ["mode differs from the prefix", { mode: "live" }],
     ["keyId differs", { keyId: "ZZZZZZZZZZZZ" }],
     ["appScoped not boolean", { appScoped: 1 }],

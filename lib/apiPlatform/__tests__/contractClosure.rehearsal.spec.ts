@@ -220,3 +220,20 @@ describe("N3–N5 and the keys.ts comment (review of 6bed7f5e)", () => {
     expect(read(PRD)).toMatch(/`apiKeys\/\{keyId\}` = `\{ keyId, orgId, appId, mode, scopes\[\], appScoped, hash, hashVersion,[^`]*revokedAt, /);
   });
 });
+
+describe("F3: stored apiKeys fields documented as explicit-null, matching authentication and rotation", () => {
+  const TA = "docs/product/api-0/tenancy-and-auth.md";
+  const PRD = "docs/product/api-platform-prd.md";
+  it.each([
+    [TA, "`expiresAt?`"], [TA, "`rotatedTo?`"], [TA, "`revokedBy?`"], [TA, "if `revokedAt` is set"],
+    [PRD, "expiresAt?"], [PRD, "rotatedTo?"], [PRD, "revokedBy?"], [PRD, "if `revokedAt` is set"],
+  ])("%s no longer contains %j", (file, phrase) => {
+    expect(read(file)).not.toContain(phrase);
+  });
+  it("both field lists require expiresAt, revokedAt and rotatedTo with explicit null", () => {
+    expect(read(TA)).toContain("`expiresAt`, `revokedAt` and `rotatedTo` must be present with an explicit `null` when unset");
+    expect(read(PRD)).toContain("A record missing `expiresAt`, `revokedAt` or `rotatedTo` is invalid");
+    expect(read(TA)).toContain("unless `revokedAt` is exactly `null`");
+    expect(read(PRD)).toContain("reject unless `revokedAt` is exactly `null`");
+  });
+});

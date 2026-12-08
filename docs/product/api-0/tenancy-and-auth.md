@@ -91,7 +91,7 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 1. Parse the bearer with a strict regex; reject on mismatch (same 401).
 2. Single read `apiKeys/{keyId}`; if missing, still compute an HMAC over a dummy value so timing does not reveal existence.
 3. Compute HMAC of the presented secret; compare with `crypto.timingSafeEqual` on equal-length buffers.
-4. Reject with `401 invalid_api_key` if `revokedAt` is set, `expiresAt` has passed, the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
+4. Reject with `401 invalid_api_key` unless `revokedAt` is exactly `null` (a timestamp, or a missing or malformed value, is refused), if `expiresAt` is not `null` and is not a timestamp still in the future (a missing or malformed value is refused), the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
 5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, three states return a `403` that reveals only what the key holder already knows, in this order: `403 org_suspended`; for a **live** key whose org has no active API plan, `403 live_key_requires_plan` (the same response on every data-plane route; test keys are unaffected); then `403 insufficient_scope`. The full order is the precedence table below.
 6. Verification performs no writes (owner ruling R-7; `api-1a-contract-reconciliation.md`). The data plane does not maintain `lastUsedAt`.
 
@@ -163,7 +163,7 @@ Retention: 7 years placeholder (counsel to confirm).
 | `apiOrgMemberships/{membershipId}` | `orgId`, `uid`, `role`, `status`, `addedBy`, `addedAt`, `inviteId` | management (invite acceptance) |
 | `apiOrgInvites/{inviteId}` + guard doc per `(orgId, emailNormalized)` | `orgId`, `role`, `emailNormalized`, `tokenHash`, `invitedBy`, `expiresAt`, `status` | management |
 | `apiApplications/{appId}` | `orgId`, `name`, `status`, `createdAt` | management |
-| `apiKeys/{keyId}` | `keyId`, `orgId`, `appId`, `mode`, `scopes[]` (canonical: unique, sorted), `appScoped`, `hash`, `hashVersion` (`1`), `prefix`, `createdBy`, `createdAt`, `expiresAt?`, `revokedAt` (`null` while active; a missing value is invalid), `revokedBy?`, `rotatedTo?` | management only (authentication is read-only, R-7) |
+| `apiKeys/{keyId}` | `keyId`, `orgId`, `appId`, `mode`, `scopes[]` (canonical: unique, sorted), `appScoped`, `hash`, `hashVersion` (`1`), `prefix`, `createdBy`, `createdAt`, `expiresAt` (`null` = no expiry, else an integer ms timestamp), `revokedAt` (`null` while active), `revokedBy` (`null` until revoked), `rotatedTo` (`null` until rotated). `expiresAt`, `revokedAt` and `rotatedTo` must be present with an explicit `null` when unset: a record missing any of them is invalid and is refused by authentication (`expiresAt`, `revokedAt`) and by rotation (all three) | management only (authentication is read-only, R-7) |
 | `apiWebhookEndpoints/{endpointId}` | `orgId`, `appId`, `url`, `events[]`, `secretCiphertext`, `kmsKeyVersion`, `status`, `failureSince` | management, dispatcher |
 | `apiAuditEvents/{autoId}` | §6 | same transaction as mutation |
 | `apiOrganizations/{orgId}/…` | verifications, ledger, periods, idempotency, webhookDeliveries | see PRD §12.1 |
