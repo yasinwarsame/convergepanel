@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * API platform secret boundary (docs/product/api-0/secret-boundary.md; owner Addendum 1 D3 / OQ-1).
+ * API platform secret boundary (docs/product/api-0/secret-boundary.md; owner ruling SB + decision C, reconciliation R-13; D3/OQ-1 are design provenance only).
  *
  * The ONLY module in the repository that reads an API-platform secret from the environment.
  * - `server-only`: importing this from client code is a build error.

@@ -1,5 +1,5 @@
 /**
- * API secret boundary (docs/product/api-0/secret-boundary.md §5; owner Addendum 1 D3 / OQ-1).
+ * API secret boundary (docs/product/api-0/secret-boundary.md §5; owner ruling SB + decision C, reconciliation R-13; D3/OQ-1 are design provenance only).
  *
  * Pins: one reader (lib/apiPlatform/secrets.server.ts), `server-only` first, an explicit importer
  * allow-list, lib/env.ts byte-identical (Order 6), no NEXT_PUBLIC_ exposure, fail-closed decoding,

@@ -1,5 +1,5 @@
 /**
- * Request IDs for the API platform (Addendum 1 §3; PRD §9.3 `X-Request-Id`).
+ * Request IDs for the API platform (proposed in draft #325 Addendum 1 §3, not ratified; PRD §9.3 `X-Request-Id`).
  * Always server-generated. A client-supplied `X-Request-Id` is never used as the request ID; it is
  * echoed back only as `client_request_id`, and only when it matches a conservative pattern.
  */

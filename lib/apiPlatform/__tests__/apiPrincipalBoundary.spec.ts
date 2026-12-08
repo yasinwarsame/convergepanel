@@ -1,7 +1,7 @@
 /**
  * API-1a trust boundaries:
  * - lib/apiPlatform imports nothing from admin, Firebase auth, identity, billing, workspace or team code
- *   (an API key can never inherit administrator authority or read workspace data — Addendum 1 D1);
+ *   (an API key can never inherit administrator authority or read workspace data — owner ruling D1, reconciliation R-13);
  * - nothing outside lib/apiPlatform imports it, and no route exists (DARK);
  * - rollout switches are false;
  * - client Firestore rules deny every api* collection (catch-all deny; firestore.rules is Order 6-pinned

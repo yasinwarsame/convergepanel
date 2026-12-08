@@ -60,7 +60,7 @@ describe("ID-1: no dangling documentation reference in the API platform surface"
   it("the CLAUDE.md API-secret exception line cites an existing secret-boundary.md", () => {
     const line = readFileSync(path.join(ROOT, "CLAUDE.md"), "utf8").split("\n").find((l) => l.includes("API_KEY_PEPPER"));
     expect(line).toBeDefined();
-    expect(citedDocs(line as string).paths).toEqual(["docs/product/api-0/secret-boundary.md"]);
+    expect(citedDocs(line as string).paths).toEqual(["docs/product/api-0/api-1a-contract-reconciliation.md", "docs/product/api-0/secret-boundary.md"]);
     expect(missingIn(line as string)).toEqual([]);
   });
 

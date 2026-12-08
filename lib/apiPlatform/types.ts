@@ -20,7 +20,7 @@ export const DEFAULT_KEY_SCOPES: readonly ApiScope[] = Object.freeze(["verificat
 export type OrgStatus = "active" | "suspended" | "canceled";
 
 export interface ApiPlanAssignment {
-  /** Compile-time beta plan id (Addendum 1 OD-1 narrowed); never a consumer plan id. */
+  /** Compile-time beta plan id (OD-1 narrowing proposed in draft #325 Addendum 1, not ratified); never a consumer plan id. */
   readonly planId: string;
   readonly status: "active" | "inactive";
 }

@@ -19,7 +19,20 @@ The audit `actor` keeps the §6 shape `{ kind: "user", uid } | { kind: "system" 
 
 A record still carrying a pre-reconciliation name is refused: a key with `verifier` and no `hash` is `invalid_api_key`, and an org with `apiPlan` and no `plan` has no plan (`live_key_requires_plan`). No such record exists, because no API-1a code has run against any real database.
 
-## B. Intentional differences: the doc must be amended after #325 merges
+### R-13. Owner ratification for the API-1 foundation (verbatim owner rulings; API1-D1 enacted 2026-12-08T21:47:43Z UTC, evidence file 128)
+
+Sources are the owner's own messages, quoted verbatim with UTC timestamps. The draft #325 Addendum 1 is **not** an authority for this foundation: #325 stays a draft, and its other rulings are cited below only as "proposed in draft #325, not ratified".
+
+- **D1, organization isolation (2026-11-17T08:07:58Z):** "Retain OD-2. API organizations remain separate from Team Workspaces, with no API-key access to workspace records in v1." and "API-1 must not read existing Team Workspace data through machine credentials." Confirmed 2026-12-08T21:39:58Z: API keys cannot read Team Workspace or web-session records.
+- **D2, DEP-1 (2026-11-17T08:07:58Z):** "Supersede the timing restriction in OD-20 and the current-queue dependency DEP-1 for Enterprise API initiation." and "Do not supersede OD-20's requirement for separate implementation and release authorization." This is an exception to the entry dependency. Queue stability is **not verified**.
+- **D3, design authority only (2026-11-17T08:07:58Z):** "Authorize a narrowly defined API secret-configuration design and preparation of an isolated Order 6 environment-boundary correction. No general relaxation of Order 6 constraints is authorized." OQ-1: "Approve a narrow, secret-only Order 6 environment-boundary amendment, subject to independent review and separate merge authorization." D3 is design provenance only. It is not authority for the architecture, for implementation or for merge.
+- **SB, secret-reader architecture (2026-11-17T12:10:17Z):** "Approve lib/apiPlatform/secrets.server.ts as the scoped API secret boundary." and "Keep lib/env.ts unchanged and preserve all existing Order 6 pinned invariants." Conditions: lazy reads, no build-time evaluation, importer and secret-name allow-lists, no logging, "No real secret creation or provisioning."
+- **Decision C, Order 6 exception (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** the security-policy change that lets only `secrets.server.ts` read `API_KEY_PEPPER` and `API_KEY_PEPPER_PREVIOUS`, with `lib/env.ts` byte-locked. It authorizes code only, never secret provisioning. This is the "separate merge authorization" OQ-1 requires. It is enacted, but it has effect only when a separately authorized API-1 foundation merge lands; it authorizes no other environment-loading change.
+- **B (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** this foundation's contract (R-1..R-12; T&A §4–§7; PRD §7.2, §9.2, §10.4, §12, §15; `openapi.yaml /models`) is approved for the API-1 foundation scope. G0-2: CLEAN_WITH_MINOR accepted (MINOR-1, NIT-2, NIT-3 tracked). G0-3: full OpenAPI 3.1 validation PASS (evidence file 126 §3).
+- **D, export after cancellation (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** a signed-in, recently authenticated, role-authorized management session, read-only and audited, for the org's own data. There is no export API key. This is a design only; implementation is separate.
+- **11-24 rule:** the owner's 2026-11-24T21:26:50Z PART 4 NO-GO rule (reaffirmed 2026-11-24T21:45:34Z and 2026-11-25T08:02:58Z) is preserved verbatim as a historical decision. It is superseded only for the API-1 foundation scope (S1), by the API1-D1 amendment enacted 2026-12-08T21:47:43Z (evidence file 128, the text of file 127 §§2–3). That amendment authorizes no push, merge, Preview, deployment, secret provisioning or route.
+
+## B. Intentional differences from the API-0 baseline (#325 stays a draft; amended by this foundation under R-13)
 
 ### R-4. Key hash construction
 
@@ -34,7 +47,7 @@ A record still carrying a pre-reconciliation name is refused: a key with `verifi
 
 - **Code** (`lib/apiPlatform/orgCapabilities.ts`): adds `keys.orgWide.create` (owner, admin), `keys.revoke.own` (owner, admin, developer) and `settings.pipelineProcessing` (owner, admin; fresh session).
 - **Doc §2 matrix:** has none of these. It expresses "developer: own keys" as a cell of `keys.revoke`. It states the org-wide rule only in PRD §7.3 ("unless created org-wide by an owner or admin").
-- **Why:** each rule needs a named capability so `roleHasCapability` can enforce it in the store (defence in depth). `keys.revoke.own` makes the developer's "own keys" cell checkable. `keys.orgWide.create` enforces PRD §7.3. `settings.pipelineProcessing` is the owner/admin right to record or withdraw the org's Gemini pipeline-processing acknowledgement (Addendum 1 D6; checked by API-3 as `403 pipeline_processing_not_acknowledged`).
+- **Why:** each rule needs a named capability so `roleHasCapability` can enforce it in the store (defence in depth). `keys.revoke.own` makes the developer's "own keys" cell checkable. `keys.orgWide.create` enforces PRD §7.3. `settings.pipelineProcessing` is the owner/admin right to record or withdraw the org's Gemini pipeline-processing acknowledgement (proposed in draft #325 Addendum 1 D6, not ratified; checked by API-3 as `403 pipeline_processing_not_acknowledged`).
 - **Not yet implemented from the doc:** `webhooks.manage`, `billing.manage`, `settings.retention`, `settings.modelResponseAccess`, `data.delete`, and the `developersMayCreateLiveKeys` org setting. They arrive with their stages. Until then a developer can never create a live key.
 - **Amend** tenancy-and-auth.md §2. In the matrix, add these rows: `keys.orgWide.create` (✅ ✅ — — —); `keys.revoke.own` (✅ ✅ ✅ — —), with the `keys.revoke` row's developer cell changed from "own keys" to "—"; `settings.pipelineProcessing` (✅ ✅ — — —). Add `settings.pipelineProcessing` to the fresh-session list in §3.
 
