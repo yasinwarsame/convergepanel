@@ -94,6 +94,33 @@ maybe("REAL Firestore (emulator): API-1a store, principal and management", () =>
     expect((await audits()).map((a) => a.eventType).sort()).toEqual(["api_key.created", "api_key.revoked", "api_key.rotated", "app.created", "member.added", "org.created"]);
   }, 60_000);
 
+  it("N2: records authentication rejects are refused by rotation under a real transaction, with no write", async () => {
+    const { FieldValue } = jest.requireActual("firebase-admin/firestore");
+    const cases: [string, Record<string, unknown>, string][] = [
+      ["revokedAt missing", { revokedAt: FieldValue.delete() }, "invalid_input"],
+      ["hashVersion 2", { hashVersion: 2 }, "invalid_input"],
+      ["unsorted scopes", { scopes: ["verifications:read", "models:read"] }, "invalid_input"],
+      ["duplicate scopes", { scopes: ["verifications:read", "verifications:read"] }, "invalid_input"],
+    ];
+    for (const [name, patch, reason] of cases) {
+      const { orgId, appId } = await orgWithApp();
+      const k = await testKey(orgId, appId);
+      await admin.doc(`apiKeys/${k.keyId}`).update(patch);
+      const before = await read(`apiKeys/${k.keyId}`);
+      const keysBefore = (await admin.collection("apiKeys").get()).size;
+      const auditsBefore = (await audits()).length;
+      const r = await rotateApiKey(ctx(), { actorRole: "owner", orgId, keyId: k.keyId, overlapSeconds: 60 }, peppers);
+      expect([name, r]).toEqual([name, { ok: false, reason }]);
+      expect(await read(`apiKeys/${k.keyId}`)).toEqual(before);
+      expect((await admin.collection("apiKeys").get()).size).toBe(keysBefore);
+      expect((await audits()).length).toBe(auditsBefore);
+    }
+    // control: an untouched key in the same database still rotates
+    const { orgId, appId } = await orgWithApp();
+    const k = await testKey(orgId, appId);
+    expect((await rotateApiKey(ctx(), { actorRole: "owner", orgId, keyId: k.keyId, overlapSeconds: 60 }, peppers)).ok).toBe(true);
+  }, 60_000);
+
   it("rotation with overlap 0 revokes the old key immediately", async () => {
     const { orgId, appId } = await orgWithApp();
     const k = await testKey(orgId, appId);
