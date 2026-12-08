@@ -74,11 +74,11 @@ Firestore managed backups / point-in-time recovery (if enabled for the project) 
 
 ## 5. Provider-side retention
 
-Customer content (class a) is sent to the models the customer selected; to the pipeline providers the request type uses (Gemini for research classification and auxiliary calls, OpenAI for opted-in synthesis); and to fallback providers (DeepSeek, the Claude synthesis fallback) **only** when the request set `allow_fallback: true` (default `false`). `GET /v1/models` `pipeline_providers` lists them. Each provider's own retention, logging and training rules govern its copy. ConvergePanel cannot delete it. Before the pilot, owner and counsel confirm each provider's terms (PRD §21A P-9); customer terms and the DPA list subprocessors and their stated retention. A provider whose terms are not confirmed is not selectable via the API. This document makes no statement about any provider's terms.
+Customer content (class a) is sent to the models the customer selected; to the pipeline providers the request type uses (Gemini for research classification and auxiliary calls, OpenAI for opted-in synthesis); and to fallback providers (DeepSeek, the Claude synthesis fallback) **only** when the request set `allow_fallback: true` (default `false`). The `pipeline_providers` list of the model-selection and processing-disclosure contract (PRD §9.2; deferred, approved before any endpoint accepts customer content) lists them. Each provider's own retention, logging and training rules govern its copy. ConvergePanel cannot delete it. Before the pilot, owner and counsel confirm each provider's terms (PRD §21A P-9); customer terms and the DPA list subprocessors and their stated retention. A provider whose terms are not confirmed is not selectable via the API. This document makes no statement about any provider's terms.
 
 ## 6. Customer export
 
-- Every retained result, report and compact model result is retrievable through the `GET` endpoints.
+- While the org is active, every retained result, report and compact model result is retrievable through the `GET` endpoints. After a committed cancellation, API keys no longer work (below).
 - Dashboard export (owner/admin/billing): usage and ledger history (CSV/JSON), audit events for the org, list of retained verifications.
 - Bulk result export (archive) is v1.x.
 - On cancellation, data is retained for 30 days for export, then normal retention applies. API keys stop working when the cancellation is committed (PRD §10.4), so this export does not use an API key. Its access path (signed-in management or dashboard) is an **open owner decision** (R2-open). Retention and web-session rights are unchanged here.

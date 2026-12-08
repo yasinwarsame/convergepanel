@@ -7,6 +7,11 @@ import { randomBase62 } from "@/lib/apiPlatform/ids";
 
 export const newRequestId = (): string => `req_${randomBase62(24)}`;
 
+const SERVER_REQUEST_ID = /^req_[0-9A-Za-z]{24}$/;
+
+/** True iff `id` has the exact shape newRequestId produces (safe as an `X-Request-Id` header value and in a body). */
+export const isServerRequestId = (id: unknown): id is string => typeof id === "string" && SERVER_REQUEST_ID.test(id);
+
 const CLIENT_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** The client's own correlation ID, or null when absent or not safe to echo. */

@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { FakeFirestore } from "@/lib/apiPlatform/__tests__/helpers/fakeFirestore";
 import { createApiKey, createApplication, createOrganization, rotateApiKey, type StoreContext } from "@/lib/apiPlatform/store";
 import type { PepperSet } from "@/lib/apiPlatform/keys";
+import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
 
 /** Capabilities denied on top of the real role table (lets the orgWide/live guards be exercised for owner). */
 const denied = new Set<string>();
@@ -36,7 +37,17 @@ async function world(over: Record<string, unknown> = {}) {
   };
   const snapshot = () => JSON.stringify([...db.docs.entries()].sort());
   const rotate = () => rotateApiKey(ctx(), { actorRole: "owner", orgId: o.value.orgId, keyId: k.value.keyId, overlapSeconds: 60 }, peppers);
-  return { db, orgId: o.value.orgId, appId: a.value.appId, keyId: k.value.keyId, path, tamper, snapshot, rotate };
+  const principalDeps: PrincipalDeps = {
+    peppers: () => peppers,
+    getKey: async (id) => db.get(`apiKeys/${id}`) ?? null,
+    getOrg: async (id) => db.get(`apiOrganizations/${id}`) ?? null,
+    getApp: async (id) => db.get(`apiApplications/${id}`) ?? null,
+    now: () => now,
+  };
+  /** Authentication of the ORIGINAL key's real secret against the current stored record (test keys need no plan). */
+  const authenticate = () =>
+    requireApiPrincipal(new Headers({ authorization: `Bearer ${k.value.displaySecret}` }), "verifications:read", principalDeps);
+  return { db, orgId: o.value.orgId, appId: a.value.appId, keyId: k.value.keyId, path, tamper, snapshot, rotate, authenticate };
 }
 
 async function expectRefused(w: Awaited<ReturnType<typeof world>>, reason: string) {
@@ -141,5 +152,106 @@ describe("R6: a malformed stored appId fails closed with a StoreResult (never a 
   it("control: the untampered record rotates", async () => {
     const w = await world();
     expect((await w.rotate()).ok).toBe(true);
+  });
+});
+
+describe("N2: rotation refuses every stored record that authentication would refuse (no partial writes)", () => {
+  const HEX = "a".repeat(64);
+  it.each([
+    ["revokedAt missing", null, "invalid_input"],
+    ["revokedAt undefined", { revokedAt: undefined }, "invalid_input"],
+    ["revokedAt a string", { revokedAt: "never" }, "invalid_input"],
+    ["revokedAt false", { revokedAt: false }, "invalid_input"],
+    ["revokedAt an object", { revokedAt: {} }, "invalid_input"],
+    ["revokedAt a timestamp (revoked)", { revokedAt: now - 1 }, "already_revoked"],
+    ["revokedAt 0 (revoked at the epoch)", { revokedAt: 0 }, "already_revoked"],
+  ])("%s → %s, nothing written", async (_n, patch, reason) => {
+    const w = await world();
+    if (patch === null) w.tamper({}, ["revokedAt"]);
+    else w.tamper(patch);
+    await expectRefused(w, reason as string);
+  });
+
+  it.each([
+    ["hashVersion 2", { hashVersion: 2 }],
+    ["hashVersion 0", { hashVersion: 0 }],
+    ["hashVersion as the string \"1\"", { hashVersion: "1" }],
+    ["hashVersion null", { hashVersion: null }],
+    ["hashVersion missing", "drop:hashVersion"],
+    ["hash missing", "drop:hash"],
+    ["hash not a string", { hash: 1 }],
+    ["hash upper-case hex", { hash: "A".repeat(64) }],
+    ["hash too short", { hash: "a".repeat(63) }],
+    ["hash too long", { hash: HEX + "a" }],
+  ])("%s → invalid_input, nothing written", async (_n, patch) => {
+    const w = await world();
+    if (typeof patch === "string") w.tamper({}, [patch.slice(5)]);
+    else w.tamper(patch);
+    await expectRefused(w, "invalid_input");
+  });
+
+  it.each([
+    ["duplicate scope", ["verifications:read", "verifications:read"]],
+    ["unsorted scopes", ["verifications:read", "models:read"]],
+    ["duplicate and unsorted", ["verifications:read", "models:read", "models:read"]],
+    ["unsorted with an ungrantable scope (structure is checked first)", ["verifications:read", "model_responses:read"]],
+  ])("non-canonical stored scopes (%s) → invalid_input; never normalized, nothing written", async (_n, scopes) => {
+    const w = await world();
+    w.tamper({ scopes });
+    await expectRefused(w, "invalid_input");
+    expect(w.db.get(w.path)!.scopes).toEqual(scopes); // the stored record is not repaired either
+  });
+
+  it("canonical multi-scope record rotates; the successor copies the stored scopes verbatim", async () => {
+    const w = await world({ scopes: ["verifications:read", "models:read"] }); // creation canonicalizes
+    expect(w.db.get(w.path)!.scopes).toEqual(["models:read", "verifications:read"]);
+    const r = await w.rotate();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(w.db.get(`apiKeys/${r.value.keyId}`)!.scopes).toEqual(["models:read", "verifications:read"]);
+  });
+
+  // Differential: the same tampered record goes through BOTH authentication and rotation. Authentication must deny
+  // (proving the row is a real auth-rejected state) and rotation must refuse with no write.
+  it.each([
+    ["revokedAt missing", null],
+    ["revokedAt a string", { revokedAt: "x" }],
+    ["revokedAt a timestamp", { revokedAt: now - 1 }],
+    ["hashVersion 2", { hashVersion: 2 }],
+    ["hashVersion missing", "drop:hashVersion"],
+    ["hash malformed", { hash: "zz" }],
+    ["hash missing", "drop:hash"],
+    ["mode differs from the prefix", { mode: "live" }],
+    ["keyId differs", { keyId: "ZZZZZZZZZZZZ" }],
+    ["appScoped not boolean", { appScoped: 1 }],
+    ["scopes not an array", { scopes: "verifications:read" }],
+    ["expired", { expiresAt: now }],
+  ])("auth-rejected record (%s): authentication denies AND rotation refuses", async (_n, patch) => {
+    const w = await world({ scopes: ["verifications:read"] });
+    expect((await w.authenticate()).ok).toBe(true); // control on the same world
+    if (patch === null) w.tamper({}, ["revokedAt"]);
+    else if (typeof patch === "string") w.tamper({}, [patch.slice(5)]);
+    else w.tamper(patch);
+    expect((await w.authenticate()).ok).toBe(false);
+    const before = w.snapshot();
+    const r = await w.rotate();
+    expect(r.ok).toBe(false);
+    expect(w.snapshot()).toBe(before);
+  });
+
+  it("control: a valid record authenticates, rotates, and both keys authenticate during the overlap", async () => {
+    const w = await world({ scopes: ["verifications:read"] });
+    expect((await w.authenticate()).ok).toBe(true);
+    const r = await w.rotate();
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect((await w.authenticate()).ok).toBe(true); // old key: overlap 60 s
+    const succ = await requireApiPrincipal(new Headers({ authorization: `Bearer ${r.value.displaySecret}` }), "verifications:read", {
+      peppers: () => peppers,
+      getKey: async (id) => w.db.get(`apiKeys/${id}`) ?? null,
+      getOrg: async (id) => w.db.get(`apiOrganizations/${id}`) ?? null,
+      getApp: async (id) => w.db.get(`apiApplications/${id}`) ?? null,
+      now: () => now,
+    });
+    expect(succ.ok).toBe(true);
   });
 });

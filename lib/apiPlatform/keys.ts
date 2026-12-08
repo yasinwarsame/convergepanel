@@ -5,8 +5,9 @@
  * the prefix), secret is 43 base62 chars (~256 bits). Only the key hash is stored (record fields `hash`,
  * `hashVersion: 1`; tenancy-and-auth.md §7):
  *   hash = hex(HMAC-SHA256(HKDF(pepper, "cp-api/key-verifier/v1"), "<mode>:<keyId>:<secret>"))
- * Binding mode and keyId into the MAC input means a hash cannot be replayed across keys or modes. This differs
- * from the doc's `HMAC(pepper, secret)`: docs/product/api-0/api-1a-contract-reconciliation.md R-4.
+ * Binding mode and keyId into the MAC input means a hash cannot be replayed across keys or modes. The contract
+ * docs (tenancy-and-auth.md §4.2, PRD §7.2) state this same formula; it was adopted in
+ * docs/product/api-0/api-1a-contract-reconciliation.md R-4.
  * Hashes made under the previous pepper are NOT rewritten on use (reconciliation R-7, owner decision).
  * Peppers are injected (a PepperSet); during a rotation window the previous pepper is also tried, and the
  * work done does not depend on which one matches.

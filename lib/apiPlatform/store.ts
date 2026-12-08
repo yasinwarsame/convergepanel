@@ -116,6 +116,19 @@ export function normalizeScopes(requested: readonly unknown[] | undefined): read
   return [...set].sort();
 }
 
+/**
+ * N2: true iff a STORED scopes field is already in the canonical form createApiKey writes (a non-empty array of
+ * known scopes, unique and sorted). A stored record is never normalized: anything else is refused, not repaired.
+ */
+export function isCanonicalStoredScopes(stored: unknown): stored is readonly ApiScope[] {
+  if (!Array.isArray(stored)) return false;
+  const canonical = normalizeScopes(stored as unknown[]);
+  return canonical !== null && canonical.length === stored.length && canonical.every((s, i) => s === stored[i]);
+}
+
+/** Shape of a hashVersion-1 key hash (hex HMAC-SHA256); authentication never matches anything else. */
+const HASH_V1_RE = /^[0-9a-f]{64}$/;
+
 export interface CreatedKey {
   readonly keyId: string;
   readonly prefix: string;
@@ -207,17 +220,23 @@ export async function rotateApiKey(
     const old = await tx.get(oldRef);
     const d = old.data();
     if (!old.exists || !d || d.orgId !== input.orgId) return { ok: false, reason: "not_found" } as const;
-    if (d.revokedAt !== null && d.revokedAt !== undefined) return { ok: false, reason: "already_revoked" } as const;
+    // N2: only an explicit `revokedAt: null` is active (authentication denies anything else, principal.ts). A timestamp
+    // is a revoked key; a missing or malformed value is an invalid record, never treated as active.
+    if (d.revokedAt !== null) {
+      return typeof d.revokedAt === "number" ? { ok: false, reason: "already_revoked" } as const : { ok: false, reason: "invalid_input" } as const;
+    }
     if (d.expiresAt !== null && !(typeof d.expiresAt === "number" && d.expiresAt > ctx.now)) return { ok: false, reason: "already_revoked" } as const;
     // A key rotates once: a second rotation (double submit, tx retry) would fork two live successors.
     if (d.rotatedTo !== null) return { ok: false, reason: "already_rotated" } as const;
-    // R5/R6: the stored record is validated in full BEFORE it reaches a path builder or a successor key. Nothing is
-    // defaulted or normalized from a malformed record (normalizeScopes(undefined) would grant the DEFAULT scopes).
+    // R5/R6/N2: the stored record is validated in full BEFORE it reaches a path builder or a successor key. Nothing is
+    // defaulted or normalized from a malformed record (normalizeScopes(undefined) would grant the DEFAULT scopes), and
+    // a record that authentication would reject (hashVersion other than 1, a hash that is not a v1 hash) never yields
+    // a working successor.
     const mode = d.mode === "live" ? "live" : d.mode === "test" ? "test" : null;
-    const scopes = Array.isArray(d.scopes) ? normalizeScopes(d.scopes as unknown[]) : null;
+    const scopes = isCanonicalStoredScopes(d.scopes) ? d.scopes : null;
     if (
       d.keyId !== input.keyId || !isAppId(d.appId) || !mode || !scopes || typeof d.appScoped !== "boolean" ||
-      d.prefix !== `cpk_${mode}_${input.keyId}`
+      d.prefix !== `cpk_${mode}_${input.keyId}` || d.hashVersion !== 1 || typeof d.hash !== "string" || !HASH_V1_RE.test(d.hash)
     ) return { ok: false, reason: "invalid_input" } as const;
     // The successor gets exactly the stored breadth, so the actor must hold every right createApiKey requires for it.
     if (!roleHasCapability(input.actorRole, mode === "live" ? "keys.live.create" : "keys.test.create")) return { ok: false, reason: "not_permitted" } as const;

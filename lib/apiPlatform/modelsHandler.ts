@@ -18,6 +18,7 @@
 import { apiErrorResponse } from "@/lib/apiPlatform/errors";
 import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
 import { MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
+import { isServerRequestId } from "@/lib/apiPlatform/requestId";
 
 export interface ModelsHandlerDeps {
   /**
@@ -45,7 +46,11 @@ export async function handleListModels(req: Request, deps: ModelsHandlerDeps): P
   let requestId = UNAVAILABLE_REQUEST_ID;
   try {
     // R7: request-id generation sits inside the exception boundary, so no failure escapes as a rejection.
-    requestId = deps.newRequestId();
+    // N1: a generated id that is not a well-formed server id is never used (it could make the error response itself
+    // throw as an illegal header value); it is treated as a generation failure and the fixed placeholder is kept.
+    const generated = deps.newRequestId();
+    if (!isServerRequestId(generated)) throw new Error("request id unavailable");
+    requestId = generated;
     // The guard never throws (its own failures are 503 api_unavailable); it is inside the boundary regardless.
     const decision = await requireApiPrincipal(req.headers, "models:read", deps.principal);
     if (!decision.ok) return apiErrorResponse(decision.code, requestId);

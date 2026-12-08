@@ -163,7 +163,7 @@ Retention: 7 years placeholder (counsel to confirm).
 | `apiOrgMemberships/{membershipId}` | `orgId`, `uid`, `role`, `status`, `addedBy`, `addedAt`, `inviteId` | management (invite acceptance) |
 | `apiOrgInvites/{inviteId}` + guard doc per `(orgId, emailNormalized)` | `orgId`, `role`, `emailNormalized`, `tokenHash`, `invitedBy`, `expiresAt`, `status` | management |
 | `apiApplications/{appId}` | `orgId`, `name`, `status`, `createdAt` | management |
-| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `expiresAt?`, `revokedAt?`, `revokedBy?`, `rotatedTo?` | management only (authentication is read-only, R-7) |
+| `apiKeys/{keyId}` | `keyId`, `orgId`, `appId`, `mode`, `scopes[]` (canonical: unique, sorted), `appScoped`, `hash`, `hashVersion` (`1`), `prefix`, `createdBy`, `createdAt`, `expiresAt?`, `revokedAt` (`null` while active; a missing value is invalid), `revokedBy?`, `rotatedTo?` | management only (authentication is read-only, R-7) |
 | `apiWebhookEndpoints/{endpointId}` | `orgId`, `appId`, `url`, `events[]`, `secretCiphertext`, `kmsKeyVersion`, `status`, `failureSince` | management, dispatcher |
 | `apiAuditEvents/{autoId}` | §6 | same transaction as mutation |
 | `apiOrganizations/{orgId}/…` | verifications, ledger, periods, idempotency, webhookDeliveries | see PRD §12.1 |

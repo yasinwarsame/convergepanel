@@ -395,6 +395,22 @@ describe("R7: request-id generation is inside the exception boundary", () => {
     expect(t).not.toMatch(/rng|Error|org_|app_|cpk_/);
     expect(w.calls).toEqual([]);
   });
+  it.each([
+    ["header-illegal characters", "req_bad\nvalue"],
+    ["non-ASCII", "req_\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"],
+    ["empty", ""],
+    ["wrong shape", "req_short"],
+    ["no prefix", "x".repeat(28)],
+    ["not a string", 42 as unknown as string],
+  ])("N1: injected generator returns an invalid id (%s) → generic 500 with the fixed placeholder; never rejects; no store read", async (_n, bad) => {
+    const w = world();
+    const r = await handleListModels(w.req(), { ...w.deps, newRequestId: () => bad });
+    expect(r.status).toBe(500);
+    const t = await r.text();
+    expect(JSON.parse(t).error).toMatchObject({ code: "internal_error", request_id: UNAVAILABLE_REQUEST_ID });
+    expect(r.headers.get("x-request-id")).toBe(UNAVAILABLE_REQUEST_ID);
+    expect(w.calls).toEqual([]);
+  });
   it("control: a working generator's id is used on success and on every error path", async () => {
     const w = world();
     expect((await handleListModels(w.req(), w.deps)).headers.get("x-request-id")).toMatch(/^req_test\d{20}$/);

@@ -182,3 +182,41 @@ describe("no deployed route or credential-issuance path", () => {
     expect(importsApiPlatform('import x from "@/lib/apiPlatformX"')).toBe(false);
   });
 });
+
+describe("N3–N5 and the keys.ts comment (review of 6bed7f5e)", () => {
+  const A0 = "docs/product/api-0/";
+  const PRD = "docs/product/api-platform-prd.md";
+  it.each([
+    [A0 + "retention-and-deletion.md", "`GET /v1/models` `pipeline_providers`"],
+    [A0 + "threat-model.md", "disclosed in `GET /v1/models`"],
+    [A0 + "threat-model.md", "`/v1/models` `degraded`"],
+    [A0 + "result-schema.md", "`GET /v1/models` omits `research`"],
+    [PRD, "Model selection from `GET /v1/models`"],
+    [PRD, "Model availability in `/v1/models`"],
+    ["lib/apiPlatform/keys.ts", "HMAC(pepper, secret)"],
+  ])("N3/comment: %s no longer contains %j", (file, phrase) => {
+    expect(read(file)).not.toContain(phrase);
+  });
+
+  it("N3: no api-0 doc or the PRD attributes availability, types or pipeline_providers to GET /v1/models", () => {
+    const files = [PRD, ...readdirSync(path.join(ROOT, A0)).filter((n) => n.endsWith(".md")).map((n) => A0 + n)]
+      .filter((f) => !f.endsWith("api-1a-contract-reconciliation.md")); // the reconciliation records the history
+    for (const f of files) {
+      for (const line of read(f).split("\n")) {
+        if (!/\/v1\/models(?!\/|\?)/.test(line.replace(/\/v1\/verifications\/\{id\}\/models/g, ""))) continue;
+        expect([f, /pipeline_providers|\bdegraded\b|omits `research`|Model selection from/.test(line) && !/deferred|model-selection and processing-disclosure contract/.test(line)])
+          .toEqual([f, false]);
+      }
+    }
+  });
+
+  it("N4: retrieval through GET is stated as conditional on an active org", () => {
+    expect(read(A0 + "retention-and-deletion.md")).toContain("While the org is active, every retained result, report and compact model result is retrievable");
+    expect(read(PRD)).toContain("While the org is active, customers can retrieve every result they own");
+  });
+
+  it("N5: both apiKeys field lists include keyId and the explicit revokedAt", () => {
+    expect(read(A0 + "tenancy-and-auth.md")).toMatch(/\| `apiKeys\/\{keyId\}` \| `keyId`, `orgId`,[^\n]*`revokedAt` \(`null` while active/);
+    expect(read(PRD)).toMatch(/`apiKeys\/\{keyId\}` = `\{ keyId, orgId, appId, mode, scopes\[\], appScoped, hash, hashVersion,[^`]*revokedAt, /);
+  });
+});
