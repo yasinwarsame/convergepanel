@@ -1,7 +1,19 @@
-# `/api/auth/session` caller counter (D-Z7 Gate A) — temporary
+# `/api/auth/session` caller counter (D-Z7 Gate A) — REMOVED
 
-**Status:** inert in code. It becomes active only after a separate, owner-authorized activation commit sets the window
-AND every activation-preflight item below is recorded as VERIFIED.
+**Status:** the code is removed. The route is back to its pre-counter source; the counter module, its config and its
+specs are deleted. No request writes to `opsSessionCallerCounts` any more. `app/api/auth/session/__tests__/
+sessionCallerCounterRemoved.spec.ts` guards the removal.
+
+**Collection ends when the removal is deployed.** The configured window was 2026-12-02T00:00Z → 2026-12-09T00:00Z. If
+the removal is deployed before 2026-12-09T00:00Z, collection stops early, at the deploy time, and the observation
+record must say so. The "Ordering" item below (window → analysis → removal) describes the original plan. The removal
+may land before the analysis; the analysis still reads the documents that remain.
+
+**Still open after removal:** the removal deletes no data. Documents written during the window stay until their
+`expireAt` = **2026-12-16T00:00Z** (window end + 7 days; the TTL policy on `opsSessionCallerCounts.expireAt` is the
+deletion mechanism). The post-expiration verification is due at **2026-12-19T00:00Z** (expireAt + 72 h). Steps 1–4 of
+"Analysis, deletion and removal" below (analysis, expiry, post-expiration verification, controlled cleanup escalation)
+still apply. The rest of this page is kept as the historical design record.
 
 ## What it is
 
@@ -9,9 +21,9 @@ Before `GET /api/auth/session` is retired, this counter **observes request occur
 handlers of that route (GET, HEAD via the GET export, POST, DELETE). It does not establish who called, whether any
 request authenticated, or whether anything depends on the endpoint.
 
-- Code: `lib/auth/sessionCallerCounter.ts`, `lib/auth/sessionCallerCounterConfig.ts`, and the wrap at the bottom of
-  `app/api/auth/session/route.ts`.
-- Tests: `lib/auth/__tests__/sessionCallerCounter*.spec.ts` (unit, window/static, real-logger, latency) and
+- Code (removed): `lib/auth/sessionCallerCounter.ts`, `lib/auth/sessionCallerCounterConfig.ts`, and the wrap at the
+  bottom of `app/api/auth/session/route.ts`.
+- Tests (removed): `lib/auth/__tests__/sessionCallerCounter*.spec.ts` (unit, window/static, real-logger, latency) and
   `app/api/auth/session/__tests__/sessionRouteCallerCounter.spec.ts`.
 
 ## What it stores
@@ -112,8 +124,7 @@ read-only. Until then each item is **NOT VERIFIED**.
 4. **Controlled cleanup escalation.** Only if documents remain at +72 h:
    - the owner authorizes deleting them in the Firebase console;
    - record who deleted them, when, and how many.
-5. **Remove the code.** The removal commit deletes both modules, their specs and the route wrap. A test fails once the
-   removal deadline has passed and the code still exists.
+5. **Remove the code.** Done: the removal commit deletes both modules, their specs and the route wrap.
 
 ## Interpretation
 
