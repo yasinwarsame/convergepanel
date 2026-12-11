@@ -343,7 +343,7 @@ export function buildVideoVerdictClipboardText(data: VideoVerificationClientPayl
     ),
     ``,
     `⚠️ AI-assisted authenticity review — use as signals, not final authority.`,
-    `Verified via ConvergePanel — convergepanel.com`,
+    `Reviewed with ConvergePanel (AI model comparison) — convergepanel.com`,
     VIDEO_VERDICT_CLIPBOARD_DISCLAIMER.trimEnd(),
   ].join("\n");
 }
