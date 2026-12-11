@@ -35,6 +35,7 @@
     "projects:execute-normalization": "node --conditions=react-server -r ./scripts/workspaces/register-path-alias.js node_modules/.bin/ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/projects/execute-project-normalization.ts",
     "verify:project-run-invariant": "node --conditions=react-server -r ./scripts/workspaces/register-path-alias.js node_modules/.bin/ts-node --compiler-options '{\"module\":\"CommonJS\"}' scripts/projects/check-project-run-invariant.ts",
     "billing:verify-prices": "node scripts/billing/verify-stripe-price-cadence.mjs",
+    "test:gate-c": "jest --runInBand __tests__/gateC/serverRenderBehavioural.spec.ts",
     "test:rules": "firebase emulators:exec --only firestore --project convergepanel-rules-test \"npx jest --config jest.rules.config.js\""
   },
   "dependencies": {
