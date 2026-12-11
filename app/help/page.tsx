@@ -108,7 +108,9 @@ export default function HelpPage() {
           <FaqQ>What formats are supported, and is my video kept?</FaqQ>
           <FaqA>
             MP4, MOV, and WebM; max 50MB and 60 seconds. The file is processed in memory and not stored
-            as media — only analysis results and structured metadata are saved. Extracted frames are
+            as media. We save the analysis results, the file name you selected, the video&apos;s technical details
+            and your account email with the result (see section 5 of our{" "}
+            <Link href="/privacy" className="text-sky-600 hover:underline">Privacy Policy</Link>). Extracted frames are
             discarded after the models finish.
           </FaqA>
         </section>
@@ -239,9 +241,9 @@ export default function HelpPage() {
 
           <FaqQ>What do paid plans add?</FaqQ>
           <FaqA>
-            More models per run (up to five on the full plan), higher monthly run limits, video
-            verification with its own monthly allowance (each video also uses one panel run), and longer
-            history retention on paid tiers. The 5-Model plan adds governance dashboards, peer review,
+            More models per run (up to five on the full plan), higher monthly run limits, and video
+            verification with its own monthly allowance (each video also uses one panel run). The 5-Model
+            plan adds governance dashboards, peer review,
             and the review audit log. See the{" "}
             <Link href="/pricing" className="font-medium text-sky-600 hover:text-sky-700">
               pricing page
