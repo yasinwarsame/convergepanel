@@ -48,6 +48,16 @@ const governanceStatusSchema = z.discriminatedUnion("family", [
   z.object({
     family: z.literal("legacy"),
     status: z.union([z.literal("approved"), z.literal("needs_review"), z.literal("blocked"), z.null()]),
+    // Additive, optional: the decision basis frozen at export time; absent on exports taken before it was recorded.
+    approval: z
+      .object({
+        decidedBy: z.enum(["human", "human_earlier_version", "policy", "none"]),
+        versionBinding: z.union([z.enum(["current", "not_bound", "not_current"]), z.null()]),
+        // Optional, additive, derived at render: whether the decision was verified for the exported
+        // version at export time; `status` keeps its recorded meaning. Never a statement about the report's current version.
+        versionStateAtExport: z.union([z.enum(["verified", "superseded", "unverified"]), z.null()]).optional(),
+      })
+      .optional(),
   }),
 ]);
 
@@ -124,6 +134,17 @@ export const adaptiveResearchJsonExportV1Schema = z.object({
       .object({
         displayName: z.string().nullable(),
         maskedEmail: z.string().nullable(),
+      })
+      .optional(),
+    /** present only on a new rendition (not the originally issued file). */
+    rendition: z
+      .object({
+        kind: z.literal("new_rendition"),
+        renderedAt: z.string(),
+        originalFileHash: z.string().nullable(),
+        governanceStatusBasis: z.literal("recorded_at_issuance"),
+        currentAuthorization: z.literal("not_asserted"),
+        notice: z.string(),
       })
       .optional(),
   }),

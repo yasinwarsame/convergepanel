@@ -9,6 +9,7 @@
 
 import type { EnrichedLegacyTeamRunListItemV1 } from "@/lib/governance/teamReviewQueueEnrichment";
 import { claimScoreText } from "@/lib/verification/claimConsensusPresentation";
+import { teamReviewDecisionLabel } from "@/lib/governance/approvalPresentation";
 
 /**
  * The consensus text of a legacy team-queue row. The route (`app/api/teams/runs/route.ts`,
@@ -32,9 +33,11 @@ function formatCreatedAt(iso: string): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export default function LegacyReviewListItem({ item }: { item: EnrichedLegacyTeamRunListItemV1 & { consensusBasis?: "slot_responses" } }) {
+export default function LegacyReviewListItem({ item }: { item: EnrichedLegacyTeamRunListItemV1 & { consensusBasis?: "slot_responses"; humanDecisionVersionState?: unknown } }) {
+  // an approval of a research report is "Approved" only when verified for its current version (never, for
+  // this decision model — it records no content binding); a missing state (older payload, failed read) is unverified.
   const decisionLabel = item.humanDecision
-    ? item.humanDecision.action.charAt(0).toUpperCase() + item.humanDecision.action.slice(1)
+    ? teamReviewDecisionLabel(item.humanDecision.action, item.humanDecisionVersionState)
     : "No decision yet";
 
   return (

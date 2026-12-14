@@ -36,6 +36,7 @@ import { ADAPTIVE_RESEARCH_EXPORT_ENABLED, ADAPTIVE_RESEARCH_DOCX_EXPORT_ENABLED
 import { parsePersistedAdaptiveOutput, parsePersistedLegacyAdaptiveOutput } from "@/lib/adaptiveSchema/persistedOutput";
 import { parseGovernanceRecord } from "@/lib/adaptiveSchema/governanceRecordParser";
 import { buildExportSnapshot } from "@/lib/adaptiveSchema/exportSnapshot";
+import { legacyDecisionProvenance, legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 import { resolveAdaptiveExportVerdict } from "@/lib/adaptiveSchema/exportAuthorization";
 import { resolveExportGeneratedBy } from "@/lib/adaptiveSchema/exportGeneratedBy";
 import { AdaptiveResearchExportV1, AdaptiveExportFormat, adaptiveExportContentType, adaptiveExportFileExtension } from "@/lib/adaptiveSchema/researchExport";
@@ -157,7 +158,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ runId:
       selectedModels,
       // Step 6.2b — the persisted per-model rows, read once with the run above.
       runDocument: data.runDocument,
-      legacy: { output: parsedLegacy.output, governanceStatus, governanceMeta: data.governanceMeta },
+      legacy: { output: parsedLegacy.output, governanceStatus, governanceMeta: data.governanceMeta, approval: legacyDecisionProvenance(data) },
     });
     schemaId = parsedLegacy.output.schemaId;
     schemaFamily = "legacy";
@@ -195,6 +196,8 @@ export async function POST(req: NextRequest, context: { params: Promise<{ runId:
     schemaFamily,
     schemaVersion: 1,
     createdAt: nowIso,
+    // the report version this export shows (rrc-v1 content digest of the run read above).
+    reportContentAtExport: legacyReviewedContent(data),
     createdBy: uid,
     generatedBy,
     format: validatedFormat,

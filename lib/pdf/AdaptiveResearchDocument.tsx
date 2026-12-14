@@ -49,6 +49,7 @@ import {
   formatExportTimestamp as formatTimestamp,
   formatNestedFieldValue,
   governanceStatusDisplay,
+  exportRenditionRows,
 } from "@/lib/adaptiveSchema/exportContentDerivation";
 import { COLORS, badgeStyle, pdfStyles } from "./theme";
 import { exportMilestone2SummaryLevel, exportPositionSafeReport, exportRunIndependence } from "@/lib/adaptiveSchema/exportPositionView";
@@ -316,7 +317,29 @@ function SectionCard({ label, bounded = false, children }: { label: string; boun
   return <PaginatingCard heading={<Text style={pdfStyles.sectionLabel}>{label}</Text>}>{children}</PaginatingCard>;
 }
 
+/**
+ * the report content fingerprint and, for a regenerated download, the re-rendering notice — a second field grid
+ * rendered only when there is something to show, so a record without them composes exactly the cover it always did.
+ */
 function CoverHeader({ record }: { record: AdaptiveResearchExportV1 }) {
+  const rows = exportRenditionRows(record);
+  if (rows.length === 0) return <CoverHeaderBase record={record} />;
+  return (
+    <View>
+      <CoverHeaderBase record={record} />
+      <View style={pdfStyles.fieldGrid}>
+        {rows.map(([label, value]) => (
+          <View key={label} style={pdfStyles.fieldCell}>
+            <Text style={pdfStyles.fieldLabel}>{label}</Text>
+            <Text style={pdfStyles.fieldValue}>{value}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function CoverHeaderBase({ record }: { record: AdaptiveResearchExportV1 }) {
   const snapshot = record.reportSnapshot;
   const status = governanceStatusDisplay(record);
   return (

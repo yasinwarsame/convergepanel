@@ -296,3 +296,95 @@ describe("T8 — history, redaction and reviewer scope are unchanged", () => {
     expect(governanceTrailAccessible({ viewerUid: ME, visibleUserIds: MY_SCOPE, ownerUid: ASSIGNER })).toBe(true);
   });
 });
+
+describe("automated evaluation rows in the audit projection", () => {
+  it("no evaluation row (applied or not) is ever displayed, so a refused evaluation can never read as having set a status", async () => {
+    auditRows = [
+      row("e31", "own-run", { action: "evaluated", nextStatus: "approved", applied: false, notAppliedReason: "evaluated_content_superseded" }),
+      row("e32", "own-run", { action: "evaluated", nextStatus: "approved" }),
+      row("e33", "own-run"),
+    ];
+    asViewer(ME, MY_SCOPE);
+    const r = await trail("own-run");
+    expect(r.status).toBe(200);
+    expect(r.body.events.map((e: any) => e.id)).toEqual(["e33"]);
+  });
+  it("SOURCE CHECK (not behaviour): the projection reads and keeps applied/notAppliedReason for any future consumer", () => {
+    const src = require("fs").readFileSync(require("path").join(process.cwd(), "app/api/governance/audit/route.ts"), "utf8");
+    expect(src).toMatch(/"applied",\n  "notAppliedReason",\n\] as const;/);
+    expect(src).toContain('...(raw.applied === false ? { applied: false as const } : {})');
+  });
+});
+
+describe("system supersession events for authorised governance viewers only", () => {
+  const sys = (id: string, runId: string, extra: Record<string, unknown> = {}) =>
+    row(id, runId, { action: "automated_status_superseded", byUid: "system", byEmail: "system", prevStatus: "approved", nextStatus: "needs_review", reason: "content_regenerated", question: undefined, ...extra });
+  const ids = (r: { body: any }) => (r.body.events ?? []).map((e: any) => e.id);
+
+  it("drilldown: the run's owner sees the supersession of their run, still not another reviewer's decision", async () => {
+    auditRows = [sys("s01", "own-run"), row("s02", "own-run", { byUid: OTHER_REVIEWER, comment: "other reviewer's note" })];
+    asViewer(ME, MY_SCOPE);
+    const r = await trail("own-run");
+    expect(r.status).toBe(200);
+    expect(ids(r)).toEqual(["s01"]);
+    expect(JSON.stringify(r.body)).not.toContain("other reviewer's note");
+  });
+  it("drilldown: a reviewer the owner currently assigns sees it", async () => {
+    auditRows = [sys("s03", "assigned-run")];
+    asViewer(ME, MY_SCOPE);
+    expect(ids(await trail("assigned-run"))).toEqual(["s03"]);
+  });
+  it("drilldown: a governance administrator (global scope) sees it", async () => {
+    auditRows = [sys("s04", "stranger-run")];
+    asViewer(ME, null);
+    expect(ids(await trail("stranger-run"))).toEqual(["s04"]);
+  });
+  it("drilldown: a former reviewer and an unrelated user are refused (403), exactly as before", async () => {
+    auditRows = [sys("s05", "former-run"), sys("s06", "stranger-run")];
+    asViewer(ME, MY_SCOPE);
+    expect((await trail("former-run")).body).toEqual(FORBIDDEN);
+    asViewer(ME, MY_SCOPE);
+    expect((await trail("stranger-run")).body).toEqual(FORBIDDEN);
+  });
+  it("global list: only supersessions of runs whose trail the viewer may open (own, currently assigned); never another tenant's", async () => {
+    auditRows = [sys("s07", "own-run"), sys("s08", "assigned-run"), sys("s09", "former-run"), sys("s10", "stranger-run"), row("s11", "stranger-run", { byUid: OTHER_REVIEWER })];
+    asViewer(ME, MY_SCOPE);
+    const r = await get("");
+    expect(r.status).toBe(200);
+    expect(ids(r).sort()).toEqual(["s07", "s08"]);
+  });
+  it("global list: a Team-bound run's supersession stays concealed (containment unchanged)", async () => {
+    parents.set("runs/team-run", { userId: ME, workspaceId: "team-ws" });
+    auditRows = [sys("s12", "team-run")];
+    asViewer(ME, MY_SCOPE);
+    expect(ids(await get(""))).toEqual([]);
+  });
+  it("a system row never carries a comment, and only the allow-listed action is shown (evaluations stay hidden)", async () => {
+    auditRows = [sys("s13", "own-run", { comment: "should not leak" }), row("s14", "own-run", { action: "evaluated", byUid: "system", nextStatus: "approved" }), row("s15", "own-run", { action: "approved", byUid: "system" })];
+    asViewer(ME, MY_SCOPE);
+    const r = await trail("own-run");
+    expect(ids(r)).toEqual(["s13"]);
+    expect(r.body.events[0].comment).toBeUndefined();
+  });
+  it("a claim/video system row is not covered by the allow-list", async () => {
+    parents.set("verifications/own-claim", { userId: ME });
+    auditRows = [sys("s16", "own-claim", { collection: "verifications" })];
+    asViewer(ME, MY_SCOPE);
+    expect(ids(await trail("own-claim", "verifications"))).toEqual([]);
+  });
+  it("missing authentication is denied before any read", async () => {
+    mockedResolveGovernanceRequestUser.mockResolvedValueOnce({ ok: false, status: 401 });
+    auditRows = [sys("s17", "own-run")];
+    const r = await get("");
+    expect(r.status).toBe(401);
+    expect(mockedResolveVisibleUserIds).not.toHaveBeenCalled();
+  });
+  it("a viewer without the governance plan gets the plan refusal, not the events", async () => {
+    mockedResolveGovernanceRequestUser.mockResolvedValueOnce({ ok: true, uid: ME, email: `${ME}@example.com` });
+    mockedResolveVisibleUserIds.mockResolvedValueOnce({ ok: false, kind: "plan_required" });
+    auditRows = [sys("s18", "own-run")];
+    const r = await get("");
+    expect(r.status).toBe(403);
+    expect(JSON.stringify(r.body)).not.toContain("s18");
+  });
+});

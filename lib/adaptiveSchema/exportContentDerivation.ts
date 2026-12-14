@@ -17,6 +17,7 @@
 
 import { AdaptiveResearchExportV1 } from "./researchExport";
 import { REPORT_STATUS_LABELS } from "./reportStatus";
+import { legacyDecisionLabel } from "@/lib/governance/legacyDecisionLabels";
 
 export function formatExportTimestamp(iso: string): string {
   try {
@@ -55,16 +56,29 @@ export function governanceStatusDisplay(record: AdaptiveResearchExportV1): Gover
             : "neutral";
     return { label: status.isOwnerOverride ? `Owner override — ${label}` : label, tone };
   }
-  switch (status.status) {
-    case "approved":
-      return { label: "Reviewed and approved", tone: "success" };
-    case "needs_review":
-      return { label: "Needs review", tone: "warning" };
-    case "blocked":
-      return { label: "Blocked by policy", tone: "danger" };
-    default:
-      return { label: "Not yet evaluated", tone: "neutral" };
+  // the shared legacy wording. An automated policy result is never labelled as human review; a snapshot taken
+  // before the decision basis was recorded says "basis not recorded" rather than claiming review.
+  // the issued wording is kept only for the faithful render of a historical issuance (checked
+  // against its stored hash); a new rendition (marked `rendition`) is a document generated now, so it uses the
+  // fail-closed wording — an unrecorded basis is never worded as a reviewed approval on a file issued today.
+  return legacyDecisionLabel(status.status ?? null, status.approval?.decidedBy ?? "unrecorded", status.approval?.versionBinding ?? null, record.rendition ? "screen" : "document");
+}
+
+/**
+ * extra cover rows: the report content fingerprint recorded at export (absent on older records: no row, nothing
+ * inferred) and, for a regenerated download, a notice that this file is a re-rendering, not the originally issued file.
+ */
+export function exportRenditionRows(record: AdaptiveResearchExportV1): [string, string][] {
+  const rows: [string, string][] = [];
+  if (record.reportContentAtExport?.digest) rows.push(["Report content fingerprint", `${record.reportContentAtExport.algorithm}:${record.reportContentAtExport.digest.slice(0, 16)}…`]);
+  if (record.rendition) {
+    const original = record.rendition.originalFileHash ? ` (original file SHA-256 ${record.rendition.originalFileHash.slice(0, 16)}…)` : "";
+    rows.push([
+      "Rendition",
+      `Re-rendered ${formatExportTimestamp(record.rendition.renderedAt)} from the stored export snapshot. Not the originally issued file${original}; labels follow current wording and may differ from it.`,
+    ]);
   }
+  return rows;
 }
 
 /**

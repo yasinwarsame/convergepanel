@@ -82,6 +82,9 @@ async function backfillCollection(collection: "runs" | "verifications"): Promise
         runOwnerEmail,
         question: questionOrClaim,
         consensusScore,
+        // A not-applied evaluation is copied as not applied (never as if it had set the status).
+        applied: raw.applied === false ? false : undefined,
+        notAppliedReason: raw.applied === false && typeof raw.notAppliedReason === "string" ? raw.notAppliedReason : undefined,
         backfilled: true,
       }) as DocumentData;
 

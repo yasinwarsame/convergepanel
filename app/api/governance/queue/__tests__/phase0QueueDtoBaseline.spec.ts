@@ -36,6 +36,7 @@ function chain(name: string): any {
   c.get = async () => snap();
   c.count = () => ({ get: async () => ({ data: () => ({ count: (docsBy[name] ?? []).length }) }) });
   c.doc = (id: string) => ({
+    __ref: { name, id },
     get: async () => {
       const d = (docsBy[name] ?? []).find((x) => x.id === id);
       return { exists: !!d, id, data: () => d?.data };
@@ -43,7 +44,16 @@ function chain(name: string): any {
   });
   return c;
 }
-const mockAdminDb: any = { collection: (name: string) => chain(name), getAll: async (...refs: any[]) => refs.map(() => ({ exists: false, data: () => undefined })) };
+const mockAdminDb: any = {
+  collection: (name: string) => chain(name),
+  // Full-document reads (the queue's review-content binding re-reads each listed research row) resolve to the seeded
+  // document; any other batched read (owner profiles) stays absent, as before.
+  getAll: async (...refs: any[]) =>
+    refs.map((r) => {
+      const d = r?.__ref ? (docsBy[r.__ref.name] ?? []).find((x) => x.id === r.__ref.id) : undefined;
+      return { exists: !!d, id: r?.__ref?.id, data: () => d?.data };
+    }),
+};
 jest.mock("@/lib/firebase/admin", () => ({ adminDb: mockAdminDb }));
 jest.mock("@/lib/firestore/workspaces", () => ({ getWorkspace: async () => ({ status: "not_found" }) }));
 jest.mock("@/lib/env", () => ({ WORKSPACES_ENABLED: true, ADMIN_EMAILS: "" }));
@@ -52,9 +62,20 @@ import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/governance/queue/route";
+import { legacyDecisionEligibility } from "@/lib/governance/legacyReviewBinding";
 
 const GOLDEN = join(__dirname, "fixtures", "phase0QueueDto.golden.json");
 const ADDITIVE = ["consensusWithheld", "modelIndependence", "qualifiedDisagreements", "singleModelAssessment"] as const;
+/**
+ * Additive review-binding fields: research rows also carry `reviewContent` — the server-computed
+ * reference of the report version the row was built from, submitted with a review decision and re-verified by the review
+ * route — and `reviewBinding`, the recorded decision's binding state. They are excluded from the 35933c8 equality checks
+ * only; every 35933c8 key is still compared, and the four additive keys are still checked against b894828.
+ */
+// Review-decision binding keys: reviewContent / reviewBinding (review version binding) and governanceReasonsBinding
+// (policy-reasons version binding).
+const REVIEW_BINDING_KEYS = ["reviewContent", "reviewBinding", "governanceReasonsBinding"] as const;
+const EXEMPT = [...ADDITIVE, ...REVIEW_BINDING_KEYS] as readonly string[];
 
 /**
  * Doc 14 PR-1, R4 owner rulings (2026-11-18; owner authorization for presentation-only edits to this route, MAJOR-1):
@@ -283,7 +304,7 @@ describe("L15: GET /api/governance/queue — Phase 0 DTO equals 35933c8 on every
   it("DTO minus the additive keys == the 35933c8 DTO (every row, every key)", () => {
     if (process.env.PHASE0_GOLDEN_OUT) return;
     for (const [id, dto] of Object.entries(rows)) {
-      const base = withoutR4(id, Object.fromEntries(Object.entries(dto).filter(([k]) => !(ADDITIVE as readonly string[]).includes(k))));
+      const base = withoutR4(id, Object.fromEntries(Object.entries(dto).filter(([k]) => !EXEMPT.includes(k))));
       expect([id, base]).toEqual([id, withoutR4(id, golden!.base[id])]);
     }
   });
@@ -291,8 +312,38 @@ describe("L15: GET /api/governance/queue — Phase 0 DTO equals 35933c8 on every
   it("no key outside the 35933c8 key set except the four additive keys", () => {
     if (process.env.PHASE0_GOLDEN_OUT) return;
     for (const [id, dto] of Object.entries(rows)) {
-      for (const k of Object.keys(withoutR4(id, dto))) if (!(k in golden!.base[id])) expect([id, (ADDITIVE as readonly string[]).includes(k) ? "additive" : k]).toEqual([id, "additive"]);
+      for (const k of Object.keys(withoutR4(id, dto))) if (!(k in golden!.base[id])) expect([id, EXEMPT.includes(k) ? "additive" : k]).toEqual([id, "additive"]);
     }
+  });
+
+  it("the review-binding keys appear on research rows only, with a well-formed reference", () => {
+    if (process.env.PHASE0_GOLDEN_OUT) return;
+    let research = 0;
+    let referenced = 0;
+    let undecidable = 0;
+    for (const [id, dto] of Object.entries(rows)) {
+      if (id.startsWith("runs:")) {
+        research++;
+        const doc = docsBy.runs.find((d) => `runs:${d.id}` === id)!.data;
+        const ref = (dto as any).reviewContent;
+        // A reference exists exactly for a report that can take a decision (legacyDecisionEligibility); otherwise null.
+        if (legacyDecisionEligibility(doc).ok) {
+          referenced++;
+          expect([id, ref?.profile, /^[0-9a-f]{64}$/.test(ref?.digest ?? "")]).toEqual([id, "rrc-v1/legacy-review", true]);
+        } else {
+          undecidable++;
+          expect([id, ref]).toEqual([id, null]);
+        }
+        expect([id, typeof (dto as any).reviewBinding]).toEqual([id, "string"]);
+        expect([id, ["current", "earlier_version", "unknown"].includes((dto as any).governanceReasonsBinding)]).toEqual([id, true]);
+      } else {
+        for (const k of REVIEW_BINDING_KEYS) expect([id, k in (dto as object)]).toEqual([id, false]);
+      }
+    }
+    expect(research).toBeGreaterThan(0);
+    // The golden grid has no synthesized reports, so every row here is undecidable; the referenced case is covered by
+    // reviewContentReference.spec.ts (same route).
+    expect([research, referenced + undecidable]).toEqual([research, research]);
   });
 
   it("each additive key equals the b894828 value (executing-model presentation kept)", () => {

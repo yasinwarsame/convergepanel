@@ -34,10 +34,17 @@ jest.mock("@/lib/firebase/admin", () => {
     const c: any = {};
     for (const m of ["where", "orderBy", "limit", "select", "offset", "startAfter"]) c[m] = () => c;
     c.get = async () => ({ docs: (docs[name] ?? []).map((r) => ({ id: r.id, data: () => r.data })) });
-    c.doc = () => ({ get: async () => ({ exists: false }) });
+    c.doc = (id?: string) => ({ __ref: { name, id }, get: async () => ({ exists: false }) });
     return c;
   };
-  return { adminDb: { collection: (n: string) => chain(n), getAll: async (...refs: unknown[]) => refs.map(() => ({ exists: false, data: () => undefined })) } };
+  // Full-document reads (the queue's review-content binding re-reads each listed research row) resolve to the seeded
+  // document; any other batched read stays absent, as before.
+  const getAll = async (...refs: any[]) =>
+    refs.map((r) => {
+      const d = r?.__ref ? (docs[r.__ref.name] ?? []).find((x) => x.id === r.__ref.id) : undefined;
+      return { exists: !!d, id: r?.__ref?.id, data: () => d?.data };
+    });
+  return { adminDb: { collection: (n: string) => chain(n), getAll } };
 });
 
 import { createElement } from "react";

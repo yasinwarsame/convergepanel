@@ -99,6 +99,8 @@ export interface BuildExportSnapshotInput {
     governanceStatus: "approved" | "needs_review" | "blocked" | null;
     /** Step 6.2b — the run's persisted `governanceMeta` (untrusted): the legacy family's policy-version source. */
     governanceMeta: unknown;
+    /** the decision's basis at export time (legacyDecisionProvenance); frozen into the status when given. */
+    approval?: { decidedBy: "human" | "human_earlier_version" | "policy" | "none"; versionBinding: "current" | "not_bound" | "not_current" | null };
   };
 }
 
@@ -176,7 +178,7 @@ export function buildExportSnapshot(input: BuildExportSnapshotInput): BuiltExpor
   }
 
   if (input.legacy) {
-    const { output, governanceStatus, governanceMeta } = input.legacy;
+    const { output, governanceStatus, governanceMeta, approval } = input.legacy;
 
     // R2-1: the gate-scored consensus level reads the report's stored gate, as the exported answer and banner do
     // (pageGateValue). The raw gate object and report are exported unchanged.
@@ -187,6 +189,7 @@ export function buildExportSnapshot(input: BuildExportSnapshotInput): BuiltExpor
     const governanceStatusAtExport: AdaptiveExportGovernanceStatus = {
       family: "legacy",
       status: governanceStatus,
+      ...(approval ? { approval: { decidedBy: approval.decidedBy, versionBinding: approval.versionBinding } } : {}),
     };
 
     const classification = classificationFloorFromRiskLevel(output.classification.riskLevel);

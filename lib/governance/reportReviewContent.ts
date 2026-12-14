@@ -148,7 +148,7 @@ function stableStringify(v: unknown): string {
 }
 
 /** The canonical reviewable content of a saved run (rrc-v1), as a string. Throws nothing: failures are returned. */
-export function canonicalReportReviewContent(run: unknown): { ok: true; canonical: string } | { ok: false; reason: "unsupported_value" | "too_large" | "not_an_object" } {
+export function canonicalReportReviewContent(run: unknown, opts: { maxBytes?: number } = {}): { ok: true; canonical: string } | { ok: false; reason: "unsupported_value" | "too_large" | "not_an_object" } {
   if (typeof run !== "object" || run === null || Array.isArray(run)) return { ok: false, reason: "not_an_object" };
   const content: Record<string, unknown> = {};
   try {
@@ -163,12 +163,14 @@ export function canonicalReportReviewContent(run: unknown): { ok: true; canonica
     throw e;
   }
   const canonical = stableStringify(content);
-  if (Buffer.byteLength(canonical, "utf8") > REPORT_REVIEW_CONTENT_MAX_BYTES) return { ok: false, reason: "too_large" };
+  // The default is Report Review's snapshot-storage limit. Only a caller that stores no snapshot (the legacy decision digest)
+  // passes its own bound; the bound is always enforced.
+  if (Buffer.byteLength(canonical, "utf8") > (opts.maxBytes ?? REPORT_REVIEW_CONTENT_MAX_BYTES)) return { ok: false, reason: "too_large" };
   return { ok: true, canonical };
 }
 
-export function computeReportReviewContentFingerprint(run: unknown): ReportReviewContentFingerprintResult {
-  const c = canonicalReportReviewContent(run);
+export function computeReportReviewContentFingerprint(run: unknown, opts: { maxBytes?: number } = {}): ReportReviewContentFingerprintResult {
+  const c = canonicalReportReviewContent(run, opts);
   if (!c.ok) return c;
   const digest = createHash("sha256").update(`${REPORT_REVIEW_CONTENT_VERSION}\n${c.canonical}`, "utf8").digest("hex");
   return { ok: true, canonical: c.canonical, fingerprint: { version: REPORT_REVIEW_CONTENT_VERSION, algorithm: REPORT_REVIEW_CONTENT_ALGORITHM, digest, canonicalBytes: Buffer.byteLength(c.canonical, "utf8") } };

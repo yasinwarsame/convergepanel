@@ -19,6 +19,7 @@ import { resolveGovernanceRequestUser } from "@/lib/governance/authCheck";
 import { governanceAuthDenialResponse } from "@/lib/governance/governanceAuthDenial";
 import { validateRunWorkspaceAssociation } from "@/lib/workspaces/runWorkspaceIntegrity";
 import { logger } from "@/lib/logger";
+import { bindLegacyReviewFields, checkReviewedContentClaim, isLegacyReviewedContent, legacyDecisionEligibility } from "@/lib/governance/legacyReviewBinding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
     collection?: "runs" | "verifications" | "videoVerifications";
     action?: ReviewAction;
     comment?: string;
+    /** Research runs: the content reference the reviewer was shown (from the queue). Untrusted; only compared. */
+    reviewedContent?: unknown;
   };
   try {
     body = await request.json();
@@ -79,6 +82,11 @@ export async function POST(request: NextRequest) {
   }
   if (action !== "approved" && action !== "blocked" && action !== "changes_requested") {
     fields.action = "Invalid action";
+  }
+  // A research-run decision must name the exact content the reviewer was shown. The server re-computes the content
+  // digest from the run inside the decision transaction and refuses the decision unless they match.
+  if (coll === "runs" && !isLegacyReviewedContent(body.reviewedContent)) {
+    fields.reviewedContent = "Required: the report content reference you reviewed. Refresh the review queue and try again.";
   }
 
   if (Object.keys(fields).length > 0) {
@@ -143,6 +151,13 @@ export async function POST(request: NextRequest) {
   }
 
   const ownerUid = String(data.userId ?? data.uid ?? "").trim();
+  // No reviewer decides on their own run (an owner can never lift a block or approve their own content by any route).
+  if (ownerUid && ownerUid === resolved.uid) {
+    return NextResponse.json(
+      { ok: false, error: { code: "forbidden", message: "You cannot review your own run." } },
+      { status: 403 }
+    );
+  }
   if (!runOwnerVisibleInGovernance(vis.visibleUserIds, ownerUid)) {
     return NextResponse.json(
       {
@@ -192,7 +207,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (nextGovernanceStatus === prevStatus) {
+  // "Changes requested" keeps the status at needs_review, so it is a valid decision on a run awaiting review (including a
+  // revised version). It is serialised against other decisions by the decision-identity compare-and-set below.
+  const changesRequestedOnPending = reviewAction === "changes_requested" && prevStatus === "needs_review";
+  if (nextGovernanceStatus === prevStatus && !changesRequestedOnPending) {
     return NextResponse.json(
       {
         ok: false,
@@ -280,9 +298,46 @@ export async function POST(request: NextRequest) {
         ? currentData.governanceStatus
         : "needs_review";
     if (currentStatus !== prevStatus) return "conflict" as const;
+    // The decision identity must also be unchanged (a same-status decision — changes requested on a run awaiting review —
+    // does not change the status, so the status alone cannot serialise two decisions).
+    const decisionId = (d: Record<string, unknown>) =>
+      JSON.stringify([d.governanceReviewedAt ?? null, d.governanceReviewedBy ?? null, (d.governanceReviewSuperseded as { pending?: unknown } | undefined)?.pending ?? null]);
+    if (decisionId(currentData) !== decisionId(data)) return "conflict" as const;
+    if (collection === "runs") {
+      // Only a settled legacy report takes a legacy decision (see legacyDecisionEligibility).
+      if (!legacyDecisionEligibility(currentData).ok) return "not_reviewable" as const;
+      // The decision applies only to the content the reviewer was shown: re-computed here, from the run as read in this
+      // transaction, and compared with the reference the reviewer submitted. A later version is never substituted.
+      const shown = checkReviewedContentClaim(currentData, body.reviewedContent);
+      if (!shown.ok) return shown.reason === "content_changed" ? ("content_changed" as const) : ("content_unverifiable" as const);
+      // Records the exact content the decision was made on (equal to the verified reference) and closes a pending supersession.
+      txn.set(ref, { ...patch, ...bindLegacyReviewFields(currentData), governanceReviewedContent: shown.content }, { merge: true });
+      return "committed" as const;
+    }
     txn.set(ref, patch, { merge: true });
     return "committed" as const;
   });
+  if (outcome === "not_reviewable") {
+    return NextResponse.json(
+      { ok: false, error: { code: "not_reviewable", message: "This report is not ready for review, or uses a different review process." } },
+      { status: 409 }
+    );
+  }
+  if (outcome === "content_changed" || outcome === "content_unverifiable") {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: outcome,
+          message:
+            outcome === "content_changed"
+              ? "This report changed after it was shown to you. Refresh and review the current version."
+              : "This report's content could not be verified. Refresh and try again.",
+        },
+      },
+      { status: 409 }
+    );
+  }
   if (outcome === "gone") {
     return NextResponse.json(
       { ok: false, error: { code: "not_found", message: "Run not found" } },

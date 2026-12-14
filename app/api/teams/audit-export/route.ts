@@ -2,6 +2,7 @@
  * HTTP API route (teams/audit-export): server handler, auth, and JSON responses.
  */
 
+import { teamReviewDecisionVersionState } from "@/lib/governance/teamReviewDecisionVersion";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { resolveLegacyReadDomain, teamRunRowIsInLegacyReadDomain } from "@/lib/governance/legacyReviewReadDomain";
@@ -71,6 +72,30 @@ async function readClaimExportBases(ids: string[]): Promise<Map<string, ClaimSco
       });
     } catch (err) {
       logger.warn("[teams/audit-export] claim_score_basis_read_failed", { errorName: err instanceof Error ? err.name : typeof err });
+    }
+  }
+  return out;
+}
+
+/**
+ * the linked research runs' synthesis times (only `synthesizedAt`), for decided research projections. A run
+ * that is missing or could not be read stays absent (its decision is then unverified, never verified).
+ */
+async function readDecidedRunSynthesisTimes(runIds: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  const db = adminDb;
+  if (!db) return out;
+  const unique = [...new Set(runIds)];
+  for (let i = 0; i < unique.length; i += CLAIM_BASIS_CHUNK) {
+    const chunk = unique.slice(i, i + CLAIM_BASIS_CHUNK);
+    try {
+      const snaps = await db.getAll(...chunk.map((id) => db.collection("runs").doc(id)), { fieldMask: ["synthesizedAt"] });
+      chunk.forEach((id, j) => {
+        const snap = snaps[j];
+        if (snap && snap.exists === true) out.set(id, (snap.data() ?? {}) as Record<string, unknown>);
+      });
+    } catch (err) {
+      logger.warn("[teams/audit-export] decided_run_read_failed", { errorName: err instanceof Error ? err.name : typeof err });
     }
   }
   return out;
@@ -189,9 +214,39 @@ export async function GET(req: NextRequest) {
     eligibleDocs.map((d) => claimVerificationIdOf(d.data())).filter((id): id is string => id !== null)
   );
 
+  // the version state of each team decision on a research projection (lib/governance/teamReviewDecisionVersion.ts).
+  const decidedRunIds = eligibleDocs
+    .map((d) => d.data())
+    // Only rows inside the requested window (rows outside it are never read for anything).
+    .filter((x) => {
+      const t = tsMillis(x.timestamp);
+      return t >= fromMs && t <= toMs;
+    })
+    .filter((x) => x.humanDecision && typeof x.runId === "string" && x.runId)
+    .map((x) => x.runId as string);
+  const decidedRuns = await readDecidedRunSynthesisTimes(decidedRunIds);
+  const latestProjectionMsByRunId = new Map<string, number>();
+  for (const d of eligibleDocs) {
+    const x = d.data();
+    if (typeof x.runId !== "string" || !x.runId) continue;
+    const ms = tsMillis(x.timestamp);
+    if (ms > (latestProjectionMsByRunId.get(x.runId) ?? -Infinity)) latestProjectionMsByRunId.set(x.runId, ms);
+  }
+
   const rows = eligibleDocs
     .map((d) => {
       const x = d.data();
+      const runIdOfProjection = typeof x.runId === "string" && x.runId ? x.runId : null;
+      const projectedMs = tsMillis(x.timestamp);
+      const humanDecisionVersionState = x.humanDecision
+        ? teamReviewDecisionVersionState({
+            runId: runIdOfProjection,
+            verificationId: typeof x.verificationId === "string" ? x.verificationId : null,
+            projectionCreatedAt: projectedMs > 0 ? new Date(projectedMs).toISOString() : null, // unknown time proves nothing
+            run: runIdOfProjection ? decidedRuns.get(runIdOfProjection) ?? null : null,
+            newerProjectionExists: !!runIdOfProjection && projectedMs > 0 && (latestProjectionMsByRunId.get(runIdOfProjection) ?? -Infinity) > projectedMs,
+          })
+        : "";
       const claimId = claimVerificationIdOf(x);
       const consensusBasis: ExportConsensusBasis = claimId ? claimBases.get(claimId) ?? "independence_unverified" : "";
       const t = tsMillis(x.timestamp);
@@ -206,6 +261,10 @@ export async function GET(req: NextRequest) {
         policyFlags: Array.isArray(x.policyFlags) ? x.policyFlags : [],
         humanDecision: x.humanDecision ?? null,
         consensusBasis,
+        // Additive: `humanDecision.action` stays the RECORDED action; this says whether an approval is
+        // verified for the current report version ("verified" only for single-version claim projections), proven to
+        // concern an earlier version ("superseded"), or not verifiable ("unverified"). "" when no decision.
+        humanDecisionVersionState,
       };
     })
     .filter((r) => {
@@ -241,6 +300,8 @@ export async function GET(req: NextRequest) {
     "humanDecisionNotes",
     // R5: appended last so every established column keeps its position and format.
     "consensusBasis",
+    // appended last for the same reason; humanDecisionAction keeps its recorded meaning.
+    "humanDecisionVersionState",
   ];
   const lines = [headers.join(",")];
   for (const r of rows) {
@@ -258,6 +319,7 @@ export async function GET(req: NextRequest) {
         escapeCsv(hd?.action ?? ""),
         escapeCsv(hd?.notes ?? ""),
         escapeCsv(r.consensusBasis),
+        escapeCsv(r.humanDecisionVersionState),
       ].join(",")
     );
   }

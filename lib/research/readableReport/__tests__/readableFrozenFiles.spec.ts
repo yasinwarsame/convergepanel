@@ -53,17 +53,20 @@ const UNCHANGED_AT_35933C8: Record<string, string> = {
   "lib/adaptiveSchema/positionPresentation.ts": "7265fe7440c4171284c56676c9098d7d9d33a6d8",
   "lib/adaptiveSchema/gatePresentation.ts": "512a9d51e95feb8982e60a93832cdac94eee1d9f",
   "lib/adaptiveSchema/trustSummary.ts": "dc6ea9e337a8ae9851559f6d035fc7664422526e",
-  "lib/adaptiveSchema/exportSnapshot.ts": "5af930878120bbda7ba49ec40045502416859d19",
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/exportSnapshot.ts: 5af930878120bbda7ba49ec40045502416859d19 → 0dae7b8d97eadd2a4146ea509240dd05310e4531. the legacy status optionally freezes the decision basis (approval); nothing else.
+  "lib/adaptiveSchema/exportSnapshot.ts": "0dae7b8d97eadd2a4146ea509240dd05310e4531",
   // ITEM6A-REPIN lib/pdf/AdaptiveResearchDocument.tsx: 80e8678d497d7f41a3d7bee48026832f0ec14736 → fa50830d9a6a73124d7a68daf75c7e94eec01ef0. Item 6A F2 (owner-authorized frozen-renderer exception 2026-11-23): read-only legacy-provenance disclosure only (PDF/DOCX notice when a stored Receipt basis carries the retired (user-provided) suffix; JSON additive derived disclosure field); no other change.
   // ITEM7A-REPIN lib/pdf/AdaptiveResearchDocument.tsx: fa50830d9a6a73124d7a68daf75c7e94eec01ef0 → 2555c963f490311c1b6da730e9881939400d51f8. Item 7A (owner-authorized correction round 2026-11-24): ONLY the
   // structured-output completeness section, rendered from the shared disclosure for a run carrying the per-slot record.
   // ITEM7A-REPIN lib/pdf/AdaptiveResearchDocument.tsx: 2555c963f490311c1b6da730e9881939400d51f8 → 79e542448152b19061a7f880a8ec3b370e98b840. Item 7A final correction round (owner-authorized 2026-11-24): the
   // structured-output section moved above the SectionCard JSDoc it had displaced; no rendering change.
-  "lib/pdf/AdaptiveResearchDocument.tsx": "79e542448152b19061a7f880a8ec3b370e98b840",
+  // REVIEW-BINDING-REPIN lib/pdf/AdaptiveResearchDocument.tsx: 79e542448152b19061a7f880a8ec3b370e98b840 → 1e2e05790626dee0ba0c3d4857377978e46f9b05. cover fingerprint/rendition grid only when present; revert-to-Production edits listed in dsProvenanceUiBoundaries.spec.ts.
+  "lib/pdf/AdaptiveResearchDocument.tsx": "1e2e05790626dee0ba0c3d4857377978e46f9b05",
   // ITEM6A-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: d62e84cffefc0a1c7abfb0e42df75ab0f35cf208 → 3f4ee0e1feec33e6b748bb60c7b5f1e42536da0b. Item 6A F2 (owner-authorized frozen-renderer exception 2026-11-23): read-only legacy-provenance disclosure only (PDF/DOCX notice when a stored Receipt basis carries the retired (user-provided) suffix; JSON additive derived disclosure field); no other change.
   // ITEM7A-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: 3f4ee0e1feec33e6b748bb60c7b5f1e42536da0b → 729f5169be532239997dc568ac10a985a73c2ad8. Item 7A (owner-authorized correction round 2026-11-24): ONLY the
   // structured-output completeness section, rendered from the shared disclosure for a run carrying the per-slot record.
-  "lib/docx/AdaptiveResearchDocxDocument.ts": "729f5169be532239997dc568ac10a985a73c2ad8",
+  // REVIEW-BINDING-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: 729f5169be532239997dc568ac10a985a73c2ad8 → 30d845059db77d2533bb1dcb2ed4fb04580230b6. cover fingerprint/rendition rows only when present; revert-to-Production edits listed in dsProvenanceUiBoundaries.spec.ts.
+  "lib/docx/AdaptiveResearchDocxDocument.ts": "30d845059db77d2533bb1dcb2ed4fb04580230b6",
   // Re-pinned (owner-authorized privacy remediation PR #329 round 2, 2026-11-18, review B2): ONLY nine client
   // console-logging arguments in handleRunPanel stop carrying model output (response excerpts, full results/response
   // objects, SyntaxError messages) and log lengths / keys / ids instead; line count unchanged; no render, report or
@@ -75,7 +78,8 @@ const UNCHANGED_AT_35933C8: Record<string, string> = {
   // Doc 14 PR-1 (PR #330), R4 owner rulings + R6 decision B3: ONLY two added history-basis lines (see the comment
   // block above READABLE_GATE_OPTION_BY_INC1). Reconciled with main c308d888 (2026-11-19): main's 05d515b6 plus ONLY
   // those two lines, recomputed from the reconciled tree. b3d6ad98 (PR #330) / 05d515b6 (main) → 9cd3da44.
-  "app/page.tsx": "9cd3da44ade8624755c6410bee4004ca6f28219b",
+  // REVIEW-BINDING-REPIN app/page.tsx: 9cd3da44ade8624755c6410bee4004ca6f28219b → bdf0cfdfb4f6e22978afdf6eda967f694addac56. server version state and cached-status flag on History items and the run page; see dsProvenanceUiBoundaries.spec.ts and pageFrozenExceptionsR3.spec.ts.
+  "app/page.tsx": "bdf0cfdfb4f6e22978afdf6eda967f694addac56",
 };
 
 /**
@@ -264,9 +268,11 @@ const READABLE_GATE_OPTION_BY_INC1: Record<string, string> = {
   // ITEM6A-REPIN components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts: 68300e783c036853985142d9127713a0a68ed21a → 509fbeec467c41948591baa32923980b3fa4382b. Item 6A (owner-authorized 2026-11-22): that spec re-pins decisionSupportAlignment.ts, decisionReceiptBuilder.ts and DecisionSupportView.tsx for the authoritative criterion-provenance change (comments ITEM6A-REPIN inside it); no other change to it.
   // ITEM7A-REPIN components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts: 509fbeec467c41948591baa32923980b3fa4382b → 0acb71292896a9200df712563b2dc522f1abe611. Item 7A (owner-authorized 2026-11-23): that spec re-pins only DecisionSupportView.tsx, lib/pdf/AdaptiveResearchDocument.tsx and lib/docx/AdaptiveResearchDocxDocument.ts for the structured-output disclosure (comments ITEM7A-REPIN inside it); no other change.
   // ITEM7A-REPIN components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts: 0acb71292896a9200df712563b2dc522f1abe611 → 952d6b1bb3fb039542349be0a2a580b51a26273f. Item 7A final correction round (owner-authorized 2026-11-24): only its PDF pin and the matching DS_FROZEN_EXPORT_DIFF insertion hunk (SectionCard JSDoc placement).
-  "components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts": "952d6b1bb3fb039542349be0a2a580b51a26273f",
+  // REVIEW-BINDING-REPIN components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts: 952d6b1bb3fb039542349be0a2a580b51a26273f → 5285f341d76f23ab6e1d1b0202097edbbbe01892. its review-binding re-pins and composer revert edits are recorded there.
+  "components/adaptive/__tests__/dsProvenanceUiBoundaries.spec.ts": "5285f341d76f23ab6e1d1b0202097edbbbe01892",
   "lib/adaptiveSchema/shareBuilders.ts": "f5e67a0a0ee20e2da15917b2a2f195005943f1ba",
-  "lib/adaptiveSchema/__tests__/o5p/historicalParity.spec.tsx": "0a494367d95fe763465183b3d6fd5e5d306c4eb9",
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/__tests__/o5p/historicalParity.spec.tsx: 0a494367d95fe763465183b3d6fd5e5d306c4eb9 → c981f7f8316eb290496f99cc2c25db675c25d2dd. two comment lines only; historical renders are still compared with the Production-origin oracles as is.
+  "lib/adaptiveSchema/__tests__/o5p/historicalParity.spec.tsx": "c981f7f8316eb290496f99cc2c25db675c25d2dd",
 };
 
 describe("#290 Increment 1 leaves the sealed and frozen files byte-identical to 35933c8", () => {

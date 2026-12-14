@@ -96,6 +96,17 @@ export interface AdaptiveResearchJsonExportV1 {
     format: "json";
     /** Absent for any export created before Export Generator Provenance shipped — never fabricated for those records. */
     generatedBy?: AdaptiveExportGeneratedBy;
+    /** present only on a new rendition (a re-render that did not reproduce the issued file's SHA-256). */
+    rendition?: {
+      kind: "new_rendition";
+      renderedAt: string;
+      originalFileHash: string | null;
+      /** The `governance` field is the decision recorded when the export was issued. */
+      governanceStatusBasis: "recorded_at_issuance";
+      /** The file never asserts current or version-verified authorization (read the run's governance for that). */
+      currentAuthorization: "not_asserted";
+      notice: string;
+    };
   };
 
   report: {
@@ -187,7 +198,16 @@ function normalizeModelSummaries(models: AdaptiveExportModelSummary[]): Adaptive
 }
 
 function normalizeGovernanceStatus(status: AdaptiveExportGovernanceStatus): AdaptiveExportGovernanceStatus {
-  if (status.family !== "milestone2") return status; // legacy's `status: ... | null` is a real, distinct value — never touched.
+  if (status.family !== "milestone2") {
+    // legacy's `status: ... | null` is a real, distinct value — never touched. Additive, derived at render
+    // time): when the export recorded its decision basis (`approval`, never present on a Production export issued before
+    // decision bases were recorded), the JSON also states explicitly whether that decision was verified for the exported version AT EXPORT
+    // ("verified" only for a digest-bound decision). An export without `approval` renders byte-identically as issued.
+    if (!status.approval) return status;
+    // The snapshot type (exportSnapshot.ts, frozen) is unchanged; the extra key exists only in the rendered JSON.
+    const approval = { ...status.approval, versionStateAtExport: approvalVersionStateAtExport(status.status, status.approval) };
+    return { ...status, approval } as AdaptiveExportGovernanceStatus;
+  }
   const conditions = omitIfNull(status.conditions);
   return { family: "milestone2", kind: status.kind, isOwnerOverride: status.isOwnerOverride, ...(conditions !== undefined ? { conditions } : {}) };
 }
@@ -302,6 +322,22 @@ export function buildAdaptiveResearchJsonExport(record: AdaptiveResearchExportV1
       createdAt: record.createdAt,
       format: "json",
       ...(record.generatedBy ? { generatedBy: record.generatedBy } : {}),
+      // a NEW RENDITION (its re-render did not reproduce the issued hash) says so inside the
+      // file — never on a faithful re-render, which stays byte-identical to the issuance.
+      ...(record.rendition
+        ? {
+            rendition: {
+              // machine-readable distinctions (additive; the established `governance` field keeps its
+              // meaning — the status frozen when the export was issued).
+              kind: "new_rendition",
+              renderedAt: record.rendition.renderedAt,
+              originalFileHash: record.rendition.originalFileHash,
+              governanceStatusBasis: "recorded_at_issuance",
+              currentAuthorization: "not_asserted",
+              notice: "Re-rendered from the stored export snapshot. Not the originally issued file; it does not reproduce the issued file's SHA-256. The governance status in this file is the decision recorded when the export was issued, not a current or version-verified approval.",
+            },
+          }
+        : {}),
     },
     report: {
       runId: record.runId,
@@ -407,6 +443,18 @@ export function canonicalJsonStringify(value: unknown): string {
 export interface RenderedAdaptiveJson {
   bytes: Buffer;
   sha256: string;
+}
+
+/** the version state at export of a recorded legacy decision basis (the same rules as legacyDecisionVersionState). */
+function approvalVersionStateAtExport(
+  status: "approved" | "needs_review" | "blocked" | null,
+  approval: { decidedBy: string; versionBinding: string | null }
+): "verified" | "superseded" | "unverified" | null {
+  if (status !== "approved" && status !== "blocked") return null;
+  if (approval.decidedBy === "human_earlier_version") return "superseded";
+  if (approval.decidedBy === "human") return approval.versionBinding === "current" ? "verified" : approval.versionBinding === "not_current" ? "superseded" : "unverified";
+  if (approval.decidedBy === "policy") return approval.versionBinding === null ? "verified" : approval.versionBinding === "not_current" ? "superseded" : "unverified";
+  return "unverified";
 }
 
 /**

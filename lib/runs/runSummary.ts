@@ -14,6 +14,7 @@
  * extraction.
  */
 
+import { legacyDecisionVersionState, type GovernanceVersionState } from "@/lib/governance/legacyReviewBinding";
 import "server-only";
 import type { ModelId } from "@/lib/types";
 import type { QueryType } from "@/lib/adaptiveSchema/types";
@@ -39,6 +40,8 @@ export type RunSummaryBase = {
    */
   synthesisConsensusWithheld?: ConsensusScoreWithheldReason;
   governanceStatus?: "approved" | "needs_review" | "blocked";
+  /** whether that status covers the current report version; absent = unverified (never an approval). */
+  governanceVersionState?: GovernanceVersionState;
   hasAdaptiveOutput?: boolean;
   adaptiveSchemaId?: QueryType;
 };
@@ -85,6 +88,7 @@ export function toRunSummaryBase(id: string, data: Record<string, unknown>): Run
   const withheld = storedScore === undefined ? undefined : consensusScoreWithheldReason(storedRunConsensusIndependence(data));
   const synthesisConsensusScore = withheld ? undefined : storedScore;
 
+  const versionState = legacyDecisionVersionState(data);
   const adaptiveOutput = data.adaptiveOutput as { schemaId?: unknown } | undefined;
   const hasAdaptiveOutput = !!adaptiveOutput && typeof adaptiveOutput.schemaId === "string";
 
@@ -99,6 +103,7 @@ export function toRunSummaryBase(id: string, data: Record<string, unknown>): Run
     synthesisConsensusScore,
     ...(withheld ? { synthesisConsensusWithheld: withheld } : {}),
     governanceStatus: normalizeGovernanceStatus(data.governanceStatus),
+    ...(versionState ? { governanceVersionState: versionState } : {}),
     ...(hasAdaptiveOutput ? { hasAdaptiveOutput, adaptiveSchemaId: adaptiveOutput!.schemaId as QueryType } : {}),
   };
 }

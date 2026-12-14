@@ -225,7 +225,9 @@ describe("ReviewGovernanceBody — Part 15 status scenarios", () => {
     const approved = renderBody({
       detail: { family: "legacy", status: "approved", reasons: [], reviewer: { displayName: "Jane Smith" }, reviewedAt: "2026-08-12T09:00:00.000Z" },
     });
-    expect(approved).toMatch(/^(?=.*approved)(?=.*Jane Smith)[\s\S]*$/i);
+    // a legacy detail with no provenance (an older response) is never worded as a plain approval.
+    expect(approved).toMatch(/^(?=.*Approval not verified for this report version)(?=.*Jane Smith)[\s\S]*$/);
+    expect(approved).not.toMatch(/>Approved</);
 
     const needsReview = renderBody({
       detail: { family: "legacy", status: "needs_review", reasons: ["flagged content"], reviewer: null, reviewedAt: null },
@@ -234,7 +236,7 @@ describe("ReviewGovernanceBody — Part 15 status scenarios", () => {
     expect(needsReview).toMatch(/flagged content/);
 
     const blocked = renderBody({ detail: { family: "legacy", status: "blocked", reasons: [], reviewer: null, reviewedAt: null } });
-    expect(blocked).toMatch(/blocked by policy/i);
+    expect(blocked).toMatch(/Blocked — basis not recorded/);
   });
 
   it("loading state: never flashes 'Not configured'", () => {
@@ -451,5 +453,63 @@ describe("ReviewGovernanceSection — privacy and read-only guarantees (source-l
     // regardless of what a future view-model change might add to the DTO.
     expect(source).not.toMatch(/\.comment\b/);
     expect(source).not.toMatch(/overrideJustification/);
+  });
+});
+
+describe("legacy review card wording", () => {
+  const legacy = (over: Record<string, unknown>) =>
+    renderBody({ detail: { family: "legacy", status: "approved", reasons: ["Low agreement"], reviewer: { displayName: "Jane Smith" }, reviewedAt: "2026-08-12T09:00:00.000Z", ...over } as any }).replace(/&#x27;/g, "'");
+
+  it("A: a reviewer's approval recorded before version binding says it is not tied to a report version", () => {
+    const h = legacy({ decidedBy: "human", versionBinding: "not_bound", reasonsBinding: "unknown", previous: null });
+    expect(h).toContain("Human approval not tied to a verified report version"); // historical human approval wording
+    expect(h).toContain("Jane Smith");
+  });
+
+  it("B: an automated policy result is never worded as human approval, even when no reviewer name is visible", () => {
+    const h = legacy({ reviewer: null, reviewedAt: null, decidedBy: "policy", versionBinding: null, reasonsBinding: "current", previous: null });
+    expect(h).toContain("Approved by automated policy — no human review");
+    expect(h).not.toMatch(/Approved by a reviewer|Reviewed and approved/);
+  });
+
+  it("C/D: a superseded decision is shown as history for an earlier version, attributed, and the run is not approved", () => {
+    const h = legacy({
+      status: "needs_review",
+      reviewer: null,
+      reviewedAt: null,
+      decidedBy: "none",
+      versionBinding: null,
+      reasonsBinding: "earlier_version",
+      previous: { status: "approved", reason: "revision_submitted", reviewer: { displayName: "Jane Smith" }, reviewedAt: "2026-08-12T09:00:00.000Z" },
+    });
+    expect(h).toContain("Needs review");
+    expect(h).toContain("Approval recorded for an earlier version — superseded because the owner submitted a revised version.");
+    expect(h).toContain("Reviewer: Jane Smith.");
+    expect(h).toContain("These policy reasons were evaluated against an earlier version of this report");
+    expect(h).not.toMatch(/Approved by/);
+  });
+
+  it("a reviewer's decision on changed content names the earlier version next to the reviewer", () => {
+    const h = legacy({ decidedBy: "human", versionBinding: "not_current", reasonsBinding: "earlier_version", previous: null });
+    expect(h).toContain("A reviewer's approval of an earlier version — not approved for this version");
+    expect(h).toContain("(decision recorded for an earlier version)");
+  });
+
+  it("a bound reviewer approval reads as approved for this version, with no notes", () => {
+    const h = legacy({ decidedBy: "human", versionBinding: "current", reasonsBinding: "current", previous: null });
+    expect(h).toContain("Approved by a reviewer for this report version");
+    expect(h).not.toContain("not tied");
+    expect(h).not.toContain("earlier version");
+  });
+
+  it("a reviewer's block is never called a policy block", () => {
+    const h = legacy({ status: "blocked", decidedBy: "human", versionBinding: "current", reasonsBinding: "current", previous: null });
+    expect(h).toContain("Blocked by a reviewer");
+    expect(h).not.toMatch(/Blocked by policy/);
+  });
+
+  it("the collapsed summary line uses the same legacy wording as the card", () => {
+    const h = legacy({ status: "approved", reviewer: null, decidedBy: "policy", versionBinding: null, reasonsBinding: "current", previous: null });
+    expect(h).toMatch(/Review &amp; Governance — Approved by automated policy — no human review/);
   });
 });

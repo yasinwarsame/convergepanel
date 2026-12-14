@@ -196,6 +196,8 @@ describe("2. the dual-record invariant's assumptions are pinned", () => {
       "lib/governance/adaptiveReviewDetail.ts": 2,
       "lib/governance/adaptiveRunAccess.ts": 1,
       "lib/governance/evaluateAdaptiveGovernance.ts": 7,
+      // read-only presence check — a Milestone-2 run (governanceRecord present) takes no legacy decision.
+      "lib/governance/legacyReviewBinding.ts": 1,
       "lib/governance/personalReviewInbox.ts": 3,
       "lib/governance/reportReview.ts": 3,
       // Order A: names governanceRecord once, in the content boundary's EXCLUSION list (never read or written).

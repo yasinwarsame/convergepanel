@@ -67,6 +67,7 @@ jest.mock("@/lib/env", () => ({ WORKSPACES_ENABLED: true }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/governance/review/route";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 
 function validWorkspace(ownerUid: string, overrides: Record<string, unknown> = {}) {
   return {
@@ -85,9 +86,12 @@ function buildRequest(runId: string, collection = "runs", action = "approved") {
   return new NextRequest("http://localhost/api/governance/review", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ runId, collection, action }),
+    // A research decision names the report version the reviewer was shown (computed from the stored run).
+    body: JSON.stringify({ runId, collection, action, ...(collection === "runs" ? { reviewedContent: legacyReviewedContent(runDocs.get(runId)) } : {}) }),
   });
 }
+/** A settled legacy report (the only kind that takes a legacy decision). */
+const SETTLED = { status: "complete", synthesizedStructuredReport: { executiveSummary: "r" } };
 
 beforeEach(() => {
   runDocs.clear();
@@ -99,7 +103,7 @@ beforeEach(() => {
 
 describe("POST /api/governance/review — Workspace integrity", () => {
   it("legacy run (workspaceId absent) -> proceeds, no Workspace lookup", async () => {
-    runDocs.set("run-1", { userId: "owner-a", question: "q", governanceStatus: "needs_review" });
+    runDocs.set("run-1", { userId: "owner-a", question: "q", governanceStatus: "needs_review", ...SETTLED });
     const res = await POST(buildRequest("run-1"));
     expect(res.status).toBe(200);
     expect(mockedGetWorkspace).not.toHaveBeenCalled();
@@ -107,13 +111,13 @@ describe("POST /api/governance/review — Workspace integrity", () => {
 
   it("valid bound run -> proceeds", async () => {
     mockedGetWorkspace.mockResolvedValue({ status: "found", workspace: validWorkspace("owner-b") });
-    runDocs.set("run-2", { userId: "owner-b", workspaceId: "personal-owner-b", question: "q", governanceStatus: "needs_review" });
+    runDocs.set("run-2", { userId: "owner-b", workspaceId: "personal-owner-b", question: "q", governanceStatus: "needs_review", ...SETTLED });
     const res = await POST(buildRequest("run-2"));
     expect(res.status).toBe(200);
   });
 
   it("invalid bound run -> 404, denied, no mutation performed", async () => {
-    runDocs.set("run-3", { userId: "owner-c", workspaceId: "personal-owner-c", question: "q", governanceStatus: "needs_review" });
+    runDocs.set("run-3", { userId: "owner-c", workspaceId: "personal-owner-c", question: "q", governanceStatus: "needs_review", ...SETTLED });
     const res = await POST(buildRequest("run-3"));
     expect(res.status).toBe(404);
     expect(runDocs.get("run-3")?.governanceStatus).toBe("needs_review"); // unchanged

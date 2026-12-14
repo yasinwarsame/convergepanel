@@ -37,7 +37,7 @@ function fakeAssociation(overrides: Partial<UseRunProjectAssociationResult> = {}
 }
 
 const RUN_A: ProjectRunSummary = { id: "run-a", at: "2026-08-01T00:00:00.000Z", question: "Question A", selectedModels: ["chatgpt"], projectId: null };
-const RUN_B: ProjectRunSummary = { id: "run-b", at: "2026-08-02T00:00:00.000Z", question: "Question B", selectedModels: ["chatgpt"], projectId: null, governanceStatus: "approved" };
+const RUN_B: ProjectRunSummary = { id: "run-b", at: "2026-08-02T00:00:00.000Z", question: "Question B", selectedModels: ["chatgpt"], projectId: null, governanceStatus: "approved", governanceVersionState: "verified" /* server version state */ };
 
 function render(result: UseUnfiledRunsResult, association: UseRunProjectAssociationResult = fakeAssociation(), onAssigned = jest.fn()): string {
   return renderToStaticMarkup(createElement(UnfiledResearchSection, { result, association, onAssigned }));

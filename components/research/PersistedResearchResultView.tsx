@@ -94,6 +94,7 @@ export default function PersistedResearchResultView({ presentation, onVerifyClai
           synthesisReport={presentation.synthesisReport}
           synthesisConsensusSummary={presentation.synthesisConsensusSummary as never}
           orgGovernanceStatus={presentation.orgGovernanceStatus}
+          orgGovernanceVersionState={presentation.orgGovernanceVersionState}
           teamGovernance={presentation.governance as never}
           readOnlyActions
           readOnlyExecutionTarget={readOnlyExecutionTarget ?? null}

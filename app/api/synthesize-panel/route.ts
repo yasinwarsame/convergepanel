@@ -58,8 +58,10 @@ import { OPENAI_API_KEY, ANTHROPIC_API_KEY } from "@/lib/env";
 import { StructuredSynthesisSchema, StructuredSynthesis } from "@/lib/synthesis/structuredSchema";
 import { buildSynthesisInput } from "@/lib/synthesis/buildSynthesisInput";
 import { adminDb } from "@/lib/firebase/admin";
-import { guardedResearchUpdate } from "@/lib/firestore/researchDeletionBarrier";
 import { Timestamp } from "firebase-admin/firestore";
+import { requirePrivilegedAccess } from "@/lib/admin/privilegedAccess";
+import { hasLegacyHumanDecision, isLegacyRevisionRequested, legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
+import { storeSynthesisRespectingReview } from "@/lib/governance/storeSynthesisRespectingReview";
 import { generateRequestId, getRequestId } from "@/lib/utils/requestId";
 import { createErrorResponse, ERROR_CODES } from "@/lib/api/errorResponse";
 import { extractOpenAIText, isPartialResponse } from "@/lib/openai/extractResponse";
@@ -509,7 +511,15 @@ export async function POST(req: NextRequest) {
   }
 
   // If we have a runId and a request is already in flight, check cache then await existing promise and clone response
-  if (runId) {
+  // A revision or a forced regeneration is a distinct request: it never joins (and is never answered by) another request's
+  // in-flight synthesis, whose result would not be the requested new version.
+  // A forced request is distinct only for a server-verified SYSTEM_ADMIN (checked again, with the actor match, below):
+  // an unprivileged forceRegenerate flag must not buy a separate generation.
+  const forceRequested = body?.forceRegenerate === true || req.nextUrl.searchParams.get("forceRegenerate") === "true";
+  const distinctGeneration =
+    body?.submitRevision === true ||
+    (forceRequested && (await requirePrivilegedAccess(req, "SYSTEM_ADMIN", { route: "POST /api/synthesize-panel (forceRegenerate)" })).ok);
+  if (runId && !distinctGeneration) {
     const existing = inFlightSynthesis.get(runId);
     if (existing) {
       logger.debug(`[${requestId}] [synthesize-panel] Request already in progress for runId: ${runId}, checking cache then awaiting existing promise`, { requestId, runId });
@@ -580,7 +590,9 @@ export async function POST(req: NextRequest) {
 
   // Wrap the entire handler in getOrCreateSynthesisPromise for deduplication
   // Body is already parsed above and will be reused
-  return getOrCreateSynthesisPromise(runId || requestId, async () => {
+  // A distinct generation (revision / forced) is keyed by its own request id, so it neither joins nor is joined by another
+  // request's in-flight synthesis.
+  return getOrCreateSynthesisPromise(distinctGeneration ? `${runId}::${requestId}` : runId || requestId, async () => {
     // Body is already parsed above - reuse it (Next.js request body can only be read once)
 
     // Define timing variables at handler scope (safe for all code paths)
@@ -940,17 +952,38 @@ export async function POST(req: NextRequest) {
     // Parse forceRegenerate flag (from body or query params) - admin/dev only
     const forceRegenerate = body?.forceRegenerate === true || 
                            req.nextUrl.searchParams.get("forceRegenerate") === "true";
-    const isAdminOrDev = process.env.NEXT_PUBLIC_DEBUG === "true" || process.env.NODE_ENV !== "production";
-    const shouldForceRegenerate = forceRegenerate && isAdminOrDev;
+    // Forced regeneration replaces stored report content (and supersedes any human decision on it), so it requires a
+    // server-verified SYSTEM_ADMIN. No environment or debug flag grants it.
+    let shouldForceRegenerate = false;
+    if (forceRegenerate) {
+      const privileged = await requirePrivilegedAccess(req, "SYSTEM_ADMIN", { route: "POST /api/synthesize-panel (forceRegenerate)" });
+      // The privileged principal must be the requester this route already authorized as the run's owner.
+      shouldForceRegenerate = privileged.ok && privileged.actor.uid === uid;
+    }
+
+    // Revision after "changes requested": the run's owner (authorized above) explicitly submits a newly generated version.
+    // Accepted only while the current human decision asks for changes; never over an approval or a block. The new
+    // version supersedes that decision (kept as history) and waits for a new human decision. Re-checked in the write
+    // transaction below.
+    const submitRevision = body?.submitRevision === true;
+    if (submitRevision && !isLegacyRevisionRequested(runDataForAdaptiveCheck)) {
+      return NextResponse.json(
+        { ok: false, error: { code: "revision_not_requested", message: "A revised version can only be submitted after a reviewer requests changes." } },
+        { status: 409 }
+      );
+    }
     
     // Validate cache with input hash (skip if forceRegenerate is true for admin/dev)
-    if (runId && adminDb && inputHash && !shouldForceRegenerate) {
+    if (runId && adminDb && inputHash && !shouldForceRegenerate && !submitRevision) {
       try {
         const runDoc = await adminDb.collection("runs").doc(runId).get();
         if (runDoc.exists) {
           const data = runDoc.data();
           const cachedHash = data?.synthesisInputHash;
-          if (data?.synthesizedStructuredReport && data?.schemaVersion === 1 && cachedHash === inputHash) {
+          // A stored report that carries a human decision is returned as stored: new content would not be covered by that
+          // decision. (The write below re-checks this inside its transaction.)
+          const reviewHeld = hasLegacyHumanDecision(data as Record<string, unknown> | undefined);
+          if (data?.synthesizedStructuredReport && data?.schemaVersion === 1 && (cachedHash === inputHash || reviewHeld)) {
             // Cache hit with matching input hash - return immediately
             logger.info(`[${requestId}] [synthesize-panel] Cache hit - returning cached synthesis`, {
               requestId,
@@ -968,6 +1001,7 @@ export async function POST(req: NextRequest) {
                   schemaVersion: 1,
                   synthesizedBy: data.synthesizedBy || "gpt-5.1",
                   cached: true,
+                  ...(cachedHash !== inputHash && reviewHeld ? { reviewHeld: true } : {}),
                   ...(data?.synthesisConsensusSummary
                     ? { consensusSummary: data.synthesisConsensusSummary }
                     : {}),
@@ -2075,6 +2109,13 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
     // Mark serialization start
     timing.serializationStart = Date.now();
     
+    // Set when the stored report carries a human decision and this request may not replace it: the stored report is
+    // returned instead of the newly generated one.
+    let heldRun: Record<string, unknown> | null = null;
+    // Set when the store failed on a run that carries a human decision but has no stored report to return.
+    let decidedWithoutStoredReport = false;
+    // Set when the store itself failed (as opposed to being held by a human decision).
+    let storeFailed = false;
     // Store in Firestore if runId is provided (with input hash for cache validation)
     if (runId && adminDb) {
       try {
@@ -2082,7 +2123,7 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
         
         // Research deletion integrity (review round 2, M-2): the synthesis (written after the model call) lands only on a run
         // whose deletion has not started. A refusal is handled like any other failed store below.
-        await guardedResearchUpdate(adminDb, runId, adminDb.collection("runs").doc(runId), {
+        const synthesisFields = {
           synthesizedStructuredReport: enrichedSynthesis,
           schemaVersion: 1,
           synthesizedAt: Timestamp.now(),
@@ -2101,10 +2142,16 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
             finishReason: finishReason || null,
             cached: false,
           },
-        });
+        };
+        // Approval integrity: the human-decision check and the write are one transaction (with the deletion barrier), so a
+        // decision committed before this write is always seen. Content that a human decision was made on is replaced only by
+        // a SYSTEM_ADMIN forced regeneration, and then the decision is superseded in the same transaction — new content
+        // never inherits it. First content written after a decision with no report likewise supersedes that decision.
+        const outcome = await storeSynthesisRespectingReview(adminDb, runId, synthesisFields, { forced: shouldForceRegenerate, revision: submitRevision });
+        if (outcome.kind === "held") heldRun = outcome.current;
 
-        const refreshed = await adminDb.collection("runs").doc(runId).get();
-        const postSynthData = refreshed.data() as Record<string, unknown> | undefined;
+        const refreshed = outcome.kind === "held" ? null : await adminDb.collection("runs").doc(runId).get();
+        const postSynthData = refreshed ? (refreshed.data() as Record<string, unknown> | undefined) : undefined;
         if (postSynthData) {
           const governanceInput = governanceInputFromResearchRun(postSynthData);
           const syn = postSynthData.synthesisConsensusSummary as Record<string, unknown> | undefined;
@@ -2122,6 +2169,10 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
             collection: "runs",
             input: governanceInput,
             ownerUid: uid,
+            // the reasons are bound to exactly the content this input was derived from (the same read).
+            evaluatedContent: legacyReviewedContent(postSynthData),
+            // the revision check when the content cannot be fingerprinted.
+            evaluatedUpdateTime: refreshed?.updateTime ?? null,
           }).catch((err) => console.error("[governance] Research evaluation failed:", err));
         }
 
@@ -2146,7 +2197,8 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
           });
         }
         // Production: minimal logging (info level)
-        logger.info(`[${requestId}] [synthesize-panel] Stored structured synthesis in Firestore`, { 
+        if (heldRun) logger.info(`[${requestId}] [synthesize-panel] Stored report carries a human decision; new synthesis not stored`, { requestId, runId });
+        else logger.info(`[${requestId}] [synthesize-panel] Stored structured synthesis in Firestore`, { 
           requestId,
           runId,
           inputHash,
@@ -2158,9 +2210,53 @@ IMMEDIATE OUTPUT: Begin your response with the opening brace { immediately. Do n
           requestId,
           error: firestoreError?.message || firestoreError,
         });
+        storeFailed = true;
+        // A run that carries a human decision is shown with its stored report, never with unstored new content.
+        try {
+          const after = (await adminDb.collection("runs").doc(runId).get()).data() as Record<string, unknown> | undefined;
+          if (after && hasLegacyHumanDecision(after)) {
+            if (after.synthesizedStructuredReport) heldRun = after;
+            else decidedWithoutStoredReport = true;
+          }
+        } catch {
+          /* fall through: the new report is returned as before */
+        }
         // Don't fail the request if Firestore write fails - still return the report
         // This ensures users get their synthesis even if caching fails
       }
+    }
+
+    if (decidedWithoutStoredReport || (submitRevision && storeFailed)) {
+      // Never present unstored content next to a recorded human decision.
+      return NextResponse.json(
+        { ok: false, error: { code: "synthesis_not_stored", message: "The synthesis could not be saved. Please try again." } },
+        { status: 503 }
+      );
+    }
+    if (heldRun && submitRevision) {
+      // A reviewer recorded a decision while the revision was being generated: the revision was not saved.
+      return NextResponse.json(
+        { ok: false, error: { code: "review_changed", message: "A reviewer decided on this report while your revision was being prepared. It was not saved." } },
+        { status: 409 }
+      );
+    }
+    if (heldRun) {
+      // The stored report (with its human decision) is returned unchanged; no new projection or evaluation is made.
+      return NextResponse.json(
+        mergeGovernanceIntoBody(
+          {
+            ok: true,
+            report: heldRun.synthesizedStructuredReport,
+            schemaVersion: 1,
+            synthesizedBy: heldRun.synthesizedBy || "gpt-5.1",
+            cached: true,
+            reviewHeld: true,
+            ...(heldRun.synthesisConsensusSummary ? { consensusSummary: heldRun.synthesisConsensusSummary } : {}),
+            ...(heldRun.synthesisConsensusAudit ? { auditBundle: heldRun.synthesisConsensusAudit } : {}),
+          },
+          governanceFromRunDoc(heldRun)
+        )
+      );
     }
 
     // Return structured JSON response

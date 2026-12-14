@@ -85,7 +85,7 @@ export function TeamClaimListRow({ workspaceId, item, showProject }: TeamClaimLi
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className={verdictBadgeClass(item.verdict)}>{teamClaimVerdictLabel(item.verdict)}</span>
-          {item.governanceStatus ? <GovernanceChip status={item.governanceStatus} /> : null}
+          {item.governanceStatus ? <GovernanceChip status={item.governanceStatus} singleVersionRecord /> : null}
           {created !== null && (
             <span className="text-xs text-cp-faint" data-testid="team-claim-row-created">
               {created}

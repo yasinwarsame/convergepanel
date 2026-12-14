@@ -57,6 +57,12 @@ import * as REVIEW from "@/app/api/governance/review/route";
 import * as REVIEWER from "@/app/api/governance/reviewer/route";
 import * as VIS from "@/lib/governance/governanceVisibleUserIds";
 import * as AUTHCHECK from "@/lib/governance/authCheck";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
+/** The reference the queue would have shown for a stored research run (well-formed even when absent). */
+function shownContentOf(doc: Record<string, unknown> | undefined): Record<string, unknown> {
+  return { reviewedContent: doc ? legacyReviewedContent(doc) : { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "f".repeat(64) } };
+}
+
 
 installPrivilegedHarness();
 
@@ -82,14 +88,14 @@ const ROUTES: Route[] = [
   { name: "GET /api/governance/policy", call: (c) => POLICY.GET(get("/api/governance/policy", c)) },
   { name: "GET /api/governance/audit", call: (c) => AUDIT.GET(get("/api/governance/audit", c)) },
   { name: "GET /api/governance/queue", call: (c) => QUEUE.GET(get("/api/governance/queue?status=all", c)) },
-  { name: "POST /api/governance/review", call: (c) => REVIEW.POST(postJson("/api/governance/review", c, { runId: "run-a", collection: "runs", action: "approved" })) },
+  { name: "POST /api/governance/review", call: (c) => REVIEW.POST(postJson("/api/governance/review", c, { runId: "run-a", collection: "runs", action: "approved", ...shownContentOf(dbStore.get("runs/run-a")) })) },
   { name: "GET /api/governance/reviewer", call: (c) => REVIEWER.GET(get("/api/governance/reviewer", c)) },
   { name: "POST /api/governance/reviewer", call: (c) => REVIEWER.POST(postJson("/api/governance/reviewer", c, { action: "toggle_reviewer", enabled: true })) },
 ];
 
 const auditDrill = (c: Credentials, runId: string) => AUDIT.GET(get(`/api/governance/audit?runId=${runId}&collection=runs`, c));
 const review = (c: Credentials, runId: string) =>
-  REVIEW.POST(postJson("/api/governance/review", c, { runId, collection: "runs", action: "approved" }));
+  REVIEW.POST(postJson("/api/governance/review", c, { runId, collection: "runs", action: "approved", ...shownContentOf(dbStore.get(`runs/${runId}`)) }));
 
 function seedWorld() {
   dbStore.set(`users/${OWNER_A}`, { email: "owner-a@test-invented.example", governanceReviewerUid: REVIEWER_UID, governanceReviewerEmail: EMAILS.outsider });
@@ -97,7 +103,7 @@ function seedWorld() {
   dbStore.set(`users/${REVIEWER_UID}`, { email: EMAILS.outsider });
   for (const [id, owner] of [["run-a", OWNER_A], ["run-b", OWNER_B]] as const) {
     dbStore.set(`runs/${id}`, {
-      userId: owner, uid: owner, question: `q-${id}`, status: "complete", governanceStatus: "needs_review",
+      userId: owner, uid: owner, question: `q-${id}`, status: "complete", governanceStatus: "needs_review", synthesizedStructuredReport: { executiveSummary: `r-${id}` },
       createdAt: NOW_ISO, updatedAt: NOW_ISO, consensusScore: 50, results: [],
     });
   }
@@ -525,7 +531,7 @@ describe("F-3 — scope is evaluated for the authenticated uid, never a request-
 
   it("review POST: body identity fields are ignored; evaluated for A; foreign run refused, nothing written", async () => {
     const a = signInAs("ordinary", A);
-    const res = await REVIEW.POST(postJson("/api/governance/review", { bearer: a.bearer }, { runId: "run-b", collection: "runs", action: "approved", uid: GOV_UID, userId: GOV_UID, actorUid: GOV_UID, reviewerUid: GOV_UID }));
+    const res = await REVIEW.POST(postJson("/api/governance/review", { bearer: a.bearer }, { runId: "run-b", collection: "runs", action: "approved", ...shownContentOf(dbStore.get("runs/run-b")), uid: GOV_UID, userId: GOV_UID, actorUid: GOV_UID, reviewerUid: GOV_UID }));
     expect([403, 404]).toContain(res.status);
     expect(vis.mock.calls).toEqual([[REVIEWER_UID]]);
     expect(dbWrites().some((w) => w.path.startsWith("runs/run-b"))).toBe(false);

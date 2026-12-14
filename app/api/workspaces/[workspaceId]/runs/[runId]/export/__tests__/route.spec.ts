@@ -826,12 +826,35 @@ describe("the LEGACY schema family", () => {
     expect(record.schemaFamily).toBe("legacy");
     expect(record.schemaId).toBe("procedural");
     expect((record.exportMetadata as Record<string, unknown>).exportedSections).toEqual(["reportSnapshot.legacy"]);
-    expect(record.governanceStatusAtExport).toEqual({ family: "legacy", status: "approved" });
+    // the decision basis is frozen with the status (no reviewer fields on this run: an automated policy result).
+    // an automated approval with no recorded evaluated digest is exported as "version not verified" (not_bound).
+    expect(record.governanceStatusAtExport).toEqual({ family: "legacy", status: "approved", approval: { decidedBy: "policy", versionBinding: "not_bound" } });
     // No private governance data can appear: this branch reads no governance record.
     const blob = JSON.stringify(record);
     for (const needle of ["reviewerId", "reviewerName", "overrideJustification"]) {
       expect(blob).not.toContain(needle);
     }
+  });
+
+  it("a reviewer's approval bound to the exported content is frozen as such, with the report content fingerprint", async () => {
+    const { bindLegacyReviewFields, legacyReviewedContent } = jest.requireActual("@/lib/governance/legacyReviewBinding");
+    const base = legacyRun("approved");
+    const decided = { ...base, governanceReviewedBy: "rev-1", governanceReviewedAt: "2026-11-01T00:00:00.000Z", ...bindLegacyReviewFields(base) };
+    runDocs.set(RUN, decided);
+    const r = await submit();
+    expect(r.status).toBe(200);
+    const record = (mockedCreateRecord.mock.calls[0][0] as { record: Record<string, unknown> }).record;
+    expect(record.governanceStatusAtExport).toEqual({ family: "legacy", status: "approved", approval: { decidedBy: "human", versionBinding: "current" } });
+    expect(record.reportContentAtExport).toEqual(legacyReviewedContent(decided));
+    expect(JSON.stringify(record)).not.toContain("rev-1");
+  });
+
+  it("a reviewer's approval recorded before binding is frozen as not bound (never as current)", async () => {
+    runDocs.set(RUN, { ...legacyRun("approved"), governanceReviewedBy: "rev-1", governanceReviewedAt: "2026-10-01T00:00:00.000Z" });
+    const r = await submit();
+    expect(r.status).toBe(200);
+    const record = (mockedCreateRecord.mock.calls[0][0] as { record: Record<string, unknown> }).record;
+    expect(record.governanceStatusAtExport).toEqual({ family: "legacy", status: "approved", approval: { decidedBy: "human", versionBinding: "not_bound" } });
   });
 
   it("DENIED: a legacy run whose governance is blocked is never exportable", async () => {

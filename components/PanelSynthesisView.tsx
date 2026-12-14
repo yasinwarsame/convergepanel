@@ -61,6 +61,7 @@ import {
   type SourceCoverageForCopy,
 } from "@/lib/ui/copyFormats";
 import { fetchWithTimeout, FetchError } from "@/lib/client/fetchWithTimeout";
+import { revisionSynthesisRequestBody } from "@/lib/governance/reviewRequestBodies";
 import { useAuth } from "@/components/AuthProvider";
 import {
   computeVerificationGate,
@@ -91,7 +92,9 @@ import {
   rollupPolicyConsensusSummary,
   type SynthesisConsensusSummaryDetail,
 } from "@/lib/verification/consensusScoring";
+import { isGovernanceVersionState, type GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import { GovernanceBadge } from "@/components/GovernanceBadge";
+import type { LegacyReviewBinding } from "@/lib/governance/legacyReviewBinding";
 import { VerificationActions } from "@/components/VerificationActions";
 import { downloadTextFile, generateVerificationMemo } from "@/lib/verification/generateMemo";
 
@@ -120,6 +123,8 @@ interface PanelSynthesisViewProps {
   preGeneratedError?: string | null;
   synthesizedReport?: SynthesizedReport | null; // The main synthesized report with consensusAnalysis (for cluster data)
   orgGovernanceStatus?: "approved" | "needs_review" | "blocked" | null;
+  /** the server's version state for that status; absent = unverified (never shown as an approval). */
+  orgGovernanceVersionState?: GovernanceVersionState | null;
 }
 
 interface SynthesisState {
@@ -780,6 +785,7 @@ export default function PanelSynthesisView({
   preGeneratedError = null,
   synthesizedReport = null,
   orgGovernanceStatus = null,
+  orgGovernanceVersionState = null,
 }: PanelSynthesisViewProps) {
   const { user, authReady } = useAuth();
   const [liveGov, setLiveGov] = useState<{
@@ -788,13 +794,23 @@ export default function PanelSynthesisView({
     reviewerEmail: string | null;
     reviewedAt: string | null;
     comment: string | null;
+    /** who decided, from the server's governance read only; null = unknown. */
+    decidedBy?: "human" | "human_earlier_version" | "policy" | "none" | null;
+    decisionVersion?: "current" | "not_bound" | "not_current" | null;
+    /** server-established; null/absent = unverified. */
+    versionState?: GovernanceVersionState | null;
+    reviewBinding?: LegacyReviewBinding | null;
+    /** Loaded from the owner-only governance read: the viewer owns this run. */
+    ownerRead?: boolean;
   }>({
     status: orgGovernanceStatus ?? null,
+    versionState: orgGovernanceVersionState ?? null,
     reviewedByUid: null,
     reviewerEmail: null,
     reviewedAt: null,
     comment: null,
   });
+  const [govReload, setGovReload] = useState(0);
   const [synthesisState, setSynthesisState] = useState<SynthesisState>({
     status: "idle",
     report: null,
@@ -878,12 +894,13 @@ export default function PanelSynthesisView({
   useEffect(() => {
     setLiveGov({
       status: orgGovernanceStatus ?? null,
+      versionState: orgGovernanceVersionState ?? null,
       reviewedByUid: null,
       reviewerEmail: null,
       reviewedAt: null,
       comment: null,
     });
-  }, [runId, orgGovernanceStatus]);
+  }, [runId, orgGovernanceStatus, orgGovernanceVersionState]);
 
   useEffect(() => {
     const rid = runId?.trim();
@@ -906,6 +923,10 @@ export default function PanelSynthesisView({
           governanceReviewerEmail?: string | null;
           governanceReviewedAt?: string | null;
           governanceReviewComment?: string | null;
+          governanceDecidedBy?: string | null;
+          governanceDecisionVersion?: string | null;
+          governanceVersionState?: string | null;
+          governanceReviewBinding?: LegacyReviewBinding | null;
         };
         if (cancelled || !body?.ok) return;
         const gs = body.governanceStatus;
@@ -916,6 +937,11 @@ export default function PanelSynthesisView({
           reviewerEmail: body.governanceReviewerEmail ?? null,
           reviewedAt: body.governanceReviewedAt ?? null,
           comment: body.governanceReviewComment ?? null,
+          decidedBy: (body.governanceDecidedBy === "human" || body.governanceDecidedBy === "human_earlier_version" || body.governanceDecidedBy === "policy" || body.governanceDecidedBy === "none" ? body.governanceDecidedBy : null),
+          decisionVersion: (body.governanceDecisionVersion === "current" || body.governanceDecisionVersion === "not_bound" || body.governanceDecisionVersion === "not_current" ? body.governanceDecisionVersion : null),
+          reviewBinding: body.governanceReviewBinding ?? null,
+          versionState: isGovernanceVersionState(body.governanceVersionState) ? body.governanceVersionState : null,
+          ownerRead: true,
         });
       } catch {
         /* keep props */
@@ -924,7 +950,57 @@ export default function PanelSynthesisView({
     return () => {
       cancelled = true;
     };
-  }, [runId, user, authReady]);
+  }, [runId, user, authReady, govReload]);
+
+  // a stored synthesis is new report content, which the server may have superseded a decision for — re-read
+  // the governance state rather than keep presenting the decision loaded before it.
+  useEffect(() => {
+    if (synthesisState.status !== "success") return;
+    // Until the re-read answers (and if it fails), the earlier version state does not describe the new content.
+    setLiveGov((g) => ({ ...g, versionState: null }));
+    setGovReload((k) => k + 1);
+  }, [synthesisState.status, synthesisState.report]);
+
+  // Owner action after a reviewer requested changes: generate and submit a revised version. The server accepts it only
+  // while the current decision asks for changes; the new version then needs a new review. The current report stays
+  // shown if the submission fails.
+  const [revision, setRevision] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const submitRevision = useCallback(async () => {
+    const rid = runId?.trim();
+    if (!rid || !user || revision.busy) return;
+    const okResults = results.filter((r) => isUsableResult(r) && getModelText(r).trim().length > 0);
+    if (okResults.length < 2) {
+      setRevision({ busy: false, error: "A revised version needs at least 2 successful model responses." });
+      return;
+    }
+    setRevision({ busy: true, error: null });
+    try {
+      const { prepareAuthedHeaders } = await import("@/lib/client/authedFetch");
+      const headers = await prepareAuthedHeaders(user, new Headers({ "Content-Type": "application/json" }));
+      const res = await fetchWithTimeout(
+        "/api/synthesize-panel",
+        {
+          method: "POST",
+          headers,
+          credentials: "include",
+          body: JSON.stringify(revisionSynthesisRequestBody(rid, question, okResults.map((r) => ({ modelId: r.modelId, text: getModelText(r) })))),
+        },
+        SYNTHESIS_TIMEOUT_MS
+      );
+      const data = (await res.json().catch(() => null)) as { ok?: boolean; report?: unknown; consensusSummary?: unknown; reviewHeld?: boolean; error?: { message?: string } } | null;
+      // A held response returns the stored version: the revision was NOT saved.
+      if (!res.ok || !data?.ok || !data.report || data.reviewHeld === true) {
+        setRevision({ busy: false, error: data?.error?.message || "The revised version could not be submitted. Please try again." });
+        setGovReload((k) => k + 1);
+        return;
+      }
+      setSynthesisState({ status: "success", report: data.report as SynthesisState["report"], error: null, consensusSummary: (data.consensusSummary as SynthesisState["consensusSummary"]) ?? null });
+      setRevision({ busy: false, error: null });
+      setGovReload((k) => k + 1);
+    } catch {
+      setRevision({ busy: false, error: "The revised version could not be submitted. Please try again." });
+    }
+  }, [runId, user, revision.busy, results, question]);
 
   // Generate synthesis report on demand (e.g., when user clicks "Regenerate Synthesis")
   // Wrapped in useCallback to prevent infinite loops in useEffect
@@ -2221,7 +2297,13 @@ export default function PanelSynthesisView({
                 reviewedAt={liveGov.reviewedAt ?? undefined}
                 reviewComment={liveGov.comment ?? undefined}
                 reviewerEmail={liveGov.reviewerEmail ?? undefined}
+                decidedBy={liveGov.decidedBy ?? null}
+                decisionVersion={liveGov.decisionVersion ?? null}
+                versionState={liveGov.versionState ?? null}
+                reviewBinding={liveGov.reviewBinding ?? null}
                 viewerEmail={user?.email ?? undefined}
+                onSubmitRevision={liveGov.ownerRead ? () => void submitRevision() : undefined}
+                revisionState={revision}
               />
             </div>
           ) : null}

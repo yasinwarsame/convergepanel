@@ -36,7 +36,8 @@ type AuditAction =
   | "adaptive_review_panel_owner_overridden"
   | "adaptive_export_generated"
   | "adaptive_export_generation_failed"
-  | "adaptive_export_regenerated";
+  | "adaptive_export_regenerated"
+  | "automated_status_superseded";
 
 type AuditEvent = {
   id: string;
@@ -57,10 +58,15 @@ type AuditEvent = {
   runOwnerEmail?: string;
   question?: string;
   consensusScore?: number | null;
+  /** An automated evaluation that was recorded but did NOT change the run's status, and why. */
+  applied?: false;
+  notAppliedReason?: string;
 };
 
 const GOVERNANCE_ACTIONS = new Set<string>([
   "evaluated",
+  // an automated status that new report content superseded (approved -> needs_review; a block kept as a hold).
+  "automated_status_superseded",
   "approved",
   "blocked",
   "changes_requested",
@@ -95,6 +101,7 @@ const GOVERNANCE_ACTIONS = new Set<string>([
 
 /** Shown in the governance Audit Log tab (human decisions + policy; no system evaluations). */
 const AUDIT_LOG_DISPLAY_ACTIONS = new Set<string>([
+  "automated_status_superseded",
   "approved",
   "blocked",
   "changes_requested",
@@ -143,6 +150,9 @@ function normalizeAuditEvent(id: string, raw: Record<string, unknown>): AuditEve
     ...(typeof raw.runOwnerEmail === "string" ? { runOwnerEmail: raw.runOwnerEmail } : {}),
     ...(typeof raw.question === "string" ? { question: raw.question } : {}),
     ...(consensusScore !== undefined ? { consensusScore } : {}),
+    // A not-applied evaluation stays marked as such, never projected as if it had set the status.
+    ...(raw.applied === false ? { applied: false as const } : {}),
+    ...(raw.applied === false && typeof raw.notAppliedReason === "string" ? { notAppliedReason: raw.notAppliedReason } : {}),
   };
 }
 
@@ -159,10 +169,45 @@ function filterAuditLogDisplayEvents(events: AuditEvent[]): AuditEvent[] {
   return events.filter((e) => AUDIT_LOG_DISPLAY_ACTIONS.has(e.action));
 }
 
-/** Audit tab = this reviewer's own decisions only (not other reviewers on shared runs). */
+/**
+ * system-generated governance events an authorised governance viewer may see, an
+ * explicit allow-list: an automated status superseded by new content. (Automated evaluation rows stay hidden — a
+ * refused evaluation must never read as having set a status — until their audit row records the version evaluated.) It is
+ * shown ONLY on a research run whose trail the viewer may already open (`governanceTrailAccessible`: the run's owner, a
+ * reviewer that owner currently assigns, or a governance administrator) — the same rule the drilldown enforces — and
+ * never carries a comment. Every other row stays limited to the viewer's own actions; other reviewers' decisions and
+ * comments remain invisible.
+ */
+const SYSTEM_AUDIT_VISIBLE_ACTIONS: ReadonlySet<string> = new Set(["automated_status_superseded"]);
+
+function isAuthorizedSystemEvent(e: AuditEvent): boolean {
+  return e.byUid === "system" && SYSTEM_AUDIT_VISIBLE_ACTIONS.has(e.action) && (e.collection ?? "runs") === "runs";
+}
+
+/** Audit tab = this reviewer's own decisions, plus allow-listed system events (parent access checked separately). */
 function filterEventsToViewerActions(events: AuditEvent[], viewerUid: string): AuditEvent[] {
   if (!viewerUid) return [];
-  return events.filter((e) => e.byUid === viewerUid);
+  return events
+    .filter((e) => e.byUid === viewerUid || isAuthorizedSystemEvent(e))
+    .map((e) => {
+      if (e.byUid !== "system") return e;
+      const { comment: _comment, ...rest } = e;
+      return rest;
+    });
+}
+
+/** Global list: a system event is kept only when the viewer may open its parent run's trail (authoritative owner). */
+function restrictSystemEventsToAccessibleParents(
+  events: AuditEvent[],
+  parentOwners: Map<string, string>,
+  viewerUid: string,
+  visibleUserIds: string[] | null
+): AuditEvent[] {
+  return events.filter((e) => {
+    if (!isAuthorizedSystemEvent(e)) return true;
+    const ownerUid = parentOwners.get(`runs/${(e.runId ?? "").trim()}`);
+    return ownerUid !== undefined && ownerUid !== "" && governanceTrailAccessible({ viewerUid, visibleUserIds, ownerUid });
+  });
 }
 
 /**
@@ -214,6 +259,8 @@ const AUDIT_LOG_SELECT_FIELDS = [
   "runOwnerEmail",
   "question",
   "consensusScore",
+  "applied",
+  "notAppliedReason",
 ] as const;
 
 /**
@@ -841,7 +888,7 @@ export async function GET(request: NextRequest) {
     events = filterEventsToViewerActions(events, resolved.uid);
     events = dedupeGovernanceAuditEvents(events);
     const contained = await excludeOutOfDomainAuditEvents(events);
-    events = contained.events;
+    events = restrictSystemEventsToAccessibleParents(contained.events, contained.parentOwners, resolved.uid, vis.visibleUserIds);
     if (fromParam.trim()) {
       events = events.filter((e) => e.at >= fromParam);
     }

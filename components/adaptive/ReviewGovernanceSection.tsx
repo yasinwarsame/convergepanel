@@ -43,6 +43,7 @@
  * own read-only guarantee.
  */
 
+import { legacyDecisionLabel, legacyPolicyReasonsNote, previousDecisionText } from "@/lib/governance/legacyDecisionLabels";
 import { useEffect, useState } from "react";
 import { ModelId } from "@/lib/types";
 import { useAuth } from "@/components/AuthProvider";
@@ -59,11 +60,6 @@ import { useRunModelProvenance } from "./RunModelProvenanceContext";
 
 const TERMINAL_STATUS_KINDS = new Set(["approved", "approved_with_conditions", "changes_requested", "rejected"]);
 
-const LEGACY_STATUS_LABELS: Record<"approved" | "needs_review" | "blocked", string> = {
-  approved: "Approved",
-  needs_review: "Needs review",
-  blocked: "Blocked by policy",
-};
 
 function formatDatetime(iso: string): string {
   const d = new Date(iso);
@@ -129,12 +125,31 @@ function LegacyReviewCard({ legacy }: { legacy: Extract<ReviewGovernanceViewMode
   return (
     <Card>
       <SectionLabel>Review status</SectionLabel>
-      <p className="text-sm font-medium text-slate-900">{LEGACY_STATUS_LABELS[legacy.status]}</p>
-      {legacy.reviewer && <p className="mt-1 text-xs text-slate-500">Reviewer: {legacy.reviewer.displayName}</p>}
+      {/* with provenance, the shared legacy wording (never "approved" by a reviewer for an automated result, and never
+          an approval not tied to a version without saying so); without it (an older server response) the prior labels. */}
+      <p className="text-sm font-medium text-slate-900">
+        {legacyDecisionLabel(legacy.status, legacy.decidedBy ?? "unrecorded", legacy.decidedBy ? (legacy.versionBinding ?? null) : null, "screen").label}
+      </p>
+      {legacy.reviewer && (
+        <p className="mt-1 text-xs text-slate-500">
+          Reviewer: {legacy.reviewer.displayName}
+          {legacy.versionBinding === "not_current" ? " (decision recorded for an earlier version)" : ""}
+        </p>
+      )}
       {legacy.reviewedAt && <p className="mt-0.5 text-xs text-slate-500">Reviewed {formatDatetime(legacy.reviewedAt)}</p>}
+      {legacy.previous && (
+        <p className="mt-1 text-xs text-slate-500" data-testid="legacy-previous-decision">
+          {previousDecisionText(legacy.previous.status, legacy.previous.reason)}
+          {legacy.previous.reviewer ? ` Reviewer: ${legacy.previous.reviewer.displayName}.` : ""}
+          {legacy.previous.reviewedAt ? ` Decided ${formatDatetime(legacy.previous.reviewedAt)}.` : ""}
+        </p>
+      )}
       {legacy.reasons.length > 0 && (
         <div className="mt-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Reasons</p>
+          {legacy.reasonsBinding && legacyPolicyReasonsNote(legacy.reasonsBinding) && (
+            <p className="mb-1 text-xs text-slate-500" data-testid="legacy-reasons-note">{legacyPolicyReasonsNote(legacy.reasonsBinding)}</p>
+          )}
           <ul className="list-disc list-outside pl-5 space-y-0.5 text-sm text-slate-700">
             {legacy.reasons.map((r, idx) => (
               <li key={idx}>{r}</li>
@@ -399,7 +414,9 @@ function collapsedSummaryLabel(args: {
   if (!detail || detail.family === "not_configured") return `${prefix} — Not configured`;
 
   if (detail.family === "legacy") {
-    const label = LEGACY_STATUS_LABELS[detail.status];
+    // the collapsed line uses the same wording as the card (never "Blocked by policy" for a reviewer's block).
+    // without provenance (an older response) the wording is "not verified", never a plain "Approved".
+    const label = legacyDecisionLabel(detail.status, detail.decidedBy ?? "unrecorded", detail.decidedBy ? (detail.versionBinding ?? null) : null, "screen").label;
     return detail.reviewer ? `${prefix} — ${label} · ${detail.reviewer.displayName}` : `${prefix} — ${label}`;
   }
 

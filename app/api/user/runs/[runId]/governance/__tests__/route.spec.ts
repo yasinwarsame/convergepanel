@@ -236,6 +236,12 @@ describe("GET /api/user/runs/[runId]/governance — family classification", () =
       reasons: ["ok"],
       reviewer: { displayName: "Name-reviewer-9" },
       reviewedAt: "2026-08-12T09:00:00.000Z",
+      // a reviewer's approval recorded before version binding is reported as not tied to a version; the policy
+      // reasons' evaluated version was not recorded; nothing was superseded.
+      decidedBy: "human",
+      versionBinding: "not_bound",
+      reasonsBinding: "unknown",
+      previous: null,
     });
     expect(JSON.stringify(json)).not.toContain("private legacy comment");
   });

@@ -8,6 +8,7 @@
  * It also checks the interleaving where the writer starts BEFORE the deletion and tries to commit AFTER it.
  */
 import { FakeTransactionalFirestore } from "./helpers/fakeTransactionalFirestore";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 
 const db = new FakeTransactionalFirestore();
 jest.mock("@/lib/firebase/admin", () => ({
@@ -88,7 +89,7 @@ const WRITERS: Writer[] = [
   { name: "writeAdaptivePanelOverrideGovernanceEvent", run: () => writeAdaptivePanelOverrideGovernanceEvent({ runId: R, teamId: null, schemaId: "generic", answerShape: "x", finalStatus: "approved", finalDecisionId: "fd2", overrideByUserId: "u2", finalizedAt: "t" } as never), ok: (r) => r.status === "recorded", refused: (r) => r.status === "failed" },
   { name: "createAdaptiveTeamRunProjection", run: () => createAdaptiveTeamRunProjection({ teamId: "team1", runId: R, conclusion: SECRET } as never), ok: (r) => r.status === "created", refused: (r) => r.status === "write_failed" },
   { name: "createAdaptiveExportRecord (Order 6 exception)", run: () => createAdaptiveExportRecord(exportInput()), ok: (r) => r.ok === true && r.reportVersion === 1, refused: (r) => r.ok === false && r.reason === "write_failed" },
-  { name: "evaluateAndStoreGovernance (runs)", run: () => evaluateAndStoreGovernance({ runId: R, collection: "runs", input: { question: SECRET, consensusScore: 40, runType: "research" } as never, ownerUid: "u1" }), ok: (r) => r?.governanceStatus === "needs_review", refused: (r) => r === null },
+  { name: "evaluateAndStoreGovernance (runs)", run: () => evaluateAndStoreGovernance({ runId: R, collection: "runs", input: { question: SECRET, consensusScore: 40, runType: "research" } as never, ownerUid: "u1", evaluatedContent: legacyReviewedContent(db.read(`runs/${R}`) ?? {}) }), ok: (r) => r?.governanceStatus === "needs_review", refused: (r) => r === null },
   {
     name: "applyTeamGovernancePipeline (research run)",
     run: () => applyTeamGovernancePipeline({ uid: "u1", userEmail: "u1@x.test", consensusSummary: {} as never, consensusScore: 90, type: "research", query: SECRET, auditBundle: {} as never, runId: R }),
@@ -141,7 +142,7 @@ describe("normal-run documents are the same documents the writers wrote before",
   });
   it("evaluateAndStoreGovernance writes status + one event (one guarded transaction) and one audit row (its own guarded transaction); question cut to 200, then trimmed, as writeAuditEvent did", async () => {
     seedState("normal");
-    await evaluateAndStoreGovernance({ runId: R, collection: "runs", input: { question: `  ${"q".repeat(300)}  `, consensusScore: 40, runType: "research" } as never, ownerUid: "u1" });
+    await evaluateAndStoreGovernance({ runId: R, collection: "runs", input: { question: `  ${"q".repeat(300)}  `, consensusScore: 40, runType: "research" } as never, ownerUid: "u1", evaluatedContent: legacyReviewedContent(db.read(`runs/${R}`) ?? {}) });
     expect(db.read(`runs/${R}`)).toEqual(expect.objectContaining({ governanceStatus: "needs_review", governanceReasons: ["low consensus"] }));
     expect(db.paths(`runs/${R}/governanceEvents/`)).toHaveLength(1);
     const rows = db.paths("admin_audit_logs/");

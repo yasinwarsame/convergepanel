@@ -46,6 +46,7 @@ import { resolveGovernanceRequestUser } from "@/lib/governance/authCheck";
 import { governanceAuthDenialResponse } from "@/lib/governance/governanceAuthDenial";
 import { createRunWorkspaceIntegrityBatch } from "@/lib/workspaces/runWorkspaceIntegrityBatch";
 import { logger } from "@/lib/logger";
+import { legacyDecisionEligibility, legacyPolicyReasonsBinding, legacyReviewBinding, legacyReviewedContent, type LegacyPolicyReasonsBinding, type LegacyReviewBinding, type LegacyReviewedContent, legacyDecisionVersionState, type GovernanceVersionState } from "@/lib/governance/legacyReviewBinding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -232,6 +233,22 @@ type RunSummary = {
   governanceReviewedBy?: string;
   governanceReviewedAt?: string;
   governanceReviewComment?: string;
+  /**
+   * Research rows: the server-computed content reference of exactly the report version this row was built from. The
+   * reviewer submits it with a decision; the review route re-computes it and refuses the decision if the report changed.
+   * Null when the content could not be fingerprinted (a decision is then refused, never recorded unbound).
+   */
+  reviewContent?: LegacyReviewedContent | null;
+  /** Research rows: how the recorded human decision relates to this row's content (no attribution on content_changed). */
+  reviewBinding?: LegacyReviewBinding;
+  /** Research rows: which report version the policy reasons were evaluated against. */
+  governanceReasonsBinding?: LegacyPolicyReasonsBinding;
+  /**
+   * Research rows: whether the status covers the row's current report version (the single classification,
+   * lib/governance/legacyReviewBinding.ts). Absent — the full read failed, or a row this binding did not reach — is
+   * treated as unverified by the client, never as an approval.
+   */
+  governanceVersionState?: GovernanceVersionState;
 };
 
 function logFirestoreError(context: string, err: unknown): void {
@@ -848,6 +865,56 @@ function videoQueueIndependenceKeys(data: Record<string, unknown>): QueueIndepen
     ...(agreement.qualifiedDisagreements.length > 0 ? { qualifiedDisagreements: agreement.qualifiedDisagreements } : {}),
     ...(agreement.singleModelAssessment ? { singleModelAssessment: agreement.singleModelAssessment } : {}),
   };
+}
+
+/**
+ * Builds every research row of the returned page, and its content reference, from ONE full read of the run, so the
+ * evidence a reviewer is shown and the reference they submit describe the same report version. (The listing reads
+ * above use a field projection, which cannot be fingerprinted.) A run deleted, re-owned or failing Workspace integrity
+ * since the listing is dropped from the page. If the read fails, rows are returned without a reference and a decision on
+ * them is refused until the queue is reloaded.
+ */
+async function bindResearchRowsToCurrentContent(rows: RunSummary[]): Promise<RunSummary[]> {
+  const db = adminDb;
+  const research = rows.filter((r) => r.collection === "runs");
+  if (!db || research.length === 0) return rows;
+  let snaps: FirebaseFirestore.DocumentSnapshot[];
+  try {
+    snaps = await db.getAll(...research.map((r) => db.collection("runs").doc(r.runId)));
+  } catch (err) {
+    logFirestoreError("queue review-content read", err);
+    return rows.map((r) => (r.collection === "runs" ? { ...r, reviewContent: null } : r));
+  }
+  const byId = new Map(snaps.map((snap) => [snap.id, snap]));
+  const validateWorkspace = createRunWorkspaceIntegrityBatch();
+  const out: RunSummary[] = [];
+  for (const r of rows) {
+    if (r.collection !== "runs") {
+      out.push(r);
+      continue;
+    }
+    const snap = byId.get(r.runId);
+    if (!snap || !snap.exists) continue;
+    const full = (snap.data() ?? {}) as Record<string, unknown>;
+    if (String(full.userId ?? "") !== r.userId) continue;
+    if ((await validateWorkspace(full)).classification === "invalid") continue;
+    const rebuilt = summarizeResearch(r.runId, full, r.userEmail);
+    if (r.ownerAssignedReviewerAt) rebuilt.ownerAssignedReviewerAt = r.ownerAssignedReviewerAt;
+    // Only a report that can take a decision carries a reference; null tells the UI no decision is possible here.
+    rebuilt.reviewContent = legacyDecisionEligibility(full).ok ? legacyReviewedContent(full) : null;
+    rebuilt.reviewBinding = legacyReviewBinding(full);
+    rebuilt.governanceReasonsBinding = legacyPolicyReasonsBinding(full);
+    const versionState = legacyDecisionVersionState(full);
+    if (versionState) rebuilt.governanceVersionState = versionState;
+    if (rebuilt.reviewBinding === "content_changed") {
+      // An earlier decision never describes changed content.
+      delete rebuilt.governanceReviewedBy;
+      delete rebuilt.governanceReviewedAt;
+      delete rebuilt.governanceReviewComment;
+    }
+    out.push(rebuilt);
+  }
+  return out;
 }
 
 function summarizeResearch(id: string, data: Record<string, unknown>, email: string): RunSummary {
@@ -1941,7 +2008,7 @@ export async function GET(request: NextRequest) {
     const filteredMerged = merged.filter((m) => m.summary.userId !== resolved.uid);
 
     const total = filteredMerged.length;
-    const runs = filteredMerged.slice(offset, offset + limit).map((m) => m.summary);
+    const runs = await bindResearchRowsToCurrentContent(filteredMerged.slice(offset, offset + limit).map((m) => m.summary));
 
     console.log(
       `[governance/queue] Firestore: ${runsSnapSize} research docs, ${verSnapSize} verification docs, ${videoSnapSize} video docs read; ` +

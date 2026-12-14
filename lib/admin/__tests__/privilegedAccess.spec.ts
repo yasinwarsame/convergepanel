@@ -1013,7 +1013,8 @@ describe("static boundaries", () => {
       .map((f) => relative(ROOT, f));
     expect(adminRoutes).toHaveLength(16);
     expect(importers).toEqual(
-      [...adminRoutes, "app/api/governance/audit/backfill/route.ts", "app/api/governance/policy/route.ts"].sort()
+      // app/api/synthesize-panel/route.ts: owner-scoped; consults SYSTEM_ADMIN only to honour forceRegenerate.
+      [...adminRoutes, "app/api/governance/audit/backfill/route.ts", "app/api/governance/policy/route.ts", "app/api/synthesize-panel/route.ts"].sort()
     );
     for (const f of importers) expect(readFileSync(join(ROOT, f), "utf8")).not.toMatch(/privilegedCredentialAdapter/);
   });

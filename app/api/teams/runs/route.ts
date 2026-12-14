@@ -2,6 +2,8 @@
  * HTTP API route (teams/runs): server handler, auth, and JSON responses.
  */
 
+import { teamReviewDecisionVersionState } from "@/lib/governance/teamReviewDecisionVersion";
+import type { GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentReference, DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
@@ -142,13 +144,38 @@ async function enrichPageItems(
   );
   const legacyVerificationRefs = legacyVerificationIds.map((id) => db.collection("verifications").doc(id));
 
-  const [runSnaps, assignmentSnaps, panelSnaps, legacyRunSnaps, legacyVerificationSnaps] = await Promise.all([
+  // legacy research rows carrying a team decision — the linked run decides whether that decision is proven
+  // to concern an earlier version (it is never shown as verified for the current version).
+  // a run already read in full for the consensus check above is reused, never read twice.
+  const decidedLegacyResearchRunIds = Array.from(
+    new Set(pageItems.filter((i): i is LegacyTeamRunListItemV1 => i.kind === "legacy" && !!i.runId && !!i.humanDecision).map((i) => i.runId as string))
+  ).filter((runId) => !legacyResearchRunIds.includes(runId));
+  const decidedLegacyRunRefs = decidedLegacyResearchRunIds.map((runId) => db.collection("runs").doc(runId));
+
+  const [runSnaps, assignmentSnaps, panelSnaps, legacyRunSnaps, legacyVerificationSnaps, decidedLegacyRunSnaps] = await Promise.all([
     batchGetAll(db, runRefs),
     batchGetAll(db, assignmentRefs),
     batchGetAll(db, panelRefs),
     batchGetAll(db, legacyRunRefs),
     batchGetAll(db, legacyVerificationRefs),
+    batchGetAll(db, decidedLegacyRunRefs),
   ]);
+  const decidedLegacyRunById = new Map<string, Record<string, unknown> | null>();
+  legacyResearchRunIds.forEach((runId, idx) => {
+    const result = legacyRunSnaps[idx];
+    decidedLegacyRunById.set(runId, !result.failed && result.snap?.exists ? ((result.snap.data() as Record<string, unknown>) ?? null) : null);
+  });
+  decidedLegacyResearchRunIds.forEach((runId, idx) => {
+    const result = decidedLegacyRunSnaps[idx];
+    decidedLegacyRunById.set(runId, !result.failed && result.snap?.exists ? ((result.snap.data() as Record<string, unknown>) ?? null) : null);
+  });
+  /** Latest projection time per run on this page (a newer projection proves the run was synthesised again). */
+  const latestProjectionMsByRunId = new Map<string, number>();
+  for (const i of pageItems) {
+    if (i.kind !== "legacy" || !i.runId) continue;
+    const ms = Date.parse(i.createdAt);
+    if (Number.isFinite(ms) && ms > (latestProjectionMsByRunId.get(i.runId) ?? -Infinity)) latestProjectionMsByRunId.set(i.runId, ms);
+  }
   const legacyIndependenceByRunId = new Map<string, StoredConsensusIndependence>();
   legacyResearchRunIds.forEach((runId, idx) => {
     const result = legacyRunSnaps[idx];
@@ -258,7 +285,21 @@ async function enrichPageItems(
       const basis = !item.runId && item.verificationId && !presented.consensusWithheld ? legacyClaimBasisByVerificationId.get(item.verificationId) : undefined;
       // `consensusBasis` is a presentation key beyond the lib/governance DTO type (which stays byte-identical).
       const withBasis: EnrichedTeamRunListItemV1 & { consensusBasis?: ClaimConsensusBasis } = basis ? { ...presented, consensusBasis: basis } : presented;
-      enriched.push(withBasis);
+      // a presentation key beyond the DTO type — the version state of the team decision (never "verified"
+      // for a research run; claim projections are single-version records).
+      const withVersion: typeof withBasis & { humanDecisionVersionState?: GovernanceVersionState } = item.humanDecision
+        ? {
+            ...withBasis,
+            humanDecisionVersionState: teamReviewDecisionVersionState({
+              runId: item.runId,
+              verificationId: item.verificationId,
+              projectionCreatedAt: item.createdAt,
+              run: item.runId ? decidedLegacyRunById.get(item.runId) ?? null : null,
+              newerProjectionExists: !!item.runId && (latestProjectionMsByRunId.get(item.runId) ?? -Infinity) > Date.parse(item.createdAt),
+            }),
+          }
+        : withBasis;
+      enriched.push(withVersion);
     } else {
       const enrichedItem = await enrichAdaptiveTeamRunListItem(
         item,
@@ -454,5 +495,9 @@ export async function GET(req: NextRequest) {
     total,
     page,
     limit,
+    // Additive (existing fields unchanged): `humanDecision.action` in this unversioned response is the
+    // RECORDED team action — it does not state whether an approval covers a research report's current version. The
+    // versioned list (`?version=1`) carries `humanDecisionVersionState` for that.
+    humanDecisionSemantics: "recorded_action_not_version_verified",
   });
 }

@@ -31,6 +31,13 @@
    "vendored": "lib_docx_AdaptiveResearchDocxDocument.ts.base",
    "blob": "c59bf8ea7eb2eca57a4118d24a99960e7e754421",
    "sha256": "82cb576730966897c046e93d4ca4866723ea8631108a08d6c9d5386348c701bd"
+  },
+  {
+   "path": "lib/adaptiveSchema/exportContentDerivation.ts",
+   "vendored": "lib_adaptiveSchema_exportContentDerivation.ts.base",
+   "blob": "d647d9918f74d94457614e8b0b873a603528a0d8",
+   "sha256": "4f520bf8c61cba47e8508da6211f155dd281886d624037239f746bd215e4d298"
   }
- ]
+ ],
+ "note": "exportContentDerivation.ts is the sixth vendored file. It is unchanged between 0249a4e5 and Production 6808b145 (same blob) and changes on the head, so BASE vendors it to remain the unchanged-main renderer."
 }

@@ -214,7 +214,7 @@ export default function TeamVideoDetailShell({ workspaceId, workspaceName, verif
         <div className="mt-6">
           <VideoVerificationResultView
             data={state.payload}
-            governanceSurface={state.payload.governanceStatus ? <GovernanceChip status={state.payload.governanceStatus} /> : undefined}
+            governanceSurface={state.payload.governanceStatus ? <GovernanceChip status={state.payload.governanceStatus} singleVersionRecord /> : undefined}
           />
         </div>
       )}

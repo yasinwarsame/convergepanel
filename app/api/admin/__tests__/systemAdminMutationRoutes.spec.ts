@@ -54,10 +54,13 @@ const purgeQuery = () => {
   return q;
 };
 
+/** Overrides of the stored run for a test (e.g. an unsettled or Milestone-2 run). */
+let runDocExtra: Record<string, unknown> = {};
 const runDoc = {
   exists: true,
   id: "run-1",
-  data: () => ({ userId: "victim-uid", userEmail: "victim@test-invented.example", question: "q", governanceStatus: "approved" }),
+  // A settled legacy report: the only kind that takes a legacy decision (lib/governance/legacyReviewBinding.ts).
+  data: () => ({ userId: "victim-uid", userEmail: "victim@test-invented.example", question: "q", governanceStatus: "approved", status: "complete", synthesizedStructuredReport: { executiveSummary: "r" }, ...runDocExtra }),
 };
 /**
  * Research deletion integrity (2026-11-03): PATCH on a research run writes the override in a transaction guarded by the
@@ -129,6 +132,7 @@ import { DELETE as RUNS_DELETE, PATCH as RUNS_PATCH } from "@/app/api/admin/runs
 import { POST as SYNC_POST } from "@/app/api/admin/sync-subscription/route";
 import { POST as WEBHOOK_POST } from "@/app/api/admin/test-webhook/route";
 import { POST as PURGE_POST } from "@/app/api/admin/purge-runs/route";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 
 import { authState, installPrivilegedHarness, signInAs, type Persona } from "@/lib/admin/__tests__/privilegedRouteHarness";
 
@@ -171,7 +175,7 @@ const ROUTES = [
   },
   {
     name: "PATCH /api/admin/runs/[runId]",
-    call: () => RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked" }, "PATCH"), ctx),
+    call: () => RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked", reviewedContent: legacyReviewedContent(runDoc.data()) }, "PATCH"), ctx),
     // `docUpdate` was a decoy — this handler writes with `.set()`, never
     // `.update()` — so asserting its absence proved nothing.
     // Research deletion integrity: for a research run the audit row is created in the guarded transaction
@@ -267,7 +271,7 @@ describe("audit attribution on the SYSTEM_ADMIN run handlers", () => {
    * convenience from the SAME live snapshot that proved the tier (S2-b).
    */
   const patch = () =>
-    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked" }, "PATCH"), ctx);
+    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked", reviewedContent: legacyReviewedContent(runDoc.data()) }, "PATCH"), ctx);
 
   it("records BOTH the acting uid and the actor address from the live record", async () => {
     AS.system();
@@ -275,6 +279,16 @@ describe("audit attribution on the SYSTEM_ADMIN run handlers", () => {
     // Research run: the audit row is created in the guarded transaction (auditRowCreate), with the same attribution.
     expect(auditRowCreate).toHaveBeenCalledWith(
       expect.objectContaining({ byUid: "uid-system-admin", byEmail: OUTSIDER, runId: "run-1", action: "admin_override" })
+    );
+  });
+
+  it("records the exact report content the override was made on", async () => {
+    AS.system();
+    await patch();
+    expect(legacyReviewedContent(runDoc.data())).not.toBeNull();
+    expect(docSet).toHaveBeenCalledWith(
+      expect.objectContaining({ governanceStatus: "blocked", governanceReviewedBy: "uid-system-admin", governanceReviewedContent: legacyReviewedContent(runDoc.data()) }),
+      { merge: true }
     );
   });
 
@@ -353,9 +367,62 @@ describe("Order A / S1: an incomplete research deletion is never reported as del
   });
 });
 
+describe("an administrative override is recorded only on a settled legacy report", () => {
+  const patch = () =>
+    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked", reviewedContent: legacyReviewedContent(runDoc.data()) }, "PATCH"), ctx);
+  afterEach(() => {
+    runDocExtra = {};
+  });
+  it.each([
+    ["still executing", { status: "running" }],
+    ["without a stored synthesis", { synthesizedStructuredReport: undefined }],
+    ["a Milestone-2 adaptive run", { adaptiveOutput: { v: 1 } }],
+  ])("a run %s: 409, no override, no audit row", async (_label, extra) => {
+    AS.system();
+    runDocExtra = extra;
+    const res = await patch();
+    expect(res.status).toBe(409);
+    expect(docSet).not.toHaveBeenCalled();
+    expect(auditRowCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("an administrative override applies only to the version the administrator loaded", () => {
+  const patchWith = (reviewedContent: unknown) =>
+    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked", ...(reviewedContent === undefined ? {} : { reviewedContent }) }, "PATCH"), ctx);
+  afterEach(() => {
+    runDocExtra = {};
+  });
+  it("without a content reference: 400, nothing written", async () => {
+    AS.system();
+    const res = await patchWith(undefined);
+    expect(res.status).toBe(400);
+    expect(docSet).not.toHaveBeenCalled();
+    expect(auditRowCreate).not.toHaveBeenCalled();
+  });
+  it("a stale reference (the run changed after it was loaded): 409 content_changed, nothing written", async () => {
+    AS.system();
+    const loaded = legacyReviewedContent(runDoc.data());
+    runDocExtra = { synthesizedStructuredReport: { executiveSummary: "regenerated after loading" } };
+    const res = await patchWith(loaded);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("content_changed");
+    expect(docSet).not.toHaveBeenCalled();
+    expect(auditRowCreate).not.toHaveBeenCalled();
+  });
+  it("an administrator cannot override governance on their own run: 403, nothing written", async () => {
+    AS.system();
+    runDocExtra = { userId: "uid-system-admin" };
+    const res = await patchWith(legacyReviewedContent(runDoc.data()));
+    expect(res.status).toBe(403);
+    expect(docSet).not.toHaveBeenCalled();
+    expect(auditRowCreate).not.toHaveBeenCalled();
+  });
+});
+
 describe("research deletion integrity — PATCH on a research run", () => {
   const patch = () =>
-    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked" }, "PATCH"), ctx);
+    RUNS_PATCH(bearer("http://localhost/api/admin/runs/run-1", { collection: "runs", action: "set_governance_status", status: "blocked", reviewedContent: legacyReviewedContent(runDoc.data()) }, "PATCH"), ctx);
 
   it("a run with a deletion tombstone is Not found: no override, no audit row", async () => {
     AS.system();

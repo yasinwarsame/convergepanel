@@ -73,6 +73,7 @@ import {
 } from "@/lib/adaptiveSchema/governanceRecordParser";
 import { logger } from "@/lib/logger";
 import { runIsLegacyOnlyForReviewMutation } from "@/lib/governance/legacyReviewRunAuthority";
+import { mergeRunContentRespectingReview } from "@/lib/governance/storeSynthesisRespectingReview";
 
 // CRITICAL: Shared safeNum helper for consistency
 // This ensures we use the same NaN protection everywhere
@@ -496,7 +497,8 @@ export async function persistAdaptiveOutput(
   }
 
   try {
-    await guardedResearchSetMerge(adminDb, runId, adminDb.collection("runs").doc(runId), { adaptiveOutput: output }); // deletion barrier
+    // Deletion barrier; a human decision recorded before this content lands is superseded in the same write.
+    await mergeRunContentRespectingReview(adminDb, runId, { adaptiveOutput: output });
     return { saved: true };
   } catch (err: unknown) {
     console.warn(`[firestore/runs] Failed to persist adaptiveOutput for run ${runId}:`, (err as Error)?.message);
@@ -530,7 +532,8 @@ export async function persistLegacyAdaptiveOutput(
   }
 
   try {
-    await guardedResearchSetMerge(adminDb, runId, adminDb.collection("runs").doc(runId), { legacyAdaptiveOutput: output }); // deletion barrier
+    // Deletion barrier; a human decision recorded before this content lands is superseded in the same write.
+    await mergeRunContentRespectingReview(adminDb, runId, { legacyAdaptiveOutput: output });
     return { saved: true };
   } catch (err: unknown) {
     console.warn(`[firestore/runs] Failed to persist legacyAdaptiveOutput for run ${runId}:`, (err as Error)?.message);

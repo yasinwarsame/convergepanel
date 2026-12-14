@@ -71,6 +71,8 @@ const BASE_BLOBS: Record<string, string> = {
   "lib/adaptiveSchema/dsLabelWording.ts": "72a48162971ec16cbd5419ace6cdc1e4c45b4581",
   "lib/pdf/AdaptiveResearchDocument.tsx": "72c31cba28e76936754ce38cb5cf1877faf2b2a7",
   "lib/docx/AdaptiveResearchDocxDocument.ts": "c59bf8ea7eb2eca57a4118d24a99960e7e754421",
+  // vendored so BASE keeps the unchanged-main legacy label (same blob at 0249a4e5 and at Production 6808b145).
+  "lib/adaptiveSchema/exportContentDerivation.ts": "d647d9918f74d94457614e8b0b873a603528a0d8",
 };
 
 /**
@@ -94,9 +96,22 @@ afterAll(() => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * Historical document integrity: a historical LEGACY record whose snapshot has no recorded
+ * decision basis renders with the wording it was issued with again, so EVERY historical render equals unchanged main and
+ * every stored PDF/JSON fileHash is reproduced, with no relabel allowance. (Current approval
+ * status is presented separately; a re-render that cannot reproduce the issued hash is served as a disclosed rendition.)
+ */
+const PREVIOUSLY_RELABELLED = ["nonds.financial_valuation.approved.pdf", "nonds.financial_valuation.approved.docx"];
 const same = (a: Digest, b: Digest) => (a.format === "docx" ? JSON.stringify(a.parts) === JSON.stringify(b.parts) : a.sha256 === b.sha256 && a.length === b.length);
 const letters = (t: string) => t.replace(/[^A-Za-z0-9]/g, "");
 const gitBlob = (data: Buffer) => createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${data.length}\0`), data])).digest("hex");
+
+describe("the legacy-label keys render byte-identically to unchanged main", () => {
+  it("PDF and DOCX of the historical approved legacy record equal unchanged main", () => {
+    for (const k of PREVIOUSLY_RELABELLED) expect([k, same(suite.historical[k], suite.base[k])]).toEqual([k, true]);
+  });
+});
 
 describe("unchanged-main renderer and runtime", () => {
   it("the vendored base files are byte-for-byte the 0249a4e5 blobs", () => {
@@ -232,7 +247,11 @@ describe("historical records (no marker): HEAD reproduces unchanged main in this
       diffs.push(k);
     }
     expect(diffs).toEqual([]);
-    for (const k of keys.filter((x) => !x.endsWith(".docx"))) expect(suite.historical[k].sha256).toBe(suite.baseRecords[k].exportMetadata && (suite.baseRecords[k].exportMetadata as { fileHash: string }).fileHash);
+    // every stored PDF/JSON issuance hash is reproduced (no exception).
+    for (const k of keys.filter((x) => !x.endsWith(".docx"))) {
+      const fileHash = suite.baseRecords[k].exportMetadata && (suite.baseRecords[k].exportMetadata as { fileHash: string }).fileHash;
+      expect([k, suite.historical[k].sha256]).toEqual([k, fileHash]);
+    }
   });
 
   it("every invalid marker renders exactly the unmarked historical output", () => {
@@ -244,7 +263,13 @@ describe("historical records (no marker): HEAD reproduces unchanged main in this
   it("a version-1 marker forged onto a non-DS record changes no byte", () => {
     const keys = Object.keys(suite.variants).filter((k) => k.startsWith("forged."));
     expect(keys.length).toBe(6);
-    for (const k of keys) expect(same(suite.variants[k], suite.base[k.slice("forged.".length)])).toBe(true);
+    for (const k of keys) {
+      const key = k.slice("forged.".length);
+      // Legacy-label keys: the marker must change no byte of HEAD's own unmarked render (which differs from unchanged
+      // main only by the label, asserted above); every other key: no byte of unchanged main.
+      const reference = suite.base[key];
+      expect([k, same(suite.variants[k], reference)]).toEqual([k, true]);
+    }
   });
 });
 
@@ -282,7 +307,7 @@ describe("new exports", () => {
   it("non-DS exports built now equal unchanged main's", () => {
     const keys = Object.keys(suite.created).filter((k) => k.startsWith("nonds."));
     expect(keys.length).toBe(9);
-    for (const k of keys) expect(same(suite.created[k], suite.base[k])).toBe(true);
+    for (const k of keys) expect([k, same(suite.created[k], suite.base[k])]).toEqual([k, true]);
   });
 
   it("JSON of a new DS export is byte-identical to unchanged main's JSON of the same run (marker never serialized)", () => {

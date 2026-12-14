@@ -2,6 +2,7 @@
  * User-facing server utilities: history payloads and cross-feature mappers.
  */
 
+import type { GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import type { ModelId } from "@/lib/types";
 import type { ConsensusScoreWithheldReason, StoredConsensusIndependence } from "@/lib/panel/independentVoices";
 import type { QueryType } from "@/lib/adaptiveSchema/types";
@@ -26,6 +27,8 @@ export type PanelHistoryResearchItem = {
   synthesisConsensusScore?: number;
   synthesisConsensusWithheld?: ConsensusScoreWithheldReason;
   governanceStatus?: PanelHistoryGovernanceStatus;
+  /** server version state of governanceStatus; absent = unverified (never shown as an approval). */
+  governanceVersionState?: GovernanceVersionState;
   /**
    * Query-Routing Redesign, Phase 1 — summary-only signal that a versioned
    * adaptive envelope exists on this run, so the history list can badge it
@@ -57,6 +60,8 @@ export type PanelHistoryVerificationItem = {
    */
   consensusBasis?: ClaimScoreBasis;
   governanceStatus?: PanelHistoryGovernanceStatus;
+  /** server version state of governanceStatus; absent = unverified (never shown as an approval). */
+  governanceVersionState?: GovernanceVersionState;
 };
 
 export type PanelHistoryVideoVerificationItem = {
@@ -74,6 +79,8 @@ export type PanelHistoryVideoVerificationItem = {
   consensusScore?: number;
   consensusWithheld?: ConsensusScoreWithheldReason;
   governanceStatus?: PanelHistoryGovernanceStatus;
+  /** server version state of governanceStatus; absent = unverified (never shown as an approval). */
+  governanceVersionState?: GovernanceVersionState;
 };
 
 export type PanelHistoryItem =

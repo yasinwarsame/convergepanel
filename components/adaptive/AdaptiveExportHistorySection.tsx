@@ -120,7 +120,7 @@ function ExportHistoryRow({ runId, item }: { runId: string; item: AdaptiveExport
           </span>
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
-          {formatCreatedAt(item.createdAt)} · {formatLabel(item.format)} · {governanceLabel(item.governanceStatusAtExport)}
+          {formatCreatedAt(item.createdAt)} · {formatLabel(item.format)} · Status at issue: {governanceLabel(item.governanceStatusAtExport)}
         </p>
       </div>
 
@@ -224,6 +224,12 @@ export default function AdaptiveExportHistorySection({ runId }: AdaptiveExportHi
           {listState === "loaded" && items.length > 0 && (
             <>
               <ul>{items.map((item) => <ExportHistoryRow key={item.exportId} runId={runId} item={item} />)}</ul>
+              {/* an issued file is reproduced exactly as issued, so its
+                  status wording describes the report when it was issued — never whether an approval covers the report now. */}
+              <p className="mt-2 text-xs text-slate-500" data-testid="export-history-status-at-issue-note">
+                Each issued file is reproduced exactly as issued. Its status wording describes the report at the time of issue, not whether
+                any approval covers the current version — the current governance status is shown with the report.
+              </p>
               {hasMore && (
                 <button
                   type="button"

@@ -91,7 +91,8 @@ function SectionNames({ state }: { state: AnalysisState }) {
 
 const ORG_STATUS_LINE: Record<"needs_review" | "blocked", string> = {
   needs_review: "Governance status: needs review before acting on this result.",
-  blocked: "Governance status: blocked by your organization's governance policy.",
+  // a block may be a reviewer's or carried over from an earlier version — not attributed to policy here.
+  blocked: "Governance status: blocked — do not act on this result.",
 };
 
 export default function ResponsesWithoutAnalysis({ results, responses, textOf, synthesisStatus, analysisMayStillBeGenerated = false, orgGovernanceStatus = null }: ResponsesWithoutAnalysisProps) {

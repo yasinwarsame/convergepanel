@@ -15,6 +15,7 @@ import { createRunWorkspaceIntegrityBatch } from "@/lib/workspaces/runWorkspaceI
 import { consensusScoreWithheldReason, storedRunConsensusIndependence } from "@/lib/panel/independentVoices";
 import { storedVideoConsensusIndependence } from "@/lib/panel/storedVerificationIndependence";
 import { storedClaimHistoryRowFields } from "@/lib/verification/claimStatementBasisSources";
+import { governanceVersionStateFor } from "@/lib/governance/legacyReviewBinding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -99,7 +100,7 @@ export async function GET(req: NextRequest) {
         .get(),
     ]);
 
-    const merged: Array<{ sortKey: number; item: PanelHistoryItem }> = [];
+    const merged: Array<{ sortKey: number; item: PanelHistoryItem; versionSource?: { collection: "runs" | "verifications" | "videoVerifications"; data: Record<string, unknown> } }> = [];
 
     // Phase 4B — Mandatory Workspace Integrity for the owner-scoped `runs`
     // rows in this list. Every surviving row here has `userId === uid` (the
@@ -165,6 +166,8 @@ export async function GET(req: NextRequest) {
           governanceStatus: normalizeGovernanceStatus(data.governanceStatus),
           ...(hasAdaptiveOutput ? { hasAdaptiveOutput, adaptiveSchemaId } : {}),
         },
+        // the version state is computed only for items on the returned page (it may hash the run).
+        versionSource: { collection: "runs", data: data as Record<string, unknown> },
       });
     }
 
@@ -196,6 +199,7 @@ export async function GET(req: NextRequest) {
           consensusBasis: scoreFields.consensusBasis,
           governanceStatus: normalizeGovernanceStatus(data.governanceStatus),
         },
+        versionSource: { collection: "verifications", data: data as Record<string, unknown> },
       });
     }
 
@@ -226,6 +230,7 @@ export async function GET(req: NextRequest) {
           ...(videoWithheld ? { consensusWithheld: videoWithheld } : { consensusScore: typeof data.consensusScore === "number" ? data.consensusScore : 0 }),
           governanceStatus: normalizeGovernanceStatus(data.governanceStatus),
         },
+        versionSource: { collection: "videoVerifications", data: data as Record<string, unknown> },
       });
     }
 
@@ -233,7 +238,11 @@ export async function GET(req: NextRequest) {
 
     const total = merged.length;
     const start = (page - 1) * limit;
-    const items = merged.slice(start, start + limit).map((m) => m.item);
+    const items = merged.slice(start, start + limit).map((m) => {
+      if (!m.item.governanceStatus || !m.versionSource) return m.item;
+      const v = governanceVersionStateFor(m.versionSource.collection, m.versionSource.data);
+      return v ? { ...m.item, governanceVersionState: v } : m.item;
+    });
     const hasMore = start + items.length < total;
 
     return NextResponse.json({

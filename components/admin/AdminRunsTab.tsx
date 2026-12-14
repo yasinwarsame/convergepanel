@@ -4,6 +4,8 @@
  * Admin portal: research runs, claim verifications, and video verifications (list, detail, override, delete).
  */
 
+import { normalizeGovernanceVersionState, type GovernanceVersionState } from "@/lib/governance/approvalPresentation";
+import { legacyPolicyReasonsNote } from "@/lib/governance/legacyDecisionLabels";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { useAdminPortalAccess } from "@/hooks/useAdminPortalAccess";
@@ -27,9 +29,23 @@ type AdminRunRow = {
   consensusBasis?: "slot_responses";
   verdict: string | null;
   governanceStatus: string | null;
+  /** server version state of the status; absent = unverified (never shown as an approval). */
+  governanceVersionState?: GovernanceVersionState;
   governanceReviewedBy: string | null;
   createdAt: string;
 };
+
+/**
+ * the admin label for a governance status. An approval not verified for the current version is never the
+ * bare "approved"; blocks stay blocks.
+ */
+export function adminGovernanceStatusText(status: string | null | undefined, versionState: unknown): string {
+  if (!status) return "none";
+  if (status !== "approved" && status !== "blocked") return status;
+  const v = normalizeGovernanceVersionState(versionState);
+  if (v === "verified") return status;
+  return v === "superseded" ? `${status} · earlier version` : `${status} · version not verified`;
+}
 
 /**
  * R5: the list's Consensus cell — claim rows on the shared claim score basis. R6 owner decision B2: a valid stored number
@@ -102,6 +118,10 @@ export default function AdminRunsTab() {
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [detailByKey, setDetailByKey] = useState<Record<string, Record<string, unknown>>>({});
+  /** Research runs: the server's content reference for the detail loaded above (sent with an override; re-verified). */
+  const [reviewContentByKey, setReviewContentByKey] = useState<Record<string, unknown>>({});
+  const [reasonsNoteByKey, setReasonsNoteByKey] = useState<Record<string, string | null>>({});
+  const [versionStateByKey, setVersionStateByKey] = useState<Record<string, unknown>>({});
   const [detailLoading, setDetailLoading] = useState<string | null>(null);
 
   const [overrideRow, setOverrideRow] = useState<AdminRunRow | null>(null);
@@ -197,9 +217,16 @@ export default function AdminRunsTab() {
         `/api/admin/runs/${encodeURIComponent(r.runId)}?collection=${r.collection}`,
         { user, authReady, method: "GET", cache: "no-store" }
       );
-      const data = (await res.json()) as { ok?: boolean; data?: Record<string, unknown> };
+      const data = (await res.json()) as { ok?: boolean; data?: Record<string, unknown>; reviewContent?: unknown; reasonsBinding?: unknown; governanceVersionState?: unknown };
       if (res.ok && data.ok && data.data) {
         setDetailByKey((d) => ({ ...d, [key]: data.data! }));
+        // Claims/videos are single-version records; research runs use the server's classification (absent = unverified).
+        setVersionStateByKey((m) => ({ ...m, [key]: r.collection === "runs" ? data.governanceVersionState : "verified" }));
+        if (data.reviewContent) setReviewContentByKey((m) => ({ ...m, [key]: data.reviewContent }));
+        if (data.reasonsBinding === "current" || data.reasonsBinding === "earlier_version" || data.reasonsBinding === "unknown") {
+          const note = legacyPolicyReasonsNote(data.reasonsBinding);
+          setReasonsNoteByKey((m) => ({ ...m, [key]: note }));
+        }
       }
     } finally {
       setDetailLoading(null);
@@ -208,6 +235,11 @@ export default function AdminRunsTab() {
 
   const submitOverride = async () => {
     if (!overrideRow || !user || !authReady) return;
+    const reviewedContent = reviewContentByKey[`${overrideRow.collection}:${overrideRow.runId}`];
+    if (overrideRow.collection === "runs" && !reviewedContent) {
+      setError("Open the run's details first: an override applies to the version you loaded.");
+      return;
+    }
     setOverrideBusy(true);
     setError(null);
     try {
@@ -221,10 +253,17 @@ export default function AdminRunsTab() {
           status: overrideStatus,
           comment: overrideComment.trim() || "Admin override",
           collection: overrideRow.collection,
+          ...(overrideRow.collection === "runs" ? { reviewedContent } : {}),
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
+        if (res.status === 409) {
+          // The run changed (or cannot be verified): drop the loaded version so re-opening the details loads the current one.
+          const key = rowKey(overrideRow);
+          setDetailByKey((d) => { const n = { ...d }; delete n[key]; return n; });
+          setReviewContentByKey((m) => { const n = { ...m }; delete n[key]; return n; });
+        }
         setError(data.error ?? "Override failed");
         return;
       }
@@ -418,7 +457,7 @@ export default function AdminRunsTab() {
                               r.governanceStatus
                             )}`}
                           >
-                            {r.governanceStatus ?? "none"}
+                            {adminGovernanceStatusText(r.governanceStatus, r.governanceVersionState)}
                           </span>
                         </td>
                         <td className="px-3 py-2 whitespace-nowrap text-gray-600">
@@ -512,7 +551,7 @@ export default function AdminRunsTab() {
                                 </p>
                                 <p>
                                   <span className="font-semibold text-gray-700">Governance:</span>{" "}
-                                  {String(detail.governanceStatus ?? "—")}
+                                  {detail.governanceStatus == null ? "—" : adminGovernanceStatusText(String(detail.governanceStatus), versionStateByKey[key])}
                                   {Array.isArray(detail.governanceReasons) &&
                                     detail.governanceReasons.length > 0 && (
                                       <>
@@ -520,6 +559,13 @@ export default function AdminRunsTab() {
                                         · <span className="text-gray-600">Reasons:</span>{" "}
                                         {(detail.governanceReasons as string[]).join("; ")}
                                       </>
+                                    )}
+                                  {Array.isArray(detail.governanceReasons) &&
+                                    detail.governanceReasons.length > 0 &&
+                                    reasonsNoteByKey[key] && (
+                                      <span className="block text-xs text-gray-500" data-testid="admin-stale-reasons">
+                                        {reasonsNoteByKey[key]}
+                                      </span>
                                     )}
                                 </p>
                                 <p className="text-gray-600 text-xs">

@@ -4,6 +4,8 @@
  * Org governance dashboard: review queue, policy editor, audit log.
  */
 
+import { governanceStatusPresentation, type GovernanceVersionState } from "@/lib/governance/approvalPresentation";
+import { legacyPolicyReasonsNote } from "@/lib/governance/legacyDecisionLabels";
 import { claimScoreText } from "@/lib/verification/claimConsensusPresentation";
 import {
   useCallback,
@@ -41,6 +43,7 @@ import {
   type HistorySource,
   type PendingSource,
 } from "./queueView";
+import { governanceReviewRequestBody } from "@/lib/governance/reviewRequestBodies";
 
 type TabId = "queue" | "policies" | "audit";
 
@@ -48,6 +51,13 @@ type GovernanceQueueScope = "admin_global" | "assigners" | "no_assigners";
 
 type QueueRow = {
   runId: string;
+  /** Research: server-computed reference of the report version this row shows (submitted with a decision). */
+  reviewContent?: { profile: string; algorithm: string; digest: string } | null;
+  /** Research: how the recorded decision relates to the current content. */
+  reviewBinding?: "none" | "unbound" | "current" | "content_changed";
+  governanceReasonsBinding?: "current" | "earlier_version" | "unknown";
+  /** Research rows: server version state; absent = unverified (never shown as an approval). */
+  governanceVersionState?: GovernanceVersionState;
   collection: "runs" | "verifications" | "videoVerifications";
   runType: "research" | "verification" | "video";
   question: string;
@@ -303,6 +313,8 @@ type AuditInlineTrailState = {
  * below — this function does not change how any legacy action renders.
  */
 function governanceAuditActionDisplayLabel(action: string): string | null {
+  // new report content superseded an automated status (it no longer applies to the current version).
+  if (action === "automated_status_superseded") return "Automated status superseded by new content";
   if (action === "adaptive_human_review_decided") return "Adaptive review decided";
   // Part E3 — Single-Reviewer Assignment for Adaptive Human Review.
   if (action === "adaptive_human_review_reviewer_assigned") return "Reviewer assigned";
@@ -665,6 +677,36 @@ function statusChipClasses(status: string): { wrap: string; label: string } {
 }
 
 /**
+ * the queue's status chip. An AUTOMATED status (no human decision on the row) whose policy evaluation read an earlier
+ * version of the report is never shown as a plain "Approved" / "Blocked" for this version (historical data written before
+ * new content superseded it; new data is moved to review in the content write itself).
+ */
+export function queueStatusChip(row: Pick<QueueRow, "governanceStatus" | "collection" | "reviewBinding" | "governanceReasonsBinding" | "governanceVersionState">): { wrap: string; label: string } {
+  // one rule for every research row, human or automated — "Approved" only for an approval the server
+  // verified for this version. A row without a version state (the full read failed, an older payload) is unverified.
+  if (row.collection === "runs") {
+    const p = governanceStatusPresentation(row.governanceStatus, row.governanceVersionState);
+    const v = row.governanceVersionState;
+    if (row.governanceStatus === "approved" && p && !p.isCurrentApproval) {
+      return { wrap: "bg-amber-900/40 text-amber-400", label: v === "superseded" ? "Not approved for this version" : "Approval version not verified" };
+    }
+    if (row.governanceStatus === "blocked" && v !== "verified") {
+      return { wrap: "bg-red-900/40 text-red-400", label: v === "superseded" ? "Blocked (earlier version)" : "Blocked (version not verified)" };
+    }
+  }
+  const automatedOnEarlierVersion =
+    row.collection === "runs" && (row.reviewBinding === "none" || row.reviewBinding === undefined) && row.governanceReasonsBinding === "earlier_version";
+  if (automatedOnEarlierVersion && row.governanceStatus === "approved") return { wrap: "bg-amber-900/40 text-amber-400", label: "Not approved for this version" };
+  if (automatedOnEarlierVersion && row.governanceStatus === "blocked") return { wrap: "bg-red-900/40 text-red-400", label: "Blocked (earlier version)" };
+  // an automated status whose version cannot be established (historical rows) is never a plain "Approved".
+  const automatedUnverified =
+    row.collection === "runs" && (row.reviewBinding === "none" || row.reviewBinding === undefined) && row.governanceReasonsBinding === "unknown";
+  if (automatedUnverified && row.governanceStatus === "approved") return { wrap: "bg-amber-900/40 text-amber-400", label: "Approval version not verified" };
+  if (automatedUnverified && row.governanceStatus === "blocked") return { wrap: "bg-red-900/40 text-red-400", label: "Blocked (version not verified)" };
+  return statusChipClasses(row.governanceStatus);
+}
+
+/**
  * The queue's consensus text for a row: a research row whose stored score is withheld (fewer than two independent
  * executing models, or independence not recorded — see `consensusWithheld`) shows the reason, never a number.
  */
@@ -829,7 +871,7 @@ function modelHealthDisplay(mh: QueueRow["modelHealth"]): { text: string; cls: s
 
 type ReviewModalMode = "blocked" | "changes_requested" | null;
 
-function ReviewModal(props: {
+export function ReviewModal(props: {
   mode: ReviewModalMode;
   row: QueueRow | null;
   onClose: () => void;
@@ -851,12 +893,11 @@ function ReviewModal(props: {
   const isBlock = mode === "blocked";
   const title = isBlock ? "Block this run" : "Request changes on this run";
   const consensus = queueConsensusText(row, true);
+  // the modal states the same version-qualified status as the queue chip.
   const statusLabel =
     row.governanceStatus === "needs_review"
       ? "Needs Review"
-      : row.governanceStatus === "blocked"
-        ? "Blocked"
-        : "Approved";
+      : queueStatusChip(row).label;
 
   return (
     <div
@@ -1245,6 +1286,8 @@ export default function GovernanceDashboard() {
       governanceReviewedBy: user?.uid,
       governanceReviewedAt: new Date().toISOString(),
       governanceReviewComment: comment,
+      // the local copy cannot establish the version; shown unverified until the queue is re-read.
+      governanceVersionState: undefined,
     };
     const next = applyLocalReview(pendingSource, historySource, row, updated);
     setPendingSource(next.pending);
@@ -1270,12 +1313,8 @@ export default function GovernanceDashboard() {
         authReady,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          runId: row.runId,
-          collection: row.collection,
-          action,
-          comment,
-        }),
+        // Research: names the exact report version this row was built from; the server refuses the decision if it changed.
+        body: JSON.stringify(governanceReviewRequestBody(row, action, comment)),
       });
       if (!res.ok) {
         throw new Error(await readApiErrorMessage(res, "Review action failed."));
@@ -1546,7 +1585,8 @@ export default function GovernanceDashboard() {
               <span className="font-bold text-red-400">{queueLoading ? "…" : (queueStats.blocked ?? "—")}</span>
             </div>
             <div>
-              <span className="text-cp-text/75">Approved:</span>{" "}
+              {/* a count of recorded approvals, not of approvals verified for each report's current version. */}
+              <span className="text-cp-text/75" title="Recorded approvals, including approvals not verified for the current report version">Approved (recorded):</span>{" "}
               <span className="font-bold text-emerald-400">
                 {queueLoading ? "…" : (queueStats.approved ?? "—")}
               </span>
@@ -1662,7 +1702,7 @@ export default function GovernanceDashboard() {
                 </thead>
                 <tbody className="divide-y divide-cp-border">
                   {displayedQueueRows.map((row) => {
-                    const chip = statusChipClasses(row.governanceStatus);
+                    const chip = queueStatusChip(row);
                     const mh = modelHealthDisplay(row.modelHealth);
                     const ev = evidenceChip(queuePresentedEvidenceQuality(row));
                     const exp = expanded.has(`${row.collection}:${row.runId}`);
@@ -2053,6 +2093,12 @@ export default function GovernanceDashboard() {
   );
 }
 
+/** A research row with no decidable content reference (not finished, not synthesized, or too large to verify). */
+export const UNDECIDABLE_REPORT_TEXT =
+  "Can't be decided: this report isn't finished, has no synthesis yet, or is too large to verify. The owner can generate the synthesis or re-run the research.";
+/** Policy reasons note: the shared legacy wording, keyed by the server-computed reasons binding. */
+export { legacyPolicyReasonsNote };
+
 export function FragmentRow(props: {
   row: QueueRow;
   currentUserUid?: string;
@@ -2183,6 +2229,9 @@ export function FragmentRow(props: {
         <td className="hidden max-w-[180px] px-3 py-2 text-xs text-cp-muted md:table-cell">
           {firstReason}
           {more && <span className="text-cp-faint">{more}</span>}
+          {row.governanceReasonsBinding === "earlier_version" ? (
+            <span className="block text-xs text-cp-faint">(earlier version)</span>
+          ) : null}
         </td>
         <td className="whitespace-nowrap px-3 py-2 text-cp-muted">
           {formatRelativeTime(row.createdAt)}
@@ -2192,11 +2241,22 @@ export function FragmentRow(props: {
             <div className="text-xs text-cp-muted">
               {approveHint ? (
                 <span className="font-medium text-emerald-400">{approveHint}</span>
+              ) : row.reviewBinding === "content_changed" ? (
+                <span>Content changed since review — new review required</span>
               ) : row.governanceReviewedAt ? (
-                <span>Reviewed · {formatRelativeTime(row.governanceReviewedAt)}</span>
+                <span>
+                  Reviewed · {formatRelativeTime(row.governanceReviewedAt)}
+                  {row.reviewBinding === "unbound" || (row.collection === "runs" && row.governanceVersionState !== "verified") ? " · not tied to a verified report version" : ""}
+                </span>
               ) : (
-                <span>Approved</span>
+                // the same version-qualified label as the status chip — never a plain "Approved" for an
+                // approval not verified for this version.
+                <span>{queueStatusChip(row).label}</span>
               )}
+            </div>
+          ) : row.collection === "runs" && !row.reviewContent ? (
+            <div className="text-xs text-cp-muted" data-testid="queue-undecidable">
+              {UNDECIDABLE_REPORT_TEXT}
             </div>
           ) : (
             <div className="flex flex-wrap gap-1">
@@ -2478,6 +2538,9 @@ export function FragmentRow(props: {
             ) : null}
 
             <p className="mt-3 font-medium text-cp-text">Governance reasons</p>
+            {row.collection === "runs" && row.governanceReasonsBinding && legacyPolicyReasonsNote(row.governanceReasonsBinding) ? (
+              <p className="mt-1 text-xs text-cp-muted" data-testid="queue-stale-reasons">{legacyPolicyReasonsNote(row.governanceReasonsBinding)}</p>
+            ) : null}
             <ul className="mt-1 list-disc pl-5">
               {(row.governanceReasons ?? []).map((r, i) => (
                 <li key={i}>{r}</li>
@@ -2485,7 +2548,12 @@ export function FragmentRow(props: {
             </ul>
             {(row.governanceReviewedAt || row.governanceReviewComment) && (
               <div className="mt-3 text-xs text-cp-muted">
-                {row.governanceReviewedAt && <p>Reviewed at: {row.governanceReviewedAt}</p>}
+                {row.governanceReviewedAt && (
+                  <p>
+                    Reviewed at: {row.governanceReviewedAt}
+                    {row.reviewBinding === "unbound" ? " (review not bound to a specific report version)" : ""}
+                  </p>
+                )}
                 {row.governanceReviewComment && <p>Comment: {row.governanceReviewComment}</p>}
               </div>
             )}

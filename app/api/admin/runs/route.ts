@@ -2,6 +2,7 @@
  * Admin runs list: research runs, claim verifications, and video verifications (merged, sorted).
  */
 
+import { legacyDecisionVersionState, type GovernanceVersionState } from "@/lib/governance/legacyReviewBinding";
 import { NextRequest, NextResponse } from "next/server";
 import type { QuerySnapshot } from "firebase-admin/firestore";
 import { privilegedDenialResponse, requirePrivilegedAccess } from "@/lib/admin/privilegedAccess";
@@ -88,6 +89,12 @@ export type AdminRunListRow = {
   /** Claim or video authenticity verdict when present. */
   verdict: string | null;
   governanceStatus: string | null;
+  /**
+   * whether that status covers the current version (lib/governance/legacyReviewBinding.ts). Research rows
+   * on the returned page only, from one full read of each approved/blocked run; absent = unverified (the admin list never
+   * shows it as an approval).
+   */
+  governanceVersionState?: GovernanceVersionState;
   governanceReviewedBy: string | null;
   createdAt: string;
 };
@@ -376,6 +383,30 @@ export async function GET(request: NextRequest) {
 
     const total = merged.length;
     const page = merged.slice(offset, offset + limit).map(({ sortMs: _s, ...rest }) => rest);
+    // the list reads a field projection, which cannot be fingerprinted; the page's approved/blocked
+    // research rows are re-read in full (bounded by the page size) for their version state. A failed read leaves the
+    // field absent (unverified).
+    const toClassify = page.filter((r) => r.collection === "runs" && (r.governanceStatus === "approved" || r.governanceStatus === "blocked"));
+    if (toClassify.length > 0) {
+      try {
+        const db = adminDb;
+        const snaps = await db.getAll(...toClassify.map((r) => db.collection("runs").doc(r.runId)));
+        snaps.forEach((snap, i) => {
+          if (!snap.exists) return;
+          // status and version state from ONE snapshot (the full read), never a list status paired with a
+          // version state classified from a later read.
+          const full = snap.data() as Record<string, unknown>;
+          toClassify[i].governanceStatus = full.governanceStatus != null ? String(full.governanceStatus) : null;
+          const v = legacyDecisionVersionState(full);
+          if (v) toClassify[i].governanceVersionState = v;
+        });
+      } catch (err) {
+        logger.warn("[admin/runs] version_state_read_failed", { errorName: err instanceof Error ? err.name : typeof err });
+      }
+    }
+    for (const r of page) {
+      if (r.collection !== "runs" && (r.governanceStatus === "approved" || r.governanceStatus === "blocked")) r.governanceVersionState = "verified"; // single-version records
+    }
 
     return NextResponse.json({ ok: true, runs: page, total });
   } catch (e) {

@@ -52,6 +52,25 @@ let planId = "full";
 let assignerUids: string[] = [];
 /** Which documents exist, keyed `collection/id`. Missing => the route 404s. */
 let existingDocs: Record<string, { userId: string }> = {};
+/** The stored document for a seeded record: a settled legacy report (the only kind that takes a legacy decision). */
+function storedData(rec: { userId: string }): Record<string, unknown> {
+  return {
+    userId: rec.userId, uid: rec.userId,
+    userEmail: `${rec.userId}@test-invented.example`,
+    question: `question-${rec.userId}`,
+    governanceStatus: "needs_review",
+    createdAt: { toMillis: () => NOW },
+    status: "complete",
+    synthesizedStructuredReport: { executiveSummary: `report-${rec.userId}` },
+  };
+}
+/** The reference the queue would have shown for this research run (computed from the stored document). */
+function shownContent(collection: string, runId: string): Record<string, unknown> {
+  const rec = existingDocs[`${collection}/${runId}`];
+  if (collection !== "runs") return {};
+  // A missing run still gets a well-formed reference (a real client always sends one), so the request reaches the lookup.
+  return { reviewedContent: rec ? legacyReviewedContent(storedData(rec)) : { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "f".repeat(64) } };
+}
 
 /** Every write the handler performed, with full collection+id identity. */
 type Write = { kind: "set" | "update" | "add"; collection: string; id: string; patch?: Record<string, unknown> };
@@ -78,13 +97,7 @@ function docHandle(collection: string, id: string) {
       return {
         exists: Boolean(rec),
         id,
-        data: () => (rec ? {
-          userId: rec.userId, uid: rec.userId,
-          userEmail: `${rec.userId}@test-invented.example`,
-          question: `question-${rec.userId}`,
-          governanceStatus: "needs_review",
-          createdAt: { toMillis: () => NOW },
-        } : undefined),
+        data: () => (rec ? storedData(rec) : undefined),
       };
     },
     set: async (patch: Record<string, unknown>) => { writes.push({ kind: "set", collection, id, patch }); },
@@ -157,13 +170,14 @@ jest.mock("@/lib/admin/entitlements", () => ({ getEffectiveEntitlements: async (
 
 import { NextRequest } from "next/server";
 import { mintCredential } from "@/lib/admin/__tests__/privilegedRouteHarness";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 
 const post = async (collection: Coll, runId: string) => {
   const { POST } = await import("@/app/api/governance/review/route");
   return POST(new NextRequest("http://localhost/api/governance/review", {
     method: "POST",
     headers: { authorization: `Bearer ${mintCredential("bearer", String((tokenClaims as { uid: string }).uid))}`, "content-type": "application/json" },
-    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed" }),
+    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed", ...shownContent(collection, runId) }),
   }));
 };
 
@@ -177,7 +191,7 @@ const postHostile = async (collection: Coll, runId: string, extra: Record<string
   return POST(new NextRequest("http://localhost/api/governance/review", {
     method: "POST",
     headers: { authorization: `Bearer ${mintCredential("bearer", String((tokenClaims as { uid: string }).uid))}`, "content-type": "application/json" },
-    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed", ...extra }),
+    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed", ...shownContent(collection, runId), ...extra }),
   }));
 };
 

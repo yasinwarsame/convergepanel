@@ -32,6 +32,8 @@ export interface TeamProjectRunSummary {
   modelsTotal?: number;
   synthesisConsensusScore?: number;
   governanceStatus?: "approved" | "needs_review" | "blocked";
+  /** server version state; absent = unverified (never shown as an approval). */
+  governanceVersionState?: import("@/lib/governance/approvalPresentation").GovernanceVersionState;
   projectId: string | null;
   /** Project/Research Assignment — presentation only; `null` when unassigned. Always present on a Team DTO. */
   assignee: TeamProjectRunAssignee | null;

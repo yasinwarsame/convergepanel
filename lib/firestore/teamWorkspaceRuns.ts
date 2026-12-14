@@ -33,6 +33,7 @@
  * on those already-shipped endpoints.
  */
 
+import { legacyDecisionVersionState, type GovernanceVersionState } from "@/lib/governance/legacyReviewBinding";
 import { persistableQuestionContext } from "@/lib/questionContext";
 import "server-only";
 import { randomUUID } from "crypto";
@@ -195,8 +196,8 @@ export async function createTeamWorkspaceRun(args: {
 export type TeamWorkspaceRunDetailResult =
   | { status: "not_found" }
   | { status: "firestore_unavailable" }
-  | { status: "complete"; runId: string; question: string; governanceStatus?: PanelHistoryGovernanceStatus; results: PersistedPanelResultPublic[]; assignee: TeamRunAssigneeDto | null }
-  | { status: "pending"; runId: string; question: string; governanceStatus?: PanelHistoryGovernanceStatus; assignee: TeamRunAssigneeDto | null };
+  | { status: "complete"; runId: string; question: string; governanceStatus?: PanelHistoryGovernanceStatus; governanceVersionState?: GovernanceVersionState; results: PersistedPanelResultPublic[]; assignee: TeamRunAssigneeDto | null }
+  | { status: "pending"; runId: string; question: string; governanceStatus?: PanelHistoryGovernanceStatus; governanceVersionState?: GovernanceVersionState; assignee: TeamRunAssigneeDto | null };
 
 /**
  * Team Research Detail, Phase 12A.4 — the single-run read counterpart to
@@ -246,6 +247,9 @@ export async function getTeamWorkspaceRun(args: { workspaceId: string; projectId
   const rawGovernanceStatus = data.governanceStatus;
   const governanceStatus: PanelHistoryGovernanceStatus | undefined =
     rawGovernanceStatus === "approved" || rawGovernanceStatus === "needs_review" || rawGovernanceStatus === "blocked" ? rawGovernanceStatus : undefined;
+  // whether that status covers the current report version (absent = unverified, never an approval).
+  const versionState = legacyDecisionVersionState(data);
+  const governanceVersionStateField = versionState ? { governanceVersionState: versionState } : {};
 
   // Project/Research Assignment — presentation only (normalized stored
   // value, membership-evidenced name, D2 run-rule `state`). Never an
@@ -253,7 +257,7 @@ export async function getTeamWorkspaceRun(args: { workspaceId: string; projectId
   const [assignee] = await resolveRunAssigneesForPage(args.workspaceId, [{ docId: args.runId, data }]);
 
   if (data.status !== "complete") {
-    return { status: "pending", runId: args.runId, question, governanceStatus, assignee };
+    return { status: "pending", runId: args.runId, question, governanceStatus, ...governanceVersionStateField, assignee };
   }
 
   const runDocument = data.runDocument as RunDocument | undefined;
@@ -267,5 +271,5 @@ export async function getTeamWorkspaceRun(args: { workspaceId: string; projectId
     // same shared publicizer — never a second converter.
     results = publicizePanelResults(data.results as unknown[]) as unknown as typeof results;
   }
-  return { status: "complete", runId: args.runId, question, governanceStatus, results, assignee };
+  return { status: "complete", runId: args.runId, question, governanceStatus, ...governanceVersionStateField, results, assignee };
 }

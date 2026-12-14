@@ -182,8 +182,11 @@ describe("B1 wiring (app/page.tsx)", () => {
   const open = src.slice(src.indexOf("const openHistoryItem = async"), src.indexOf("openHistoryItemRef.current = openHistoryItem;"));
 
   it("mergeHistoryById reconciles the kept claim payload with the server row's independence", () => {
-    expect(merge).toContain("reconcileCachedClaimPayload(it.payload ?? prev.payload, it.modelIndependence)");
-    expect(merge).not.toMatch(/const payload = it\.payload \?\? prev\.payload;/);
+    // the merge moved verbatim to lib/user/historyMerge.ts; page.tsx injects reconcileCachedClaimPayload.
+    const shared = readFileSync(join(__dirname, "..", "user", "historyMerge.ts"), "utf8");
+    expect(shared).toContain("reconcileClaimPayload(it.payload ?? prev.payload, it.modelIndependence)");
+    expect(shared).not.toMatch(/const payload = it\.payload \?\? prev\.payload;/);
+    expect(merge).toContain("mergeHistoryByIdShared(existing, incoming, (payload, independence) => reconcileCachedClaimPayload(payload as never, independence as never))");
   });
 
   it("openHistoryItem uses a cached payload directly only when it records independence; otherwise reads the record", () => {

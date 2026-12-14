@@ -17,23 +17,29 @@ const sha = (file: string) => createHash("sha256").update(readFileSync(path.join
 /** Content sha256 at 0249a4e5: export routes, JSON export, render dispatchers, persistence, audit, receipt builder,
  * matcher, consensus/grounding calculations, status labels, Firestore rules, env/flags, provenance adapters. */
 const UNCHANGED: [string, string][] = [
-  ["app/api/user/runs/[runId]/export/route.ts", "898a5a9124fb15da1b1bc56c7f2fb6d6230a09dfe30b404f9fb028c5a782e0b9"],
-  ["app/api/user/runs/[runId]/exports/[exportId]/route.ts", "f7d50b1b92537eac2268a395074ab2b4d2ebc6143d252147c7ec75283161a5e8"],
+  // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/export/route.ts: 898a5a9124fb15da1b1bc56c7f2fb6d6230a09dfe30b404f9fb028c5a782e0b9 → 812c2e1332b2eeb7826c0791728fa8a39042312a10c9786657d29a54b0f4e996. the snapshot records the legacy decision basis; the record stores reportContentAtExport.
+  ["app/api/user/runs/[runId]/export/route.ts", "812c2e1332b2eeb7826c0791728fa8a39042312a10c9786657d29a54b0f4e996"],
+  // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/exports/[exportId]/route.ts: f7d50b1b92537eac2268a395074ab2b4d2ebc6143d252147c7ec75283161a5e8 → 07bfb763ec1bb1b050dab0d6aa98a6a1dfbf82c36e0604b85b698edd729d65ea. a re-download is served as the original only when the faithful re-render reproduces the stored issuance SHA-256; otherwise as a marked new rendition (exportIssuanceIntegrity.ts) with integrity headers; the stored record is never rewritten.
+  ["app/api/user/runs/[runId]/exports/[exportId]/route.ts", "07bfb763ec1bb1b050dab0d6aa98a6a1dfbf82c36e0604b85b698edd729d65ea"],
   ["app/api/user/runs/[runId]/exports/route.ts", "0e7fae26a0f1350036ee7a65e82fb4c536f77d773f5d14bc90e505fdf1436949"],
-  ["app/api/workspaces/[workspaceId]/runs/[runId]/export/route.ts", "47126e77a577c2c0a6cc7d367c9ced0c941e6bd79964726f084ab59eb4f81aef"],
-  ["app/api/workspaces/[workspaceId]/runs/[runId]/exports/[exportId]/route.ts", "ad9bee82d655d17d13cc3032242f06eff81d944d2881ee87da17760bc54799a5"],
+  // REVIEW-BINDING-REPIN app/api/workspaces/[workspaceId]/runs/[runId]/export/route.ts: 47126e77a577c2c0a6cc7d367c9ced0c941e6bd79964726f084ab59eb4f81aef → 71893e7656ab053755fac1e8db89f55b023426f1bd0d80a21e047db4f24f281c. the snapshot records the legacy decision basis; the record stores reportContentAtExport.
+  ["app/api/workspaces/[workspaceId]/runs/[runId]/export/route.ts", "71893e7656ab053755fac1e8db89f55b023426f1bd0d80a21e047db4f24f281c"],
+  // REVIEW-BINDING-REPIN app/api/workspaces/[workspaceId]/runs/[runId]/exports/[exportId]/route.ts: ad9bee82d655d17d13cc3032242f06eff81d944d2881ee87da17760bc54799a5 → 921dbc8c9eb4749598efb047b9b7831ec47d343c921788b8f9fc72621ded6c2a. a re-download is served as the original only when the faithful re-render reproduces the stored issuance SHA-256; otherwise as a marked new rendition (exportIssuanceIntegrity.ts) with integrity headers; the stored record is never rewritten.
+  ["app/api/workspaces/[workspaceId]/runs/[runId]/exports/[exportId]/route.ts", "921dbc8c9eb4749598efb047b9b7831ec47d343c921788b8f9fc72621ded6c2a"],
   ["app/api/workspaces/[workspaceId]/runs/[runId]/exports/route.ts", "b154a3baba388617a01d91e882458ae9a50afab19874cc0df05306fac94f8edf"],
   // ITEM6A-REPIN lib/adaptiveSchema/jsonExport.ts: sha256 5619af6ce06c319a6e91821d3b92108d81c78fce74fad384b01f21ee4dad827c → 8170a0a3f24e95e139e2e450938c8bdd009174be2d61fca0e4a76e413b93dde0. Item 6A F2 (owner-authorized frozen-renderer exception 2026-11-23): read-only legacy-provenance disclosure only (PDF/DOCX notice when a stored Receipt basis carries the retired (user-provided) suffix; JSON additive derived disclosure field); no other change.
   // ITEM7A-REPIN lib/adaptiveSchema/jsonExport.ts: sha256 8170a0a3f24e95e139e2e450938c8bdd009174be2d61fca0e4a76e413b93dde0 → 373c4b4fb5c0368edd28d790a317dab19d004761f4e4f40ce9e0c783aacdaa8a. Item 7A (owner-authorized
   // correction round, 2026-11-24): ONLY the optional, additive derivedStructuredOutputDisclosure, derived at render time and only for a run carrying the per-slot record.
-  ["lib/adaptiveSchema/jsonExport.ts", "373c4b4fb5c0368edd28d790a317dab19d004761f4e4f40ce9e0c783aacdaa8a"],
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/jsonExport.ts: 373c4b4fb5c0368edd28d790a317dab19d004761f4e4f40ce9e0c783aacdaa8a → a47eed68257c764c0a4e42817a875e1cdae41b1f010dc274cad78fd9088d5f3f. ONLY approval.versionStateAtExport (derived at render time, only when the export recorded its decision basis) and export.rendition with kind / governanceStatusBasis / currentAuthorization (present only on a marked rendition); an export without them renders byte-identically.
+  ["lib/adaptiveSchema/jsonExport.ts", "a47eed68257c764c0a4e42817a875e1cdae41b1f010dc274cad78fd9088d5f3f"],
   // ITEM6A-REPIN lib/adaptiveSchema/jsonExportSchema.ts: sha256 e50f144b619e0c81faf78bbc61adc71ac27ab944795649cb9fdbc864bb6aeacb → 464993af33e23b81d11f00d1c6a686a8614649457f3fcf7c3bfe53661664af07. Item 6A F2 (owner-authorized frozen-renderer exception 2026-11-23): read-only legacy-provenance disclosure only (PDF/DOCX notice when a stored Receipt basis carries the retired (user-provided) suffix; JSON additive derived disclosure field); no other change.
   // ITEM7A-REPIN lib/adaptiveSchema/jsonExportSchema.ts: sha256 464993af33e23b81d11f00d1c6a686a8614649457f3fcf7c3bfe53661664af07 → a796f6c5137e302a669f1b0c74cc34d03b752235f58ca14cf1a5bc303bfa94b8. Item 7A: ONLY the optional
   // derivedStructuredOutputDisclosure object.
   // ITEM7A-REPIN lib/adaptiveSchema/jsonExportSchema.ts: sha256 a796f6c5137e302a669f1b0c74cc34d03b752235f58ca14cf1a5bc303bfa94b8 → 36f6c2b226fa0af343fcf8656fa8e9ea6359f6868933c4eb5d8ae1bc925e2681. Item 7A final correction round
   // (owner-authorized 2026-11-24): ONLY the material-rule fields of the same optional derivedStructuredOutputDisclosure object.
   // ITEM7B-REPIN lib/adaptiveSchema/jsonExportSchema.ts: sha256 36f6c2b226fa0af343fcf8656fa8e9ea6359f6868933c4eb5d8ae1bc925e2681 → 0b569ce8d50f8db14525cb577f3b6242b291da6ef7548d40f82bdc3fb76bc143. Item 7B (owner D1, 2026-11-24): ONLY the optional `cause` enum on derivedStructuredOutputDisclosure.affected[]; a record without a cause exports exactly as before.
-  ["lib/adaptiveSchema/jsonExportSchema.ts", "0b569ce8d50f8db14525cb577f3b6242b291da6ef7548d40f82bdc3fb76bc143"],
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/jsonExportSchema.ts: 0b569ce8d50f8db14525cb577f3b6242b291da6ef7548d40f82bdc3fb76bc143 → 0f79f6b5093e1cc83a1e6beba3bc5b9c661055dba858939582f933faf6f4f008. ONLY the optional legacy approval object (with its versionStateAtExport enum) and the optional export.rendition object.
+  ["lib/adaptiveSchema/jsonExportSchema.ts", "0f79f6b5093e1cc83a1e6beba3bc5b9c661055dba858939582f933faf6f4f008"],
   ["lib/pdf/renderAdaptiveResearchPdf.ts", "efc6da0857c4a3734cf0eb97f5387d1eadd6319330e4b61202d5c3ca46f266fd"],
   ["lib/docx/renderAdaptiveResearchDocx.ts", "80fb811d7df16b2c303f1583b748f68d98e0b283c300d128a9ffd87ce575fec1"],
   // OWNER EXACT-FILE EXCEPTION (2026-11-03, research deletion integrity). This file was byte-identical to 0249a4e5,
@@ -48,7 +54,8 @@ const UNCHANGED: [string, string][] = [
   // ITEM6A-REPIN lib/adaptiveSchema/decisionSupportAlignment.ts: sha256 792f32ebd5fbe43881a34466e8dc8cae1c083caee6af19f712c70bbe43bd9462 → fde22be28c10d920d9708110f18298320d6f4f7bef8f5b210499c2cf8e14a69b. Item 6A (owner-authorized 2026-11-22): authoritative user-criterion provenance from the original request only, one shared accessor (criterionProvenance.ts), Receipt suffixes, legacy unverified disclosure; no other change. Fail-closed fallback (owner 2026-11-23): new criteria never attributed to the user (source = NEW_RESULT_CRITERION_SOURCE); no other change.
   ["lib/adaptiveSchema/decisionSupportAlignment.ts", "fde22be28c10d920d9708110f18298320d6f4f7bef8f5b210499c2cf8e14a69b"],
   ["lib/adaptiveSchema/reportSummary.ts", "3acc265a3cc1ddf994d94bc09a48666b5a366980d7fe6e1f399778bbc12e948d"],
-  ["lib/adaptiveSchema/exportContentDerivation.ts", "4f520bf8c61cba47e8508da6211f155dd281886d624037239f746bd215e4d298"],
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/exportContentDerivation.ts: 4f520bf8c61cba47e8508da6211f155dd281886d624037239f746bd215e4d298 → 724884d7768eb5bfd95a9e3b1a9b369dd5da3551c88e29e8e48515ff73b0a736. legacy label from the shared wording (the fail-closed wording on a marked rendition); exportRenditionRows added.
+  ["lib/adaptiveSchema/exportContentDerivation.ts", "724884d7768eb5bfd95a9e3b1a9b369dd5da3551c88e29e8e48515ff73b0a736"],
   ["lib/adaptiveSchema/reportStatus.ts", "88dc403ded11dc7a52811d9a7102aa7f697abb69ccc5a19d52e639369ca5d957"],
   // OWNER-AUTHORIZED EXCEPTION (2026-11-09, SEC-2 / S4 provider-key boundary). Was byte-identical to 0249a4e5, sha256
   // 7edff7ebf3a32fb3d646c53c5e9898718bc559aa94a969880af40e0bf2a594ed. The only change: `isAdminClaim()` and the

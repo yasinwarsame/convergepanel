@@ -34,6 +34,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { persistAdaptiveOutput, writeAdaptiveGovernanceEvent, createAdaptiveHumanReviewHistory, createAdaptiveHumanReviewAssignmentHistory } from "@/lib/firestore/runs";
 import { createAdaptiveExportRecord, markAdaptiveExportReady } from "@/lib/firestore/adaptiveExports";
 import { evaluateAndStoreGovernance } from "@/lib/governance/evaluateAndStore";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 import { createAdaptiveTeamRunProjection } from "@/lib/firestore/teamRuns";
 import { ADMIN_AUDIT_FREE_TEXT_FIELDS, REDACTED_ADMIN_AUDIT_QUESTION, deleteResearchRun, findResearchDeletionOrphans } from "@/lib/firestore/researchDeletion";
 import { RESEARCH_DELETION_TOMBSTONE_COLLECTION, runResearchWrite, isResearchWriteRefusedError } from "@/lib/firestore/researchDeletionBarrier";
@@ -69,6 +70,8 @@ async function deleteUntilDone(id: string) {
   throw new Error(`deletion of ${id} did not complete`);
 }
 
+const revisionOf = async (id: string) => legacyReviewedContent((((await (adminDb as unknown as FirebaseFirestore.Firestore).collection("runs").doc(id).get()).data()) ?? {}) as Record<string, unknown>);
+
 type Racer = { name: string; run: (id: string) => Promise<unknown> };
 const RACERS: Racer[] = [
   { name: "persistAdaptiveOutput", run: (id) => persistAdaptiveOutput(id, { version: 1, results: [SECRET] } as never) },
@@ -77,7 +80,9 @@ const RACERS: Racer[] = [
   // A stale reviewer-assignment operation: its post-commit history write lands while (or after) the run is deleted.
   { name: "createAdaptiveHumanReviewAssignmentHistory (stale assignment)", run: (id) => createAdaptiveHumanReviewAssignmentHistory(id, { eventId: "a1", newReviewerUserId: "u2" } as never) },
   { name: "createAdaptiveExportRecord (Order 6 exception)", run: (id) => createAdaptiveExportRecord({ runId: id, exportId: "exp-1", record: { exportMetadata: { exportId: "exp-1" }, artifactStatus: "generating", reportSnapshot: { body: SECRET } } as never }) },
-  { name: "evaluateAndStoreGovernance", run: (id) => evaluateAndStoreGovernance({ runId: id, collection: "runs", input: { question: SECRET, consensusScore: 40, runType: "research" } as never, ownerUid: "u1" }) },
+  // like the production caller, the evaluation carries the revision of the read its input came from, so it
+  // really writes when it wins the race (without it the status would never be written and the race would be vacuous).
+  { name: "evaluateAndStoreGovernance", run: async (id) => evaluateAndStoreGovernance({ runId: id, collection: "runs", input: { question: SECRET, consensusScore: 40, runType: "research" } as never, ownerUid: "u1", evaluatedContent: await revisionOf(id) }) },
   { name: "createAdaptiveTeamRunProjection", run: (id) => createAdaptiveTeamRunProjection({ teamId: "team1", runId: id, conclusion: SECRET } as never) },
 ];
 
@@ -168,7 +173,7 @@ maybe("REAL Firestore: research deletion barrier", () => {
     await deleteUntilDone("runA");
     expect(await persistAdaptiveOutput("runB", { version: 1 } as never)).toEqual({ saved: true });
     expect(await createAdaptiveExportRecord({ runId: "runB", exportId: "exp-1", record: { exportMetadata: { exportId: "exp-1" }, artifactStatus: "generating", reportSnapshot: {} } as never })).toEqual({ ok: true, reportVersion: 1 });
-    expect(await evaluateAndStoreGovernance({ runId: "runB", collection: "runs", input: { question: "q", consensusScore: 40, runType: "research" } as never, ownerUid: "u1" })).toEqual({ governanceStatus: "needs_review" });
+    expect(await evaluateAndStoreGovernance({ runId: "runB", collection: "runs", input: { question: "q", consensusScore: 40, runType: "research" } as never, ownerUid: "u1", evaluatedContent: await revisionOf("runB") })).toEqual({ governanceStatus: "needs_review" });
     expect((await db.collection("runs").doc("runB").get()).data()).toEqual(expect.objectContaining({ adaptiveOutput: { version: 1 }, adaptiveExportCounter: 1, governanceStatus: "needs_review" }));
     expect(await leftovers("runA")).toEqual([]);
   }, 60_000);

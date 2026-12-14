@@ -56,6 +56,7 @@ import FileAttachButton from "@/components/FileAttachButton";
 import type { ClaimVerificationClientPayload } from "@/lib/verification/claimVerificationClientPayload";
 import { claimHistoryConsensusSuffix, claimModelIndependence } from "@/lib/verification/claimConsensusPresentation";
 import { reconcileCachedClaimPayload } from "@/lib/verification/cachedClaimProvenance";
+import { mergeHistoryById as mergeHistoryByIdShared, withoutVersionStates } from "@/lib/user/historyMerge";
 import {
   createHistoryDetailOpenCoordinator,
   openSavedClaimVerification,
@@ -67,6 +68,7 @@ import { buildOriginLinkedVerifyClaimRequestBody } from "@/lib/verification/orig
 import type { VideoVerificationClientPayload } from "@/lib/verification/videoVerificationClientPayload";
 import type { PanelHistoryGovernanceStatus, PanelHistoryItem } from "@/lib/user/panelHistory";
 import { GovernanceChip } from "@/components/shared/GovernanceChip";
+import { isGovernanceVersionState, type GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import type { TeamGovernanceBannerProps, AdaptivePanelPayload } from "@/components/ResultsDisplay";
 import type { PersistedAdaptiveOutput, PersistedLegacyAdaptiveOutputV1 } from "@/lib/adaptiveSchema/persistedOutput";
 import type { ReportStatusInput } from "@/lib/adaptiveSchema/reportStatus";
@@ -163,6 +165,7 @@ function panelApiItemToHistoryItem(row: PanelHistoryItem): HistoryItem {
       modelsTotal: row.modelsTotal,
       synthesisConsensusScore: row.synthesisConsensusScore,
       governanceStatus: row.governanceStatus,
+      ...(row.governanceVersionState ? { governanceVersionState: row.governanceVersionState } : {}),
     };
   }
   if (row.type === "video_verification") {
@@ -178,6 +181,7 @@ function panelApiItemToHistoryItem(row: PanelHistoryItem): HistoryItem {
       verdict: row.verdict,
       consensusScore: row.consensusScore,
       governanceStatus: row.governanceStatus,
+      ...(row.governanceVersionState ? { governanceVersionState: row.governanceVersionState } : {}),
     };
   }
   const c = row.claim.trim();
@@ -192,53 +196,13 @@ function panelApiItemToHistoryItem(row: PanelHistoryItem): HistoryItem {
     modelIndependence: claimModelIndependence(row.modelIndependence),
     ...(row.consensusBasis !== undefined ? { consensusBasis: row.consensusBasis } : {}),
     governanceStatus: row.governanceStatus,
+    ...(row.governanceVersionState ? { governanceVersionState: row.governanceVersionState } : {}),
   };
 }
 
-function sortHistoryDesc(items: HistoryItem[]): HistoryItem[] {
-  return [...items].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
-}
-
 function mergeHistoryById(existing: HistoryItem[], incoming: HistoryItem[]): HistoryItem[] {
-  const map = new Map<string, HistoryItem>();
-  for (const it of existing) {
-    map.set(it.id, it);
-  }
-  for (const it of incoming) {
-    const prev = map.get(it.id);
-    if (!prev) {
-      map.set(it.id, it);
-      continue;
-    }
-    if (it.type === "verification" && prev.type === "verification") {
-      // A payload cached before it recorded model independence adopts the independence the server computed for this
-      // record from its persisted rows (`it` is a server history row); nothing is inferred (cachedClaimProvenance.ts).
-      const payload = reconcileCachedClaimPayload(it.payload ?? prev.payload, it.modelIndependence);
-      map.set(it.id, {
-        ...prev,
-        ...it,
-        payload,
-        governanceStatus: it.governanceStatus ?? prev.governanceStatus,
-      });
-    } else if (it.type === "research" && prev.type === "research") {
-      const pick = new Date(it.at) >= new Date(prev.at) ? it : prev;
-      const other = new Date(it.at) >= new Date(prev.at) ? prev : it;
-      map.set(it.id, {
-        ...pick,
-        synthesisConsensusScore: pick.synthesisConsensusScore ?? other.synthesisConsensusScore,
-        governanceStatus: pick.governanceStatus ?? other.governanceStatus,
-      });
-    } else if (it.type === "video_verification" && prev.type === "video_verification") {
-      map.set(it.id, {
-        ...prev,
-        ...it,
-        governanceStatus: it.governanceStatus ?? prev.governanceStatus,
-      });
-    } else {
-      map.set(it.id, new Date(it.at) >= new Date(prev.at) ? it : prev);
-    }
-  }
-  return sortHistoryDesc(Array.from(map.values()));
+  // the server's governance state always wins (lib/user/historyMerge.ts).
+  return mergeHistoryByIdShared(existing, incoming, (payload, independence) => reconcileCachedClaimPayload(payload as never, independence as never)) as HistoryItem[];
 }
 
 type HistoryItem =
@@ -254,6 +218,10 @@ type HistoryItem =
       modelsTotal?: number;
       synthesisConsensusScore?: number;
       governanceStatus?: PanelHistoryGovernanceStatus;
+      /** research only — server version state; absent = unverified. */
+      governanceVersionState?: GovernanceVersionState;
+      /** the status is this browser's cached copy, not yet replaced by a server row. */
+      governanceStatusCached?: boolean;
     }
   | {
       id: string;
@@ -268,6 +236,10 @@ type HistoryItem =
       consensusBasis?: Extract<PanelHistoryItem, { type: "verification" }>["consensusBasis"];
       payload?: ClaimVerificationClientPayload | null;
       governanceStatus?: PanelHistoryGovernanceStatus;
+      /** research only — server version state; absent = unverified. */
+      governanceVersionState?: GovernanceVersionState;
+      /** the status is this browser's cached copy, not yet replaced by a server row. */
+      governanceStatusCached?: boolean;
     }
   | {
       id: string;
@@ -279,6 +251,10 @@ type HistoryItem =
       verdict?: string;
       consensusScore?: number;
       governanceStatus?: PanelHistoryGovernanceStatus;
+      /** research only — server version state; absent = unverified. */
+      governanceVersionState?: GovernanceVersionState;
+      /** the status is this browser's cached copy, not yet replaced by a server row. */
+      governanceStatusCached?: boolean;
     };
 
 export default function Home() {
@@ -595,6 +571,8 @@ export default function Home() {
   const [orgGovernanceStatus, setOrgGovernanceStatus] = useState<
     "approved" | "needs_review" | "blocked" | null
   >(null);
+  /** server version state of orgGovernanceStatus; null = unverified (never shown as an approval). */
+  const [orgGovernanceVersionState, setOrgGovernanceVersionState] = useState<GovernanceVersionState | null>(null);
   const [synthesisConsensusSummary, setSynthesisConsensusSummary] =
     useState<SynthesisConsensusSummaryDetail | null>(null);
   
@@ -736,7 +714,8 @@ export default function Home() {
       const raw = localStorage.getItem(panelHistoryStorageKey(user.uid));
       if (raw) {
         const parsed = JSON.parse(raw) as HistoryItem[];
-        if (Array.isArray(parsed)) setHistoryItems(parsed);
+        // a cached version state is never trusted — a cached approval is unverified until the server says.
+        if (Array.isArray(parsed)) setHistoryItems(withoutVersionStates(parsed));
         else setHistoryItems([]);
       } else {
         setHistoryItems([]);
@@ -754,7 +733,7 @@ export default function Home() {
     try {
       localStorage.setItem(
         panelHistoryStorageKey(user.uid),
-        JSON.stringify(historyItems.slice(0, MAX_HISTORY_LOCAL_STORAGE))
+        JSON.stringify(withoutVersionStates(historyItems.slice(0, MAX_HISTORY_LOCAL_STORAGE)))
       );
     } catch {
       /* ignore */
@@ -765,6 +744,8 @@ export default function Home() {
     async (pageNum: number) => {
       if (!user || !authReady) return;
       const seq = ++historyLoadSeq.current;
+      // until this page answers, no held copy asserts a verified approval (a failed read keeps it so).
+      setHistoryItems((prev) => withoutVersionStates(prev));
       setHistoryLoading(true);
       setHistoryError(null);
       try {
@@ -838,6 +819,7 @@ export default function Home() {
     setSynthesisGeneratedForRunId(null);
     setSynthesisGovernance(null);
     setOrgGovernanceStatus(null);
+    setOrgGovernanceVersionState(null);
     setModelStatuses({} as Record<ModelId, "queued" | "thinking" | ModelStatus>);
     setQuestion("");
   }, []);
@@ -943,6 +925,7 @@ export default function Home() {
     setSynthesisGeneratedForRunId(null);
     setSynthesisGovernance(null);
     setOrgGovernanceStatus(null);
+    setOrgGovernanceVersionState(null);
     setSynthesisConsensusSummary(null);
     setCurrentRunId(null);
 
@@ -1179,6 +1162,9 @@ export default function Home() {
       }
 
       const gs = data.governanceStatus;
+      // The run-panel response carries no version state: the report is about to change (synthesis), so the status is
+      // shown unverified until the governance read establishes it.
+      setOrgGovernanceVersionState(null);
       if (gs === "approved" || gs === "needs_review" || gs === "blocked") {
         setOrgGovernanceStatus(gs);
       } else {
@@ -1933,6 +1919,7 @@ export default function Home() {
           } | null;
           governance?: TeamGovernanceBannerProps;
           governanceStatus?: "approved" | "needs_review" | "blocked" | null;
+          governanceVersionState?: unknown;
           adaptive?: {
             status: string;
             output: PersistedAdaptiveOutput | null;
@@ -2023,6 +2010,7 @@ export default function Home() {
         setOrgGovernanceStatus(
           og === "approved" || og === "needs_review" || og === "blocked" ? og : null
         );
+        setOrgGovernanceVersionState(isGovernanceVersionState(data.governanceVersionState) ? data.governanceVersionState : null);
 
         const st = {} as Record<ModelId, "queued" | "thinking" | ModelStatus>;
         for (const r of data.results) {
@@ -2139,6 +2127,7 @@ export default function Home() {
         setSynthesisConsensusSummary(null);
         setSynthesisGeneratedForRunId(null);
         setOrgGovernanceStatus(null);
+        setOrgGovernanceVersionState(null);
         setQuestion(fallback.question);
         setSelectedModels(fallback.selectedModels);
         return { ok: false, message: msg };
@@ -2200,7 +2189,7 @@ export default function Home() {
           setHistoryItems((prev) =>
             prev.map((h) =>
               h.id === item.id && h.type === "video_verification"
-                ? { ...h, governanceStatus: payload.governanceStatus ?? h.governanceStatus }
+                ? { ...h, governanceStatus: payload.governanceStatus ?? undefined, governanceStatusCached: undefined } // the record read is authoritative
                 : h
             )
           ),
@@ -2241,7 +2230,8 @@ export default function Home() {
                   payload: record,
                   consensusScore: record.consensusScore,
                   modelIndependence: claimModelIndependence(record.modelIndependence),
-                  governanceStatus: record.governanceStatus ?? h.governanceStatus,
+                  governanceStatus: record.governanceStatus, // the record read is authoritative (absent = none)
+                  governanceStatusCached: undefined,
                 }
               : h
           )
@@ -2905,7 +2895,7 @@ export default function Home() {
                             )}
                           </span>
                         </span>
-                        <GovernanceChip status={item.governanceStatus} />
+                        <GovernanceChip status={item.governanceStatus} versionState={item.governanceVersionState} singleVersionRecord={item.type !== "research"} statusCached={item.governanceStatusCached === true} />
                       </button>
                     </li>
                   ))}
@@ -3540,6 +3530,7 @@ export default function Home() {
                 runId={currentRunId}
                 teamGovernance={synthesisGovernance}
                 orgGovernanceStatus={orgGovernanceStatus}
+                orgGovernanceVersionState={orgGovernanceVersionState}
                 adaptive={adaptivePanel}
                 onRunFollowUp={handleRunFollowUp}
                 onVerifyClaim={handleVerifyClaimFromFindingClick}
