@@ -2,7 +2,7 @@
  * Research deletion integrity (2026-11-03, review round 2 M-2): the legacy Team decision route updates a `teamRuns` row,
  * which carries the research query, with the reviewer's notes. For a research run (`runId` set), the update now runs in
  * a transaction guarded by the deletion barrier. Verification rows (no runId) are not barrier-guarded.
- * S5 (decision integrity): every decision now commits in a transaction with its audit record, and the request names the
+ * Decision integrity: every decision now commits in a transaction with its audit record, and the request names the
  * decision state it was made against (`expectedDecidedAt`); see teamRunDecisionIntegrity.spec.ts.
  */
 import { FakeTransactionalFirestore } from "@/lib/workspaces/__tests__/helpers/fakeTransactionalFirestore";

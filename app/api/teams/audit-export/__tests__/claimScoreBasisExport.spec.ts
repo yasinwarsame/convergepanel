@@ -230,7 +230,7 @@ describe("humanDecisionVersionState: the recorded action keeps its meaning; appr
     decided("r-u", "approved", "2026-07-27T00:00:00.000Z", "2026-07-26T00:00:00.000Z");
     decided("r-s", "approved", "2026-07-27T00:00:00.000Z", "2026-07-28T00:00:00.000Z");
     claim("c-v", "v-v", OWN_TWO, "2026-07-27T00:00:00.000Z");
-    // S5: a claim projection is verified only for a decision bound to it (written by the decision route's rules).
+    // a claim projection is verified only for a decision bound to it (written by the decision route's rules).
     const cv = teamRunDocs.get("c-v")!;
     cv.userId = "owner-uid";
     cv.humanDecision = boundTeamRunDecision("c-v", cv, { decidedBy: "admin" });

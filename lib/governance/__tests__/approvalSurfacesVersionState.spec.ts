@@ -121,7 +121,7 @@ describe("legacy Team review decisions (A): own decision model", () => {
     expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: null, run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
     expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: "2026-02-31T00:00:00.000Z", run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
     // single-version only by record type (a claim-verification link), never by a missing run link.
-    // ...and only for a decision bound to the record (S5): an unbound (legacy) claim decision is unverified.
+    // ...and only for a decision bound to the record: an unbound (legacy) claim decision is unverified.
     expect(teamReviewDecisionVersionState({ runId: null, verificationId: "v-1", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
     expect(teamReviewDecisionVersionState({ runId: null, verificationId: "v-1", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: { bound: true, runSynthesizedAtMs: null } })).toBe("verified");
     expect(teamReviewDecisionVersionState({ runId: null, projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: { bound: true, runSynthesizedAtMs: null } })).toBe("unverified");

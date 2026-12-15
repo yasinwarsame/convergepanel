@@ -494,7 +494,7 @@ describe("legacy Team review decisions on research reports are never shown as a 
     expect(by.g.humanDecisionVersionState).toBe("verified");
     expect(html(by.g)).toMatch(/>Approved</);
   });
-  it("S5: a claim projection's legacy (unbound) approval, or a binding forged by the record's owner, is never plain 'Approved'", async () => {
+  it("a claim projection's legacy (unbound) approval, or a binding forged by the record's owner, is never plain 'Approved'", async () => {
     pathStore.set("verifications/v-2", { userId: "owner-uid", modelResults: [] });
     pathStore.set("verifications/v-3", { userId: "owner-uid", modelResults: [] });
     teamRunDocs.set("h", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-2", type: "verification" });
