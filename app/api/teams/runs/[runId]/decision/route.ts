@@ -141,6 +141,7 @@ export async function POST(
         collection: "teamRuns",
         prevAction: evaluation.previousAction,
         nextAction: hd.action,
+        decidedByRecordOwner: hd.integrity.decidedByRecordOwner,
         decisionId,
         projectionCreatedAt: hd.integrity.projectionCreatedAt,
         runSynthesizedAt: hd.integrity.runSynthesizedAt,

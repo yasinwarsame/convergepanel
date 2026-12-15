@@ -422,7 +422,7 @@ describe("legacy Team review decisions on research reports are never shown as a 
     const by = await legacyItems();
     expect(by.a.humanDecisionVersionState).toBe("unverified");
     const h = html(by.a);
-    expect(h).toContain("Approved snapshot — not verified for the current report version");
+    expect(h).toContain("Approval recorded — record version not verified");
     expect(h).not.toMatch(/>Approved</);
     expect(h).not.toContain("private note"); // reviewer notes stay out of the queue, as before
   });
@@ -456,9 +456,19 @@ describe("legacy Team review decisions on research reports are never shown as a 
     expect(html(by.e)).toContain("Rejected");
     expect(html(by.f)).toContain("Escalated");
   });
+  it("a decision recorded by the record's own owner is marked as such — never presented as an independent review", async () => {
+    const own = { ...decision("rejected"), decidedBy: "rec-owner" };
+    teamRunDocs.set("o1", legacyDoc({ runId: "r-o1", userId: "rec-owner", humanDecision: own }));
+    teamRunDocs.set("o2", legacyDoc({ runId: "r-o2", userId: "someone-else", humanDecision: own }));
+    const by = await legacyItems();
+    expect(by.o1.humanDecisionByRecordOwner).toBe(true);
+    expect(html(by.o1)).toContain("Recorded by the record&#x27;s owner — not an independent review");
+    expect(by.o2.humanDecisionByRecordOwner).toBeUndefined();
+    expect(html(by.o2)).not.toContain("not an independent review");
+  });
   it("an older payload without the field (or a stale client cache) is labelled unverified", () => {
     const item = { kind: "legacy", teamRunId: "x", runId: "r-x", createdAt: "2026-07-27T00:00:00.000Z", policyFlags: [], consensusScore: null, humanDecision: { action: "approved", decidedAt: "2026-07-27T01:00:00.000Z", reviewer: { displayName: "A" } } };
-    expect(html(item)).toContain("Approved snapshot — not verified for the current report version");
+    expect(html(item)).toContain("Approval recorded — record version not verified");
   });
   it("a claim-verification projection (single-version record) reads 'Approved' only for a decision bound to it", async () => {
     pathStore.set("verifications/v-1", { userId: "owner-uid", modelResults: [] });
@@ -479,7 +489,7 @@ describe("legacy Team review decisions on research reports are never shown as a 
     const by = await legacyItems();
     for (const row of [by.h, by.i]) {
       expect(row.humanDecisionVersionState).toBe("unverified");
-      expect(html(row)).toContain("Approved snapshot — not verified for the current report version");
+      expect(html(row)).toContain("Approval recorded — record version not verified");
       expect(html(row)).not.toMatch(/>Approved</);
     }
   });

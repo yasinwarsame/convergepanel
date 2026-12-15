@@ -21,7 +21,7 @@ jest.mock("@/lib/teams/teamApiAuth", () => ({
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/teams/runs/[runId]/decision/route";
-import { readTeamRunDecisionBinding } from "@/lib/governance/teamRunDecisionIntegrity";
+import { readTeamRunDecisionBinding, teamRunDecisionMadeByRecordOwner } from "@/lib/governance/teamRunDecisionIntegrity";
 import { teamReviewDecisionVersionState } from "@/lib/governance/teamReviewDecisionVersion";
 
 const ts = (iso: string) => ({ toMillis: () => Date.parse(iso) });
@@ -77,7 +77,7 @@ describe("a decision is recorded with its binding and its audit record, in one t
     expect(r.status).toBe(200);
     const stored = db.read("teamRuns/tr-claim")!;
     expect(stored.humanDecision).toEqual(
-      expect.objectContaining({ action: "approved", decidedBy: "admin-a", notes: "SECRET notes", integrity: expect.objectContaining({ v: 1, projectionId: "tr-claim", teamId: "team1", ownerUid: "owner-uid", verificationId: "v-1", runId: null, projectionCreatedAt: T0, previous: null }) })
+      expect.objectContaining({ action: "approved", decidedBy: "admin-a", notes: "SECRET notes", integrity: expect.objectContaining({ v: 1, projectionId: "tr-claim", teamId: "team1", ownerUid: "owner-uid", decidedByRecordOwner: false, verificationId: "v-1", runId: null, projectionCreatedAt: T0, previous: null }) })
     );
     expect(readTeamRunDecisionBinding("tr-claim", stored)).toEqual({ bound: true, runSynthesizedAtMs: null });
     // the decision and the audit record commit together, both from the transaction
@@ -86,7 +86,7 @@ describe("a decision is recorded with its binding and its audit record, in one t
       ["create", "admin_audit_logs", "tx"],
     ]);
     const audit = db.read(auditPaths()[0])!;
-    expect(audit).toEqual(expect.objectContaining({ action: "team_run_decision_recorded", byUid: "admin-a", teamId: "team1", teamRunId: "tr-claim", prevAction: null, nextAction: "approved", outcome: "success" }));
+    expect(audit).toEqual(expect.objectContaining({ action: "team_run_decision_recorded", byUid: "admin-a", teamId: "team1", teamRunId: "tr-claim", prevAction: null, nextAction: "approved", decidedByRecordOwner: false, outcome: "success" }));
     expect(audit.decisionId).toBe((stored.humanDecision as any).integrity.decisionId);
     expect(JSON.stringify(audit)).not.toMatch(/SECRET/);
   });
@@ -119,6 +119,26 @@ describe("separation of duties", () => {
     seedClaim("b");
     expect((await post("a", { action: "rejected", expectedDecidedAt: null }, "owner-uid")).status).toBe(200);
     expect((await post("b", { action: "escalated", expectedDecidedAt: null }, "owner-uid")).status).toBe(200);
+    // recorded as the owner's own decision, in the stored decision and in the immutable audit record
+    for (const id of ["a", "b"]) {
+      const stored = db.read(`teamRuns/${id}`)!;
+      expect((stored.humanDecision as any).integrity.decidedByRecordOwner).toBe(true);
+      expect(teamRunDecisionMadeByRecordOwner(stored)).toBe(true);
+    }
+    const audits = auditPaths().map((p) => db.read(p)!);
+    expect(audits.map((a) => [a.nextAction, a.byUid, a.decidedByRecordOwner]).sort()).toEqual([
+      ["escalated", "owner-uid", true],
+      ["rejected", "owner-uid", true],
+    ]);
+  });
+  it("a non-owner's decision is not marked as the owner's; a legacy decision by the owner is detected from its decider", async () => {
+    seedClaim();
+    await post("tr-claim", { action: "rejected", expectedDecidedAt: null });
+    expect(teamRunDecisionMadeByRecordOwner(db.read("teamRuns/tr-claim"))).toBe(false);
+    expect(teamRunDecisionMadeByRecordOwner({ userId: "u1", humanDecision: { action: "rejected", decidedBy: "u1" } })).toBe(true);
+    expect(teamRunDecisionMadeByRecordOwner({ userId: "u1", humanDecision: { action: "rejected", decidedBy: "u2" } })).toBe(false);
+    expect(teamRunDecisionMadeByRecordOwner({ humanDecision: { action: "rejected", decidedBy: "u1" } })).toBe(false);
+    expect(teamRunDecisionMadeByRecordOwner({ userId: "u1" })).toBe(false);
   });
   it("a record whose owner is unknown cannot be approved (fail closed)", async () => {
     seedClaim("tr-claim", { userId: undefined });
@@ -274,5 +294,7 @@ describe("readTeamRunDecisionBinding never accepts a binding that does not match
     expect(readTeamRunDecisionBinding("tr-claim", { ...good, humanDecision: { ...hd, decidedBy: "owner-uid" } }).bound).toBe(false);
     expect(readTeamRunDecisionBinding("tr-claim", { ...good, humanDecision: { ...hd, integrity: { ...hd.integrity, v: 2 } } }).bound).toBe(false);
     expect(readTeamRunDecisionBinding("tr-claim", { ...good, humanDecision: { ...hd, integrity: undefined } }).bound).toBe(false);
+    expect(readTeamRunDecisionBinding("tr-claim", { ...good, humanDecision: { ...hd, integrity: { ...hd.integrity, decidedByRecordOwner: true } } }).bound).toBe(false);
+    expect(readTeamRunDecisionBinding("tr-claim", { ...good, humanDecision: { ...hd, integrity: { ...hd.integrity, decidedByRecordOwner: undefined } } }).bound).toBe(false);
   });
 });

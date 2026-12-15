@@ -130,7 +130,7 @@ describe("legacy Team review decisions (A): own decision model", () => {
   });
   it("labels: only a verified approval reads 'Approved'; rejections/escalations as recorded", () => {
     expect(teamReviewDecisionLabel("approved", "verified")).toBe("Approved");
-    for (const s of [undefined, null, "unverified", "VERIFIED"]) expect(teamReviewDecisionLabel("approved", s)).toBe("Approved snapshot — not verified for the current report version");
+    for (const s of [undefined, null, "unverified", "VERIFIED"]) expect(teamReviewDecisionLabel("approved", s)).toBe("Approval recorded — record version not verified");
     expect(teamReviewDecisionLabel("approved", "superseded")).toBe("Approved for an earlier version — not approved for the current report");
     expect(teamReviewDecisionLabel("rejected", "unverified")).toBe("Rejected");
     expect(teamReviewDecisionLabel("escalated", undefined)).toBe("Escalated");

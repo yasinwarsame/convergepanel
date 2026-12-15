@@ -93,6 +93,8 @@ export type StoredTeamRunDecision = {
     projectionCreatedAt: string;
     /** The member who produced the record (the projection's `userId`). */
     ownerUid: string | null;
+    /** True when the record's owner recorded this decision themselves (a rejection or escalation; never an approval). */
+    decidedByRecordOwner: boolean;
     runId: string | null;
     verificationId: string | null;
     /** For a research projection: the run's `synthesizedAt` (ISO) read in the deciding transaction, if readable. */
@@ -192,6 +194,7 @@ export function evaluateTeamRunDecision(args: {
       projectionId: args.projectionId,
       projectionCreatedAt: new Date(projectedMs).toISOString(),
       ownerUid,
+      decidedByRecordOwner: ownerUid !== null && ownerUid === args.callerUid,
       runId: linkage.kind === "run" ? linkage.id : null,
       verificationId: linkage.kind === "verification" ? linkage.id : null,
       runSynthesizedAt,
@@ -238,6 +241,7 @@ export function readTeamRunDecisionBinding(projectionId: string, projection: unk
   const ownerUid = nonEmptyString(projection.userId);
   if (integrity.ownerUid !== ownerUid) return unbound;
   if (hd.action === "approved" && (ownerUid === null || ownerUid === decidedBy)) return unbound;
+  if (integrity.decidedByRecordOwner !== (ownerUid !== null && ownerUid === decidedBy)) return unbound;
 
   let runSynthesizedAtMs: number | null = null;
   if (integrity.runSynthesizedAt !== null) {
@@ -245,4 +249,15 @@ export function readTeamRunDecisionBinding(projectionId: string, projection: unk
     if (runSynthesizedAtMs === null) return unbound;
   }
   return { bound: true, runSynthesizedAtMs };
+}
+
+/**
+ * Whether the decision stored on `projection` was recorded by the record's own owner (its `userId`). Read from the
+ * stored decider, so it also covers decisions written before the integrity rules. Such a decision is never an
+ * independent review.
+ */
+export function teamRunDecisionMadeByRecordOwner(projection: unknown): boolean {
+  if (!isPlainObject(projection) || !isPlainObject(projection.humanDecision)) return false;
+  const ownerUid = nonEmptyString(projection.userId);
+  return ownerUid !== null && nonEmptyString(projection.humanDecision.decidedBy) === ownerUid;
 }
