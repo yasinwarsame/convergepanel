@@ -1,10 +1,20 @@
 /**
  * HTTP API route (teams/runs/[runId]/decision): server handler, auth, and JSON responses.
+ *
+ * Records a Team administrator's decision on a legacy `teamRuns` projection. Every rule that decides whether the
+ * decision may be recorded is evaluated inside one transaction, against the state read in that transaction
+ * (lib/governance/teamRunDecisionIntegrity.ts); the decision and its audit record are committed together.
  */
 
+import { randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { isResearchWriteRefusedError, runResearchWrite } from "@/lib/firestore/researchDeletionBarrier";
+import { assertResearchWritable, isResearchWriteRefusedError } from "@/lib/firestore/researchDeletionBarrier";
+import { runIsLegacyOnlyForReviewMutation } from "@/lib/governance/legacyReviewRunAuthority";
+import { evaluateTeamRunDecision, parseTeamRunDecisionRequest, type TeamRunDecisionRefusal } from "@/lib/governance/teamRunDecisionIntegrity";
+import { strictTimestampMillis } from "@/lib/governance/legacyReviewBinding";
+import { isWorkspaceBoundVerificationArtifact } from "@/lib/verification/verificationArtifactScope";
+import { logger } from "@/lib/logger";
 import {
   getRequestUid,
   loadUserAndTeam,
@@ -15,6 +25,16 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function errorResponse(status: number, code: string, message: string) {
+  return NextResponse.json({ ok: false, error: { code, message } }, { status });
+}
+
+class DecisionRefused extends Error {
+  constructor(readonly refusal: TeamRunDecisionRefusal) {
+    super(refusal.code);
+  }
+}
+
 export async function POST(
   req: NextRequest,
   { params }: { params: { runId: string } }
@@ -23,93 +43,124 @@ export async function POST(
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
 
-  const runId = params.runId;
-  if (!runId) {
-    return NextResponse.json(
-      { ok: false, error: { code: "bad_request", message: "runId required" } },
-      { status: 400 }
-    );
+  const teamRunId = params.runId;
+  if (!teamRunId || teamRunId.includes("/")) {
+    return errorResponse(400, "bad_request", "runId required");
   }
 
   if (!adminDb) {
-    return NextResponse.json(
-      { ok: false, error: { code: "internal_error", message: "Database unavailable." } },
-      { status: 500 }
-    );
+    return errorResponse(500, "internal_error", "Database unavailable.");
   }
 
   const ctx = await loadUserAndTeam(uid);
   if (!ctx?.team) {
-    return NextResponse.json(
-      { ok: false, error: { code: "forbidden", message: "Team access required" } },
-      { status: 403 }
-    );
+    return errorResponse(403, "forbidden", "Team access required");
   }
 
   const role = memberRole(uid, ctx.team);
   if (!isTeamAdmin(role)) {
-    return NextResponse.json(
-      { ok: false, error: { code: "insufficient_role", message: "Admin access required" } },
-      { status: 403 }
-    );
+    return errorResponse(403, "insufficient_role", "Admin access required");
   }
 
-  let body: { action?: string; notes?: string };
+  let rawBody: unknown;
   try {
-    body = await req.json();
+    rawBody = await req.json();
   } catch {
-    return NextResponse.json(
-      { ok: false, error: { code: "bad_request", message: "Invalid JSON." } },
-      { status: 400 }
-    );
+    return errorResponse(400, "bad_request", "Invalid JSON.");
   }
+  const parsed = parseTeamRunDecisionRequest(rawBody);
+  if (!parsed.ok) return errorResponse(parsed.status, parsed.code, parsed.message);
 
-  const action = body.action;
-  if (!["approved", "rejected", "escalated"].includes(String(action))) {
-    return NextResponse.json(
-      { ok: false, error: { code: "validation_error", message: "Invalid action." } },
-      { status: 400 }
-    );
-  }
+  const db = adminDb;
+  const teamId = ctx.team.id;
+  const ref = db.collection("teamRuns").doc(teamRunId);
+  const decisionId = randomUUID();
 
-  const ref = adminDb.collection("teamRuns").doc(runId);
-  const doc = await ref.get();
-  if (!doc.exists) {
-    return NextResponse.json(
-      { ok: false, error: { code: "not_found", message: "Run not found." } },
-      { status: 404 }
-    );
-  }
+  let result;
+  try {
+    result = await db.runTransaction(async (tx) => {
+      // ---- reads (all before any write) ----
+      const doc = await tx.get(ref);
+      if (!doc.exists) throw new DecisionRefused({ ok: false, status: 404, code: "not_found", message: "Run not found." });
+      const projection = doc.data() as Record<string, unknown>;
+      if (projection.teamId !== teamId) {
+        throw new DecisionRefused({ ok: false, status: 403, code: "forbidden", message: "Team access required" });
+      }
 
-  const data = doc.data()!;
-  if (data.teamId !== ctx.team.id) {
-    return NextResponse.json(
-      { ok: false, error: { code: "forbidden", message: "Team access required" } },
-      { status: 403 }
-    );
-  }
+      const runId = typeof projection.runId === "string" && projection.runId ? projection.runId : null;
+      const verificationId = typeof projection.verificationId === "string" && projection.verificationId ? projection.verificationId : null;
 
-  const humanDecision = {
-    action: action as "approved" | "rejected" | "escalated",
-    decidedBy: uid,
-    decidedAt: new Date().toISOString(),
-    notes: typeof body.notes === "string" ? body.notes.slice(0, 4000) : "",
-  };
+      let canonicalInLegacyDomain = false;
+      let run: Record<string, unknown> | null = null;
+      let newerProjectionExists = false;
+      if (projection.adaptive !== true && runId && !verificationId) {
+        // Research deletion integrity: a research projection is decided only while its run is writable.
+        const runSnap = await assertResearchWritable(tx, db, runId);
+        run = (runSnap.data() as Record<string, unknown> | undefined) ?? null;
+        canonicalInLegacyDomain = runIsLegacyOnlyForReviewMutation(run);
+        const projectedMs = strictTimestampMillis(projection.timestamp);
+        const siblings = await tx.get(db.collection("teamRuns").where("runId", "==", runId));
+        newerProjectionExists = siblings.docs.some((s) => {
+          if (s.id === teamRunId) return false;
+          const other = s.data() as Record<string, unknown>;
+          if (other.teamId !== teamId || other.adaptive === true) return false;
+          const otherMs = strictTimestampMillis(other.timestamp);
+          // an unreadable version time on either side cannot prove this projection current.
+          return projectedMs === null || otherMs === null || otherMs > projectedMs;
+        });
+      } else if (projection.adaptive !== true && verificationId && !runId) {
+        const verification = await tx.get(db.collection("verifications").doc(verificationId));
+        canonicalInLegacyDomain = verification.exists && !isWorkspaceBoundVerificationArtifact(verification.data());
+      }
 
-  // Research deletion integrity (review round 2, M-2): a projection of a research run (`runId` set) is updated only while
-  // that run's deletion has not started, checked in the same transaction. Verification projections (no runId) are unchanged.
-  const projectedRunId = typeof data.runId === "string" && data.runId ? data.runId : null;
-  if (projectedRunId) {
-    const db = adminDb;
-    try {
-      await runResearchWrite(db, projectedRunId, (tx) => void tx.update(ref, { humanDecision }));
-    } catch (err) {
-      if (!isResearchWriteRefusedError(err)) throw err;
-      return NextResponse.json({ ok: false, error: { code: "not_found", message: "Run not found." } }, { status: 404 });
+      const evaluation = evaluateTeamRunDecision({
+        callerUid: uid,
+        callerTeamId: teamId,
+        projectionId: teamRunId,
+        projection,
+        request: parsed.request,
+        canonicalInLegacyDomain,
+        run,
+        newerProjectionExists,
+        decisionId,
+        nowIso: new Date().toISOString(),
+      });
+      if (!evaluation.ok) throw new DecisionRefused(evaluation);
+
+      // ---- writes: the decision and its audit record commit together ----
+      const hd = evaluation.humanDecision;
+      tx.update(ref, { humanDecision: hd });
+      tx.create(db.collection("admin_audit_logs").doc(`team-run-decision:${decisionId}`), {
+        action: "team_run_decision_recorded",
+        byUid: uid,
+        at: hd.decidedAt,
+        teamId,
+        teamRunId,
+        runId: hd.integrity.runId,
+        verificationId: hd.integrity.verificationId,
+        collection: "teamRuns",
+        prevAction: evaluation.previousAction,
+        nextAction: hd.action,
+        decisionId,
+        projectionCreatedAt: hd.integrity.projectionCreatedAt,
+        runSynthesizedAt: hd.integrity.runSynthesizedAt,
+        outcome: "success",
+        source: "legacy_team_review",
+      });
+      return hd;
+    });
+  } catch (err) {
+    if (err instanceof DecisionRefused) {
+      const r = err.refusal;
+      if (r.status === 403 || r.status === 409) {
+        // Metadata only: never the record's query, notes or owner.
+        logger.info("[teams/runs/decision] Decision refused", { code: r.code });
+      }
+      return errorResponse(r.status, r.code, r.message);
     }
-  } else {
-    await ref.update({ humanDecision });
+    if (isResearchWriteRefusedError(err)) return errorResponse(404, "not_found", "Run not found.");
+    throw err;
   }
 
-  return NextResponse.json({ ok: true, humanDecision });
+  return NextResponse.json({ ok: true, humanDecision: result });
 }

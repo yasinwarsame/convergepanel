@@ -20,6 +20,8 @@ const REVIEWED = [
   "app/api/governance/queue/route.ts",
   "app/api/governance/review/route.ts",
   "app/api/teams/audit-export/route.ts",
+  // reads `verifications` (Workspace-binding check) inside the decision transaction; writes only teamRuns + admin_audit_logs.
+  "app/api/teams/runs/[runId]/decision/route.ts",
   "app/api/teams/runs/route.ts",
   "app/api/verify-video/route.ts",
   "app/api/workspaces/[workspaceId]/verifications/route.ts",

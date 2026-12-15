@@ -3,6 +3,7 @@
  */
 
 import { teamReviewDecisionVersionState } from "@/lib/governance/teamReviewDecisionVersion";
+import { readTeamRunDecisionBinding } from "@/lib/governance/teamRunDecisionIntegrity";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { resolveLegacyReadDomain, teamRunRowIsInLegacyReadDomain } from "@/lib/governance/legacyReviewReadDomain";
@@ -245,6 +246,7 @@ export async function GET(req: NextRequest) {
             projectionCreatedAt: projectedMs > 0 ? new Date(projectedMs).toISOString() : null, // unknown time proves nothing
             run: runIdOfProjection ? decidedRuns.get(runIdOfProjection) ?? null : null,
             newerProjectionExists: !!runIdOfProjection && projectedMs > 0 && (latestProjectionMsByRunId.get(runIdOfProjection) ?? -Infinity) > projectedMs,
+            decisionBinding: readTeamRunDecisionBinding(d.id, x),
           })
         : "";
       const claimId = claimVerificationIdOf(x);
@@ -302,10 +304,13 @@ export async function GET(req: NextRequest) {
     "consensusBasis",
     // appended last for the same reason; humanDecisionAction keeps its recorded meaning.
     "humanDecisionVersionState",
+    // appended last for the same reason: who recorded the decision (uid, as in the JSON export) and when.
+    "humanDecisionDecidedBy",
+    "humanDecisionDecidedAt",
   ];
   const lines = [headers.join(",")];
   for (const r of rows) {
-    const hd = r.humanDecision as { action?: string; notes?: string } | null;
+    const hd = r.humanDecision as { action?: string; notes?: string; decidedBy?: unknown; decidedAt?: unknown } | null;
     lines.push(
       [
         escapeCsv(r.runId),
@@ -320,6 +325,8 @@ export async function GET(req: NextRequest) {
         escapeCsv(hd?.notes ?? ""),
         escapeCsv(r.consensusBasis),
         escapeCsv(r.humanDecisionVersionState),
+        escapeCsv(typeof hd?.decidedBy === "string" ? hd.decidedBy : ""),
+        escapeCsv(typeof hd?.decidedAt === "string" ? hd.decidedAt : ""),
       ].join(",")
     );
   }

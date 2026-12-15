@@ -92,6 +92,7 @@ jest.mock("@/lib/logger", () => ({
 
 import { NextRequest, NextResponse } from "next/server";
 import { GET } from "@/app/api/teams/runs/route";
+import { boundTeamRunDecision } from "@/lib/governance/__tests__/helpers/boundTeamRunDecision";
 
 const TEAM_ID = "team-1";
 
@@ -459,12 +460,27 @@ describe("legacy Team review decisions on research reports are never shown as a 
     const item = { kind: "legacy", teamRunId: "x", runId: "r-x", createdAt: "2026-07-27T00:00:00.000Z", policyFlags: [], consensusScore: null, humanDecision: { action: "approved", decidedAt: "2026-07-27T01:00:00.000Z", reviewer: { displayName: "A" } } };
     expect(html(item)).toContain("Approved snapshot — not verified for the current report version");
   });
-  it("a claim-verification projection (single-version record) keeps 'Approved'", async () => {
+  it("a claim-verification projection (single-version record) reads 'Approved' only for a decision bound to it", async () => {
     pathStore.set("verifications/v-1", { userId: "owner-uid", modelResults: [] });
-    teamRunDocs.set("g", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-1", type: "verification" });
+    const g = { ...legacyDoc(), runId: null, verificationId: "v-1", type: "verification" };
+    teamRunDocs.set("g", { ...g, humanDecision: boundTeamRunDecision("g", g) });
     const by = await legacyItems();
     expect(by.g).toBeDefined();
     expect(by.g.humanDecisionVersionState).toBe("verified");
     expect(html(by.g)).toMatch(/>Approved</);
+  });
+  it("S5: a claim projection's legacy (unbound) approval, or a binding forged by the record's owner, is never plain 'Approved'", async () => {
+    pathStore.set("verifications/v-2", { userId: "owner-uid", modelResults: [] });
+    pathStore.set("verifications/v-3", { userId: "owner-uid", modelResults: [] });
+    teamRunDocs.set("h", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-2", type: "verification" });
+    const i = { ...legacyDoc(), runId: null, verificationId: "v-3", type: "verification" };
+    const forged = { ...boundTeamRunDecision("i", i), decidedBy: "owner-uid" };
+    teamRunDocs.set("i", { ...i, humanDecision: forged });
+    const by = await legacyItems();
+    for (const row of [by.h, by.i]) {
+      expect(row.humanDecisionVersionState).toBe("unverified");
+      expect(html(row)).toContain("Approved snapshot — not verified for the current report version");
+      expect(html(row)).not.toMatch(/>Approved</);
+    }
   });
 });

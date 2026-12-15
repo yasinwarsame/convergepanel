@@ -104,19 +104,29 @@ describe("workspace approval counts (C): research approvals are never counted as
   });
 });
 
+const UNBOUND = { bound: false } as const;
+
 describe("legacy Team review decisions (A): own decision model", () => {
   it("research projection: never verified; superseded only on proof; claim projection: single-version", () => {
     const at = "2026-07-27T00:00:00.000Z";
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-26T00:00:00.000Z" }, newerProjectionExists: false })).toBe("unverified");
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false })).toBe("superseded");
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: null, newerProjectionExists: false })).toBe("unverified");
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: {}, newerProjectionExists: true })).toBe("superseded");
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: null, run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false })).toBe("unverified");
-    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: "2026-02-31T00:00:00.000Z", run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-26T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
+    // a bound research decision is never verified; a synthesis after the bound one proves it concerns an earlier version.
+    const boundAt = (iso: string | null) => ({ bound: true as const, runSynthesizedAtMs: iso === null ? null : Date.parse(iso) });
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-26T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: boundAt("2026-07-26T00:00:00.000Z") })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-26T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: boundAt("2026-07-25T00:00:00.000Z") })).toBe("superseded");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-26T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: boundAt(null) })).toBe("superseded");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("superseded");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: at, run: {}, newerProjectionExists: true, decisionBinding: UNBOUND })).toBe("superseded");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: null, run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: "r", projectionCreatedAt: "2026-02-31T00:00:00.000Z", run: { synthesizedAt: "2026-07-28T00:00:00.000Z" }, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
     // single-version only by record type (a claim-verification link), never by a missing run link.
-    expect(teamReviewDecisionVersionState({ runId: null, verificationId: "v-1", projectionCreatedAt: at, run: null, newerProjectionExists: false })).toBe("verified");
-    expect(teamReviewDecisionVersionState({ runId: null, projectionCreatedAt: at, run: null, newerProjectionExists: false })).toBe("unverified");
-    expect(teamReviewDecisionVersionState({ runId: undefined, verificationId: "", projectionCreatedAt: at, run: null, newerProjectionExists: false })).toBe("unverified");
+    // ...and only for a decision bound to the record (S5): an unbound (legacy) claim decision is unverified.
+    expect(teamReviewDecisionVersionState({ runId: null, verificationId: "v-1", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: null, verificationId: "v-1", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: { bound: true, runSynthesizedAtMs: null } })).toBe("verified");
+    expect(teamReviewDecisionVersionState({ runId: null, projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: { bound: true, runSynthesizedAtMs: null } })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: null, projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
+    expect(teamReviewDecisionVersionState({ runId: undefined, verificationId: "", projectionCreatedAt: at, run: null, newerProjectionExists: false, decisionBinding: UNBOUND })).toBe("unverified");
   });
   it("labels: only a verified approval reads 'Approved'; rejections/escalations as recorded", () => {
     expect(teamReviewDecisionLabel("approved", "verified")).toBe("Approved");

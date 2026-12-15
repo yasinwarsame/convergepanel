@@ -47,6 +47,7 @@ jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), e
 
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/teams/audit-export/route";
+import { boundTeamRunDecision } from "@/lib/governance/__tests__/helpers/boundTeamRunDecision";
 
 const OWN: Record<string, string> = { chatgpt: "openai", claude: "anthropic", gemini: "google", grok: "xai", perplexity: "perplexity" };
 const row = (modelId: string, verdict: string, rec: { sub?: boolean; provider?: string } = {}) => ({
@@ -144,14 +145,14 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
   it("CSV: the ten established columns are an unchanged prefix; consensusBasis is the appended last column", async () => {
     const text = await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text();
     const lines = text.split("\n");
-    expect(lines[0]).toBe(`${ESTABLISHED},consensusBasis,humanDecisionVersionState`); // appended last
+    expect(lines[0]).toBe(`${ESTABLISHED},consensusBasis,humanDecisionVersionState,humanDecisionDecidedBy,humanDecisionDecidedAt`); // appended last
     const mix = lines.find((l) => l.startsWith('"c-mix"')) as string;
-    expect(mix.split(",")).toHaveLength(12); // humanDecisionVersionState appended last
+    expect(mix.split(",")).toHaveLength(14); // humanDecisionVersionState, decidedBy, decidedAt appended last
     expect(mix).toContain(',"confirmed",92,');
-    // consensusBasis is column 11; column 12 (no decision on these rows) is "".
-    expect(mix.endsWith(',"slot_responses",""')).toBe(true);
-    expect(lines.find((l) => l.startsWith('"r1"'))?.endsWith(',"",""')).toBe(true);
-    expect(lines.find((l) => l.startsWith('"c-own"'))?.endsWith(',"independent_models",""')).toBe(true);
+    // consensusBasis is column 11; columns 12-14 (no decision on these rows) are "".
+    expect(mix.endsWith(',"slot_responses","","",""')).toBe(true);
+    expect(lines.find((l) => l.startsWith('"r1"'))?.endsWith(',"","","",""')).toBe(true);
+    expect(lines.find((l) => l.startsWith('"c-own"'))?.endsWith(',"independent_models","","",""')).toBe(true);
   });
 
   it("selectedModels is read: a requested model without a row makes otherwise-independent rows unverified (review M19)", async () => {
@@ -190,14 +191,14 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
     expect(CLAIM_SCORE_BASES).toEqual(BASES);
   });
 
-  it("CSV — every row has 12 cells (humanDecisionVersionState appended last); column 7 stays the numeric stored score", async () => {
+  it("CSV — every row has 14 cells (humanDecisionVersionState, then decidedBy/decidedAt appended last); column 7 stays the numeric stored score", async () => {
     const text = await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text();
     const [header, ...body] = text.split("\n");
-    expect(header.split(",")).toEqual([...ESTABLISHED.split(","), "consensusBasis", "humanDecisionVersionState"]);
+    expect(header.split(",")).toEqual([...ESTABLISHED.split(","), "consensusBasis", "humanDecisionVersionState", "humanDecisionDecidedBy", "humanDecisionDecidedAt"]);
     expect(body).toHaveLength(5);
     for (const line of body) {
       const cells = line.split(",");
-      expect(cells).toHaveLength(12);
+      expect(cells).toHaveLength(14);
       expect(Number.isFinite(Number(cells[6]))).toBe(true);
       expect(cells[6]).toMatch(/^\d+$/);
       expect(['""', ...BASES.map((b) => `"${b}"`)]).toContain(cells[10]);
@@ -228,7 +229,16 @@ describe("humanDecisionVersionState: the recorded action keeps its meaning; appr
     decided("r-u", "approved", "2026-07-27T00:00:00.000Z", "2026-07-26T00:00:00.000Z");
     decided("r-s", "approved", "2026-07-27T00:00:00.000Z", "2026-07-28T00:00:00.000Z");
     claim("c-v", "v-v", OWN_TWO, "2026-07-27T00:00:00.000Z");
-    teamRunDocs.get("c-v")!.humanDecision = { action: "approved", decidedBy: "admin", decidedAt: "2026-07-27T00:00:00.000Z", notes: "" };
+    // S5: a claim projection is verified only for a decision bound to it (written by the decision route's rules).
+    const cv = teamRunDocs.get("c-v")!;
+    cv.userId = "owner-uid";
+    cv.humanDecision = boundTeamRunDecision("c-v", cv, { decidedBy: "admin" });
+    // a legacy decision (no binding), and a forged binding copied from another record, are not.
+    claim("c-u", "v-u", OWN_TWO, "2026-07-27T00:00:00.000Z");
+    teamRunDocs.get("c-u")!.humanDecision = { action: "approved", decidedBy: "admin", decidedAt: "2026-07-27T00:00:00.000Z", notes: "" };
+    claim("c-f", "v-f", OWN_TWO, "2026-07-27T00:00:00.000Z");
+    teamRunDocs.get("c-f")!.userId = "owner-uid";
+    teamRunDocs.get("c-f")!.humanDecision = cv.humanDecision;
     research("r-n", "2026-07-27T00:00:00.000Z");
     const rows = await (await GET(new NextRequest("http://localhost/api/teams/audit-export"))).json();
     const by = Object.fromEntries(rows.map((r: any) => [r.runId, r]));
@@ -236,6 +246,8 @@ describe("humanDecisionVersionState: the recorded action keeps its meaning; appr
     expect(by["r-u"].humanDecisionVersionState).toBe("unverified");
     expect(by["r-s"].humanDecisionVersionState).toBe("superseded");
     expect(by["c-v"].humanDecisionVersionState).toBe("verified");
+    expect(by["c-u"].humanDecisionVersionState).toBe("unverified");
+    expect(by["c-f"].humanDecisionVersionState).toBe("unverified");
     expect(by["r-n"].humanDecisionVersionState).toBe("");
   });
   it("a failed run read never yields 'verified'", async () => {
