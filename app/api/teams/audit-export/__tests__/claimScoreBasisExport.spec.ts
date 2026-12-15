@@ -192,7 +192,7 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
     expect(CLAIM_SCORE_BASES).toEqual(BASES);
   });
 
-  it("CSV — every row has 14 cells (humanDecisionVersionState, then decidedBy/decidedAt appended last); column 7 stays the numeric stored score", async () => {
+  it("CSV — every row has 15 cells (humanDecisionVersionState, decidedBy, decidedAt, byRecordOwner appended last); column 7 stays the numeric stored score", async () => {
     const text = await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text();
     const [header, ...body] = text.split("\n");
     expect(header.split(",")).toEqual([...ESTABLISHED.split(","), "consensusBasis", "humanDecisionVersionState", "humanDecisionDecidedBy", "humanDecisionDecidedAt", "humanDecisionByRecordOwner"]);

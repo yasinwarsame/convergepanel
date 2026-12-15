@@ -133,6 +133,15 @@ maybe("legacy Team decision route on the Firestore emulator", () => {
     expect(rows[0].decisionId).toBe(stored.humanDecision.integrity.decisionId);
   });
 
+  it("a newer projection already committed when the decision is made: the route refuses it (record_superseded), nothing written", async () => {
+    await seedResearch();
+    await db.collection("teamRuns").doc("tr-new").set({ teamId: "team1", userId: "owner-uid", runId: "run-1", query: "q", timestamp: Timestamp.fromMillis(T0 + 3_600_000) });
+    const r = await post("tr-old", { action: "approved", expectedDecidedAt: null }, "admin-b");
+    expect([r.status, r.json.error.code]).toEqual([409, "record_superseded"]);
+    expect((await db.collection("teamRuns").doc("tr-old").get()).data()!.humanDecision).toBeUndefined();
+    expect(await audits("tr-old")).toHaveLength(0);
+  });
+
   it("a newer projection of the run created while the decision transaction is open: never read back as a current approval", async () => {
     await seedResearch();
     let insertSettled = false;
