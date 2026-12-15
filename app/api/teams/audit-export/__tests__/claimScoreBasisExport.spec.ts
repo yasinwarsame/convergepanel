@@ -139,20 +139,21 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
       "humanDecision",
       "consensusBasis",
       "humanDecisionVersionState",
+      "humanDecisionByRecordOwner",
     ]);
   });
 
   it("CSV: the ten established columns are an unchanged prefix; consensusBasis is the appended last column", async () => {
     const text = await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text();
     const lines = text.split("\n");
-    expect(lines[0]).toBe(`${ESTABLISHED},consensusBasis,humanDecisionVersionState,humanDecisionDecidedBy,humanDecisionDecidedAt`); // appended last
+    expect(lines[0]).toBe(`${ESTABLISHED},consensusBasis,humanDecisionVersionState,humanDecisionDecidedBy,humanDecisionDecidedAt,humanDecisionByRecordOwner`); // appended last
     const mix = lines.find((l) => l.startsWith('"c-mix"')) as string;
-    expect(mix.split(",")).toHaveLength(14); // humanDecisionVersionState, decidedBy, decidedAt appended last
+    expect(mix.split(",")).toHaveLength(15); // humanDecisionVersionState, decidedBy, decidedAt, byRecordOwner appended last
     expect(mix).toContain(',"confirmed",92,');
-    // consensusBasis is column 11; columns 12-14 (no decision on these rows) are "".
-    expect(mix.endsWith(',"slot_responses","","",""')).toBe(true);
-    expect(lines.find((l) => l.startsWith('"r1"'))?.endsWith(',"","","",""')).toBe(true);
-    expect(lines.find((l) => l.startsWith('"c-own"'))?.endsWith(',"independent_models","","",""')).toBe(true);
+    // consensusBasis is column 11; columns 12-15 (no decision on these rows) are "".
+    expect(mix.endsWith(',"slot_responses","","","",""')).toBe(true);
+    expect(lines.find((l) => l.startsWith('"r1"'))?.endsWith(',"","","","",""')).toBe(true);
+    expect(lines.find((l) => l.startsWith('"c-own"'))?.endsWith(',"independent_models","","","",""')).toBe(true);
   });
 
   it("selectedModels is read: a requested model without a row makes otherwise-independent rows unverified (review M19)", async () => {
@@ -194,11 +195,11 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
   it("CSV — every row has 14 cells (humanDecisionVersionState, then decidedBy/decidedAt appended last); column 7 stays the numeric stored score", async () => {
     const text = await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text();
     const [header, ...body] = text.split("\n");
-    expect(header.split(",")).toEqual([...ESTABLISHED.split(","), "consensusBasis", "humanDecisionVersionState", "humanDecisionDecidedBy", "humanDecisionDecidedAt"]);
+    expect(header.split(",")).toEqual([...ESTABLISHED.split(","), "consensusBasis", "humanDecisionVersionState", "humanDecisionDecidedBy", "humanDecisionDecidedAt", "humanDecisionByRecordOwner"]);
     expect(body).toHaveLength(5);
     for (const line of body) {
       const cells = line.split(",");
-      expect(cells).toHaveLength(14);
+      expect(cells).toHaveLength(15);
       expect(Number.isFinite(Number(cells[6]))).toBe(true);
       expect(cells[6]).toMatch(/^\d+$/);
       expect(['""', ...BASES.map((b) => `"${b}"`)]).toContain(cells[10]);
@@ -211,7 +212,7 @@ describe("GET /api/teams/audit-export — claim score basis (R5)", () => {
   it("R6 B1: the JSON row carries no other new field and no per-model data (no unsupported metadata)", async () => {
     const rows = await (await GET(new NextRequest("http://localhost/api/teams/audit-export"))).json();
     for (const r of rows) {
-      expect(Object.keys(r)).toEqual(["runId", "timestamp", "userEmail", "type", "queryTruncated", "verdict", "consensusScore", "policyFlags", "humanDecision", "consensusBasis", "humanDecisionVersionState"]);
+      expect(Object.keys(r)).toEqual(["runId", "timestamp", "userEmail", "type", "queryTruncated", "verdict", "consensusScore", "policyFlags", "humanDecision", "consensusBasis", "humanDecisionVersionState", "humanDecisionByRecordOwner"]);
       expect(typeof r.consensusScore).toBe("number");
     }
     const raw = JSON.stringify(rows);
@@ -249,6 +250,21 @@ describe("humanDecisionVersionState: the recorded action keeps its meaning; appr
     expect(by["c-u"].humanDecisionVersionState).toBe("unverified");
     expect(by["c-f"].humanDecisionVersionState).toBe("unverified");
     expect(by["r-n"].humanDecisionVersionState).toBe("");
+  });
+  it("a decision recorded by the record's own owner is marked in JSON and CSV (never an independent review)", async () => {
+    research("r-own", "2026-07-27T00:00:00.000Z");
+    const own = teamRunDocs.get("r-own")!;
+    own.userId = "rec-owner";
+    own.humanDecision = { action: "rejected", decidedBy: "rec-owner", decidedAt: "2026-07-27T00:00:00.000Z", notes: "" };
+    decided("r-oth", "rejected", "2026-07-27T00:00:00.000Z");
+    research("r-none", "2026-07-27T00:00:00.000Z");
+    const rows = await (await GET(new NextRequest("http://localhost/api/teams/audit-export"))).json();
+    const by = Object.fromEntries(rows.map((r: any) => [r.runId, r]));
+    expect([by["r-own"].humanDecisionByRecordOwner, by["r-oth"].humanDecisionByRecordOwner, by["r-none"].humanDecisionByRecordOwner]).toEqual([true, false, ""]);
+    const csv = (await (await GET(new NextRequest("http://localhost/api/teams/audit-export?format=csv"))).text()).split("\n");
+    expect(csv.find((l) => l.startsWith('"r-own"'))?.endsWith(',"true"')).toBe(true);
+    expect(csv.find((l) => l.startsWith('"r-oth"'))?.endsWith(',"false"')).toBe(true);
+    expect(csv.find((l) => l.startsWith('"r-none"'))?.endsWith(',""')).toBe(true);
   });
   it("a failed run read never yields 'verified'", async () => {
     decided("r-f", "approved", "2026-07-27T00:00:00.000Z", "2026-07-28T00:00:00.000Z");

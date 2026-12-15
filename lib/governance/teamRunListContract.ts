@@ -246,7 +246,8 @@ function classifyLegacyRow(teamRunId: string, data: Record<string, unknown>): Pa
     querySummary,
     policyFlags,
     blockedByPolicy: policyFlags.length > 0,
-    governanceReviewRequired: policyFlags.length > 0 && !humanDecision,
+    // a decision recorded by the record's own owner is never an independent review: the record stays flagged.
+    governanceReviewRequired: policyFlags.length > 0 && (!humanDecision || (humanDecision.decidedBy !== undefined && humanDecision.decidedBy === data.userId)),
     consensusScore,
     humanDecision,
   };

@@ -44,7 +44,7 @@ export async function POST(
   const uid = uidOrRes;
 
   const teamRunId = params.runId;
-  if (!teamRunId || teamRunId.includes("/")) {
+  if (!teamRunId || teamRunId.includes("/") || teamRunId === "." || teamRunId === "..") {
     return errorResponse(400, "bad_request", "runId required");
   }
 

@@ -465,6 +465,21 @@ describe("legacy Team review decisions on research reports are never shown as a 
     expect(html(by.o1)).toContain("Recorded by the record&#x27;s owner — not an independent review");
     expect(by.o2.humanDecisionByRecordOwner).toBeUndefined();
     expect(html(by.o2)).not.toContain("not an independent review");
+    // the owner's own decision does not take a flagged record out of review; another admin's decision does
+    expect(by.o1.governanceReviewRequired).toBe(true);
+    expect(by.o2.governanceReviewRequired).toBe(false);
+    // the same rule on the unversioned list's flagged filter
+    const flagged = await (await GET(new NextRequest("http://localhost/api/teams/runs?flagged=true"))).json();
+    const ids = JSON.stringify(flagged.runs);
+    expect(ids).toContain('"o1"');
+    expect(ids).not.toContain('"o2"');
+  });
+  it("an ID of '.' or '..' is refused as a bad request on the decision route", async () => {
+    const { POST } = await import("@/app/api/teams/runs/[runId]/decision/route");
+    for (const id of [".", ".."]) {
+      const res = await POST(new NextRequest(`http://localhost/api/teams/runs/x/decision`, { method: "POST", body: JSON.stringify({ action: "rejected", expectedDecidedAt: null }) }), { params: { runId: id } } as never);
+      expect(res.status).toBe(400);
+    }
   });
   it("an older payload without the field (or a stale client cache) is labelled unverified", () => {
     const item = { kind: "legacy", teamRunId: "x", runId: "r-x", createdAt: "2026-07-27T00:00:00.000Z", policyFlags: [], consensusScore: null, humanDecision: { action: "approved", decidedAt: "2026-07-27T01:00:00.000Z", reviewer: { displayName: "A" } } };

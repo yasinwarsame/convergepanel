@@ -153,7 +153,7 @@ describe("GET /api/teams/audit-export — adaptive exclusion", () => {
     // (app/api/teams/audit-export/__tests__/claimScoreBasisExport.spec.ts).
     expect(header).toBe(
       // humanDecisionVersionState is appended after it, for the same reason.
-      "runId,timestamp,userEmail,type,queryTruncated,verdict,consensusScore,policyFlags,humanDecisionAction,humanDecisionNotes,consensusBasis,humanDecisionVersionState,humanDecisionDecidedBy,humanDecisionDecidedAt"
+      "runId,timestamp,userEmail,type,queryTruncated,verdict,consensusScore,policyFlags,humanDecisionAction,humanDecisionNotes,consensusBasis,humanDecisionVersionState,humanDecisionDecidedBy,humanDecisionDecidedAt,humanDecisionByRecordOwner"
     );
   });
 

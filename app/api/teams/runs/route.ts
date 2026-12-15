@@ -489,7 +489,8 @@ export async function GET(req: NextRequest) {
   if (flaggedOnly) {
     rows = rows.filter((r) => {
       const flags = r.policyFlags;
-      return Array.isArray(flags) && flags.length > 0 && !r.humanDecision;
+      // a decision recorded by the record's own owner is never an independent review: the row stays flagged.
+      return Array.isArray(flags) && flags.length > 0 && (!r.humanDecision || teamRunDecisionMadeByRecordOwner(r));
     });
   }
 
