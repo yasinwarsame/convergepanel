@@ -101,6 +101,10 @@ describe.each(["verifications", "videoVerifications"])("%s — Workspace-bound a
       governanceReviewerEmail: "reviewer@example.com",
       governanceReviewedAt: "2026-09-10T00:00:00.000Z",
       governanceReviewComment: "secret reviewer comment",
+      // the server-derived decision provenance (a recorded reviewer on this record).
+      governanceDecidedBy: "human",
+      // Claims and videos have no report versions: always null.
+      governanceDecisionVersion: null,
     });
   });
 

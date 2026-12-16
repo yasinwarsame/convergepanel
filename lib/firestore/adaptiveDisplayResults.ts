@@ -33,6 +33,7 @@ import {
   buildAdaptiveDisplayResultsRecord,
 } from "@/lib/adaptiveSchema/adoptedDisplayResults";
 import type { AdaptiveModelResult } from "@/lib/adaptiveSchema/types";
+import { supersedeDecisionForNewContentInTx } from "@/lib/governance/storeSynthesisRespectingReview";
 
 type Db = FirebaseFirestore.Firestore;
 
@@ -60,7 +61,7 @@ export async function persistAdaptiveDisplayResults(args: {
     }
     const db = adminDb;
     const ref = adaptiveDisplayResultsRef(db, runId);
-    const outcome = await runResearchWrite<PersistAdaptiveDisplayResultsOutcome>(db, runId, async (tx) => {
+    const outcome = await runResearchWrite<PersistAdaptiveDisplayResultsOutcome>(db, runId, async (tx, run) => {
       const existing = await tx.get(ref);
       if (existing.exists) return { status: "already_exists" };
       const built = buildAdaptiveDisplayResultsRecord({ runId, schemaId, panelResults: args.panelResults, adaptiveResults: args.adaptiveResults });
@@ -68,6 +69,9 @@ export async function persistAdaptiveDisplayResults(args: {
       const documentBytes = adaptiveDisplayDocumentBytes(runId, built.record as unknown as Record<string, unknown>);
       if (!(documentBytes <= FIRESTORE_DOCUMENT_BUDGET_BYTES)) return { status: "not_written", reason: "oversized" };
       tx.create(ref, built.record);
+      // The display record changes what users see of this report: a human decision recorded before it is superseded in the
+      // same transaction (never inherited).
+      supersedeDecisionForNewContentInTx(tx, db.collection("runs").doc(runId), (run.data() ?? {}) as Record<string, unknown>, new Date().toISOString(), db);
       return { status: "saved", slots: Object.keys(built.record.bySlot).length, omittedForSize: built.omittedForSize, documentBytes };
     });
     if (outcome.status === "not_written") {

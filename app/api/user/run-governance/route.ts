@@ -2,6 +2,7 @@
  * Lightweight read of governance fields on a user's run or verification document.
  */
 
+import { legacyDecisionProvenance, governanceVersionStateFor, legacyReviewBinding } from "@/lib/governance/legacyReviewBinding";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveRequestIdentity } from "@/lib/auth/resolveRequestIdentity";
 import { logIdentityResolutionFailure } from "@/lib/auth/identityResolutionTelemetry";
@@ -116,6 +117,11 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    // Research runs: an earlier decision is never returned as describing changed content.
+    const binding = collection === "runs" ? legacyReviewBinding(data as Record<string, unknown>) : null;
+    // a decision made on earlier content keeps its reviewer and date as HISTORY (the client words
+    // it as not covering this version); only its comment is withheld, so it is never read as feedback on this content.
+    const attributionWithheld = binding === "content_changed";
     const reviewedBy =
       typeof data.governanceReviewedBy === "string" && data.governanceReviewedBy.trim()
         ? data.governanceReviewedBy.trim()
@@ -136,6 +142,8 @@ export async function GET(req: NextRequest) {
       ? (data.governanceReasons as unknown[]).filter((x): x is string => typeof x === "string")
       : [];
 
+    const provenance = legacyDecisionProvenance(data); // computed once (it may hash the whole run)
+    const versionState = governanceVersionStateFor(collection, data);
     const status = data.governanceStatus;
     const governanceStatus =
       status === "approved" || status === "needs_review" || status === "blocked" ? status : null;
@@ -146,10 +154,21 @@ export async function GET(req: NextRequest) {
       governanceReasons: reasons,
       governanceReviewedBy: reviewedBy,
       governanceReviewerEmail,
-      governanceReviewedAt:
-        typeof data.governanceReviewedAt === "string" ? data.governanceReviewedAt : null,
+      governanceReviewedAt: reviewedBy && typeof data.governanceReviewedAt === "string" ? data.governanceReviewedAt : null,
       governanceReviewComment:
-        typeof data.governanceReviewComment === "string" ? data.governanceReviewComment : null,
+        !attributionWithheld && typeof data.governanceReviewComment === "string" ? data.governanceReviewComment : null,
+      // Research runs: whether the recorded decision was made on the current report content. (Other collections: absent,
+      // so their responses are unchanged.)
+      ...(binding !== null ? { governanceReviewBinding: binding } : {}),
+      // who made the current decision, derived here from the stored record (the one authoritative source), so the
+      // result page never infers it from whether a reviewer's name reached the browser. Never accepted from a client.
+      governanceDecidedBy: provenance.decidedBy,
+      // Research runs only: how that decision relates to the current report version (null = verified current / not
+      // versioned; "not_current" = an earlier version; "not_bound" = version not verified). Claims and videos have no
+      // report versions, so it is always null for them.
+      governanceDecisionVersion: collection === "runs" ? provenance.versionBinding : null,
+      // the single authoritative version state the client labels from (absent/unknown = unverified).
+      ...(versionState ? { governanceVersionState: versionState } : {}),
     });
   } catch (e: unknown) {
     logger.error("[user/run-governance] read failed", { error: (e as Error)?.message });

@@ -46,6 +46,7 @@ import {
 import { loadUserAndTeam } from "@/lib/teams/teamApiAuth";
 import { validateRunWorkspaceAssociation } from "@/lib/workspaces/runWorkspaceIntegrity";
 import { logger } from "@/lib/logger";
+import { legacyDecisionProvenance, legacyPolicyReasonsBinding, previousLegacyDecision } from "@/lib/governance/legacyReviewBinding";
 import { buildDsProvenanceP2View } from "@/lib/adaptiveSchema/dsProvenanceRouteAdapter";
 import { DS_PROVENANCE_ROUTE_VIEW_ENABLED } from "@/lib/env";
 
@@ -155,6 +156,11 @@ export async function GET(req: NextRequest, context: { params: Promise<{ runId: 
           reasons: isStringArray(data.governanceReasons) ? data.governanceReasons : [],
           reviewedByUid: typeof data.governanceReviewedBy === "string" && data.governanceReviewedBy ? data.governanceReviewedBy : null,
           reviewedAt: typeof data.governanceReviewedAt === "string" && data.governanceReviewedAt ? data.governanceReviewedAt : null,
+          // who decided (reviewer or automated policy), whether a reviewer's decision is tied to this report version,
+          // which version the policy reasons describe, and a decision superseded by new content (history, never current).
+          provenance: legacyDecisionProvenance(data),
+          reasonsBinding: legacyPolicyReasonsBinding(data),
+          previous: previousLegacyDecision(data),
         }
       : null;
 
@@ -278,6 +284,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ runId: 
   // The legacy (System A) reviewer carries no recoverable scope at all, so a
   // non-owner never resolves it — fail closed, same rule.
   if (mayReadDecisionReviewer && legacy?.reviewedByUid) candidateUids.add(legacy.reviewedByUid);
+  if (mayReadDecisionReviewer && legacy?.previous?.reviewedByUid) candidateUids.add(legacy.previous.reviewedByUid);
   if (mayReadDecisionReviewer && govParse.ok && govParse.record.humanReview.reviewerId) {
     candidateUids.add(govParse.record.humanReview.reviewerId);
   }

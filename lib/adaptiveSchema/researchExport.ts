@@ -147,6 +147,12 @@ export type AdaptiveExportGovernanceStatus =
       family: "legacy";
       /** The real 3-value model this schema family actually has — `null` when no evaluation has run yet (never coerced to a Milestone-2 label). */
       status: "approved" | "needs_review" | "blocked" | null;
+      /**
+       * who made that decision and whether a reviewer's decision covered the exported version, frozen at export
+       * time. Absent on every export snapshot taken before it was recorded: such a snapshot is labelled "basis not
+       * recorded", never as human review, and nothing is inferred or back-filled.
+       */
+      approval?: { decidedBy: "human" | "human_earlier_version" | "policy" | "none"; versionBinding: "current" | "not_bound" | "not_current" | null };
     };
 
 /**
@@ -320,6 +326,14 @@ export interface AdaptiveResearchExportV1 {
   version: 1;
   exportId: string;
   runId: string;
+
+  /** the rrc-v1 content digest of the run at export time (the report version this export shows). Absent on older records. */
+  reportContentAtExport?: { profile: string; algorithm: "sha256"; digest: string } | null;
+  /**
+   * set ONLY in memory by a regeneration route, never persisted: marks the file as a re-rendering of a stored
+   * export snapshot, with its rendering time and the SHA-256 of the originally issued file (whose bytes were never stored).
+   */
+  rendition?: { renderedAt: string; originalFileHash: string | null };
 
   schemaId: PersistedAdaptiveSchemaId | PersistedLegacyAdaptiveSchemaId;
   schemaFamily: "milestone2" | "legacy";

@@ -24,6 +24,8 @@
  * on, fails loudly here.
  */
 
+// Historical renderings (no recorded decision basis) keep the wording they were issued with, so they are
+// compared with the Production-origin oracles as is (no label mock).
 jest.mock("@react-pdf/renderer", () => ({
   Document: "DOCUMENT",
   Page: "PAGE",

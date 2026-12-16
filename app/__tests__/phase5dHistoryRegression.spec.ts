@@ -25,7 +25,8 @@ describe("app/page.tsx — HistoryGovernanceChip extraction is mechanical", () =
   });
 
   it("the one call site still passes the exact same prop, unchanged", () => {
-    expect(source).toMatch(/<GovernanceChip status=\{item\.governanceStatus\} \/>/);
+    // the call site adds the server version state and the single-version flag for claims/videos.
+    expect(source).toMatch(/<GovernanceChip status=\{item\.governanceStatus\} versionState=\{item\.governanceVersionState\} singleVersionRecord=\{item\.type !== "research"\} statusCached=\{item\.governanceStatusCached === true\} \/>/); // cached status flag
   });
 });
 

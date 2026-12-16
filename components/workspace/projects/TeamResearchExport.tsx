@@ -207,7 +207,7 @@ function TeamExportHistoryRow({ workspaceId, runId, item }: { workspaceId: strin
           </span>
         </div>
         <p className="mt-0.5 text-xs text-slate-500">
-          {formatCreatedAt(item.createdAt)} · {formatLabel(item.format)} · {governanceLabel(item.governanceStatusAtExport)}
+          {formatCreatedAt(item.createdAt)} · {formatLabel(item.format)} · Status at issue: {governanceLabel(item.governanceStatusAtExport)}
         </p>
         <p className="mt-0.5 text-xs text-slate-500" data-testid="team-export-generator">
           Exported by {teamExportGeneratorLabel(item)}

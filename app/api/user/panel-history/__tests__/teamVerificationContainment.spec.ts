@@ -84,7 +84,7 @@ describe("Claim history containment", () => {
     const { status, body } = await history();
     expect(status).toBe(200);
     expect(body.items).toEqual([
-      { type: "verification", id: "vcl-personal", at: new Date(T0 + 60_000).toISOString(), claim: "Claim vcl-personal", verdict: "accurate", consensusScore: 80, modelIndependence: "independent", consensusBasis: "independent_models", governanceStatus: "approved" },
+      { type: "verification", id: "vcl-personal", at: new Date(T0 + 60_000).toISOString(), claim: "Claim vcl-personal", verdict: "accurate", consensusScore: 80, modelIndependence: "independent", consensusBasis: "independent_models", governanceStatus: "approved", governanceVersionState: "verified" /* single-version record */ },
     ]);
   });
 

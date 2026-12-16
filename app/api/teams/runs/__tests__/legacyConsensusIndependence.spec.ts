@@ -412,3 +412,59 @@ describe("applyLegacyConsensusIndependence (pure)", () => {
     expect(applyLegacyConsensusIndependence({ ...base, verificationId: "v" }, "independent")).toEqual({ ...base, verificationId: "v" });
   });
 });
+
+describe("legacy Team review decisions on research reports are never shown as a current verified approval", () => {
+  const decision = (action: string) => ({ action, decidedBy: "admin-uid", decidedAt: "2026-07-27T01:00:00.000Z", notes: "private note" });
+  it("approved projection of a research run: unverified (no content binding) — labelled as a snapshot, never plain 'Approved'", async () => {
+    pathStore.set("runs/r-a", { userId: "owner-uid", synthesizedAt: fakeTimestamp("2026-07-26T23:59:00.000Z") });
+    teamRunDocs.set("a", legacyDoc({ runId: "r-a", humanDecision: decision("approved") }));
+    const by = await legacyItems();
+    expect(by.a.humanDecisionVersionState).toBe("unverified");
+    const h = html(by.a);
+    expect(h).toContain("Approved snapshot — not verified for the current report version");
+    expect(h).not.toMatch(/>Approved</);
+    expect(h).not.toContain("private note"); // reviewer notes stay out of the queue, as before
+  });
+  it("the run was synthesised again after the projection: superseded — 'Approved for an earlier version'", async () => {
+    pathStore.set("runs/r-b", { userId: "owner-uid", synthesizedAt: fakeTimestamp("2026-07-28T00:00:00.000Z") });
+    teamRunDocs.set("b", legacyDoc({ runId: "r-b", humanDecision: decision("approved") }));
+    const by = await legacyItems();
+    expect(by.b.humanDecisionVersionState).toBe("superseded");
+    expect(html(by.b)).toContain("Approved for an earlier version — not approved for the current report");
+  });
+  it("a newer projection of the same run supersedes the older decision", async () => {
+    pathStore.set("runs/r-c", { userId: "owner-uid" });
+    teamRunDocs.set("old", legacyDoc({ runId: "r-c", humanDecision: decision("approved"), timestamp: fakeTimestamp("2026-07-27T00:00:00.000Z") }));
+    teamRunDocs.set("new", legacyDoc({ runId: "r-c", timestamp: fakeTimestamp("2026-07-29T00:00:00.000Z") }));
+    const by = await legacyItems();
+    expect(by.old.humanDecisionVersionState).toBe("superseded");
+  });
+  it("a failed run read never yields a verified approval", async () => {
+    pathStore.set("runs/r-d", { userId: "owner-uid", synthesizedAt: fakeTimestamp("2026-07-28T00:00:00.000Z") });
+    teamRunDocs.set("d", legacyDoc({ runId: "r-d", humanDecision: decision("approved") }));
+    getAllShouldThrow = true;
+    getAllSucceedForFirstCalls = 1; // the binding read succeeds; every enrichment read fails
+    const by = await legacyItems();
+    expect(by.d.humanDecisionVersionState).not.toBe("verified");
+    expect(html(by.d)).not.toMatch(/>Approved</);
+  });
+  it("rejections and escalations are shown as recorded (never lowered)", async () => {
+    teamRunDocs.set("e", legacyDoc({ runId: "r-e", humanDecision: decision("rejected") }));
+    teamRunDocs.set("f", legacyDoc({ runId: "r-f", humanDecision: decision("escalated") }));
+    const by = await legacyItems();
+    expect(html(by.e)).toContain("Rejected");
+    expect(html(by.f)).toContain("Escalated");
+  });
+  it("an older payload without the field (or a stale client cache) is labelled unverified", () => {
+    const item = { kind: "legacy", teamRunId: "x", runId: "r-x", createdAt: "2026-07-27T00:00:00.000Z", policyFlags: [], consensusScore: null, humanDecision: { action: "approved", decidedAt: "2026-07-27T01:00:00.000Z", reviewer: { displayName: "A" } } };
+    expect(html(item)).toContain("Approved snapshot — not verified for the current report version");
+  });
+  it("a claim-verification projection (single-version record) keeps 'Approved'", async () => {
+    pathStore.set("verifications/v-1", { userId: "owner-uid", modelResults: [] });
+    teamRunDocs.set("g", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-1", type: "verification" });
+    const by = await legacyItems();
+    expect(by.g).toBeDefined();
+    expect(by.g.humanDecisionVersionState).toBe("verified");
+    expect(html(by.g)).toMatch(/>Approved</);
+  });
+});

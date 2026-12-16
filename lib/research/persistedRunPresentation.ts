@@ -30,6 +30,7 @@
  * it must never render as "you haven't run this yet".
  */
 
+import { isGovernanceVersionState, type GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import type { AdaptivePanelPayload } from "@/components/ResultsDisplay";
 import {
   adaptPersistedOutputToPanelPayload,
@@ -59,6 +60,8 @@ export type PersistedResearchPresentation = {
   synthesisReport: unknown;
   synthesisConsensusSummary: unknown;
   orgGovernanceStatus: "approved" | "needs_review" | "blocked" | null;
+  /** server version state of that status; null = unverified (never shown as an approval). */
+  orgGovernanceVersionState?: GovernanceVersionState | null;
   /** The Team/org governance banner projection, exactly as the read API emitted it (`undefined` when absent). */
   governance: unknown;
   /** Step 6.1 — persisted run-level governance context (policy version, decision time, freshness). */
@@ -172,6 +175,7 @@ export function interpretPersistedRunReadPayload(
       synthesisReport: data.synthesisCache?.report ?? null,
       synthesisConsensusSummary: data.synthesisCache?.consensusSummary ?? null,
       orgGovernanceStatus: og === "approved" || og === "needs_review" || og === "blocked" ? og : null,
+      orgGovernanceVersionState: isGovernanceVersionState((data as { governanceVersionState?: unknown }).governanceVersionState) ? ((data as { governanceVersionState?: GovernanceVersionState }).governanceVersionState as GovernanceVersionState) : null,
       governance: data.governance ?? undefined,
       governanceContext: deriveGovernanceRunContext(data),
       ...(dsProvenance ? { dsProvenance } : {}),

@@ -73,7 +73,7 @@ export function WorkspaceRunCard({ item, actions }: { item: WorkspaceRunSummary;
           <span className="mt-1 block text-sm font-medium text-cp-text line-clamp-2">{displayResearchQuestion(item.question)}</span>
           <span className="mt-1 block text-xs text-cp-muted">{workspaceRunStatusLine(item)}</span>
         </span>
-        <GovernanceChip status={item.governanceStatus} />
+        <GovernanceChip status={item.governanceStatus} versionState={item.governanceVersionState} />
       </Link>
       {actions && <div className="flex justify-end gap-2 border-t border-cp-border-soft px-3 py-2">{actions}</div>}
     </li>

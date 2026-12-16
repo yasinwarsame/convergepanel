@@ -608,6 +608,7 @@ const TAINTED_EXPORTS: Record<string, string> = {
   "app/api/governance/reviewer/route.ts#GET": "mixed-audience self-service: authenticates first; no privileged capability",
   "app/api/governance/reviewer/route.ts#POST": "mixed-audience self-service: authenticates first; no privileged capability",
   "app/api/user/usage/route.ts#GET": "presentation only: legacy role label; authorizes nothing",
+  "app/api/synthesize-panel/route.ts#POST": "owner-scoped handler; requirePrivilegedAccess(SYSTEM_ADMIN) gates only forceRegenerate",
 };
 
 /** EXACT importer table: file -> tainted symbols it imports. A new edge anywhere fails. */
@@ -629,6 +630,7 @@ const IMPORTERS: Record<string, string[]> = {
   "app/api/governance/review/route.ts": ["lib/governance/authCheck.ts#resolveGovernanceRequestUser", "lib/governance/governanceVisibleUserIds.ts#resolveGovernanceVisibleUserIds"],
   "app/api/governance/reviewer/route.ts": ["lib/governance/authCheck.ts#resolveGovernanceRequestUser"],
   "app/api/user/usage/route.ts": ["lib/admin/verifiedAdminIdentity.ts#resolveVerifiedAdminScopes"],
+  "app/api/synthesize-panel/route.ts": ["lib/admin/privilegedAccess.ts#requirePrivilegedAccess"],
   "lib/admin/privilegedAccess.ts": ["lib/admin/verifiedAdminIdentity.ts#deriveVerifiedAdminScopes"],
   "lib/admin/verifiedAdminIdentity.ts": ["lib/admin/config.ts#isGovernanceAdminEmail"],
   "lib/firebase/auth-helpers.ts": ["lib/admin/verifiedAdminIdentity.ts#resolveVerifiedAdminScopes"],
@@ -1377,7 +1379,9 @@ describe("M-2 — global governance authority has exactly the pinned sources (pa
     "GET app/api/governance/policy/route.ts": [],
     "GET app/api/governance/audit/route.ts": ["query.collection", "query.from", "query.limit", "query.runId", "query.runType", "query.to"],
     "GET app/api/governance/queue/route.ts": ["query.limit", "query.offset", "query.runType", "query.status"],
-    "POST app/api/governance/review/route.ts": ["body.action", "body.collection", "body.comment", "body.runId"],
+    // body.reviewedContent: the content reference the reviewer was shown — compared with a server-computed
+    // digest, never trusted as identity or content.
+    "POST app/api/governance/review/route.ts": ["body.action", "body.collection", "body.comment", "body.reviewedContent", "body.runId"],
     "GET app/api/governance/reviewer/route.ts": [],
     // reviewerEmail names the TARGET reviewer to assign (looked up live, plan-checked), never the acting identity.
     "POST app/api/governance/reviewer/route.ts": ["body.action", "body.enabled", "body.reviewerEmail"],

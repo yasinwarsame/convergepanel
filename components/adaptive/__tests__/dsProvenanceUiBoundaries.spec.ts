@@ -24,21 +24,25 @@ const UNCHANGED_AT_9ECA1E3: Record<string, string> = {
   // gate, reads runs/{runId}/adaptiveDisplayResults/v1 (loadAdaptiveDisplayResults) only for a run with an adaptive output
   // and passes it to buildRunReadPayload; no other change, no provenance code. 091f4ea06144891ee1a98779cec9fc4948d9e785 → c47083683a6f0b41c8e6b88180b6403e3e8d6153.
   "app/api/user/runs/[runId]/route.ts": "c47083683a6f0b41c8e6b88180b6403e3e8d6153",
-  "app/api/user/runs/[runId]/governance/route.ts": "91647ab52a8e933d63565cf8a47d49f246626814",
+  // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/governance/route.ts: 91647ab52a8e933d63565cf8a47d49f246626814 → 32644a3bfc9d62d14519d690f446853ce7a18778. the legacy payload adds decision provenance, reasons binding and a superseded decision; no new read.
+  "app/api/user/runs/[runId]/governance/route.ts": "32644a3bfc9d62d14519d690f446853ce7a18778",
   // Re-pinned (owner-authorized Order 40 C O-2 correction, separate display document): after every access and containment
   // gate, reads runs/{runId}/adaptiveDisplayResults/v1 (loadAdaptiveDisplayResults) only for a run with an adaptive output
   // and passes it to buildRunReadPayload; no other change, no provenance code. e3f4170cc226e463d1f35b385cce79f19bb2ab2f → 3495983e28f1b6e91cda4d35b9e381908cb1f3f3.
   // Re-pinned (review of O-2, NIT): comment only, stating the display load point exactly (before the Project-containment
   // check; the record only feeds a payload a denial never returns). 3495983e28f1b6e91cda4d35b9e381908cb1f3f3 → 52494ec8ed140f58496da54bc6c01cfafa34689b.
   "app/api/workspaces/[workspaceId]/runs/[runId]/route.ts": "52494ec8ed140f58496da54bc6c01cfafa34689b",
-  "app/api/user/runs/[runId]/export/route.ts": "3b74c7472310a69bac896f5c87f17b3edf32890d",
+  // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/export/route.ts: 3b74c7472310a69bac896f5c87f17b3edf32890d → 7416f661093c8cf9f9e0cfe8464cf375f75d7938. the snapshot records the legacy decision basis; the record stores reportContentAtExport.
+  "app/api/user/runs/[runId]/export/route.ts": "7416f661093c8cf9f9e0cfe8464cf375f75d7938",
   "app/api/user/runs/[runId]/exports/route.ts": "8968d1e5dc7f84954417311c6189dd80d2839084",
-  "app/api/user/runs/[runId]/exports/[exportId]/route.ts": "b172893d368271c2b625133553ecb77e06c556cb",
+  // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/exports/[exportId]/route.ts: b172893d368271c2b625133553ecb77e06c556cb → 071309d813c8de9c7a39c1b4d8ec3460adc58b04. a re-download is served as the original only when the faithful re-render reproduces the stored issuance SHA-256; otherwise as a marked new rendition (exportIssuanceIntegrity.ts) with integrity headers; the stored record is never rewritten.
+  "app/api/user/runs/[runId]/exports/[exportId]/route.ts": "071309d813c8de9c7a39c1b4d8ec3460adc58b04",
   "app/api/workspaces/[workspaceId]/runs/[runId]/exports/route.ts": "3308ae1ae7585abd83e13004392d70964b1fd699",
   "lib/adaptiveSchema/dsProvenanceViewMin.ts": "fb2f0f5ec09593b8fea01d173aeaba6e1f2b59af",
   "lib/adaptiveSchema/dsProvenanceRouteAdapter.ts": "ac1f027bb128534c75c1270351e03e294b83240f",
   "lib/env.ts": "2b81ae7239ea4fd655b8320d5bf726c778149a20",
-  "lib/adaptiveSchema/exportSnapshot.ts": "5af930878120bbda7ba49ec40045502416859d19",
+  // REVIEW-BINDING-REPIN lib/adaptiveSchema/exportSnapshot.ts: 5af930878120bbda7ba49ec40045502416859d19 → 0dae7b8d97eadd2a4146ea509240dd05310e4531. the legacy status optionally freezes the decision basis (approval); nothing else.
+  "lib/adaptiveSchema/exportSnapshot.ts": "0dae7b8d97eadd2a4146ea509240dd05310e4531",
   // Owner order C3 (review of cf74a52, controlled exception): ONLY the unmarked verdict section's headings — when
   // exportPositionSafeReport reports the top claim's supporting slots as not independent executing models
   // (`independence`), the section label is "Where models agree / disagree (counted by executing model)" / "(model
@@ -57,13 +61,15 @@ const UNCHANGED_AT_9ECA1E3: Record<string, string> = {
   // structured-output completeness section, rendered from the shared disclosure for a run carrying the per-slot record.
   // ITEM7A-REPIN lib/pdf/AdaptiveResearchDocument.tsx: 2555c963f490311c1b6da730e9881939400d51f8 → 79e542448152b19061a7f880a8ec3b370e98b840. Item 7A final correction round (owner-authorized 2026-11-24): the
   // structured-output section moved above the SectionCard JSDoc it had displaced; no rendering change.
-  "lib/pdf/AdaptiveResearchDocument.tsx": "79e542448152b19061a7f880a8ec3b370e98b840",
+  // REVIEW-BINDING-REPIN lib/pdf/AdaptiveResearchDocument.tsx: 79e542448152b19061a7f880a8ec3b370e98b840 → 1e2e05790626dee0ba0c3d4857377978e46f9b05. the cover adds a fingerprint/rendition grid only when present (the original cover tree is unchanged otherwise); listed edits below.
+  "lib/pdf/AdaptiveResearchDocument.tsx": "1e2e05790626dee0ba0c3d4857377978e46f9b05",
   // Order 31 PROPOSAL (R-2 / R-3, needs owner authorization): ONLY the Milestone-2 summary level, labelled by panel slot
   // (exportMilestone2SummaryLevel / slotAgreementWord). Was 5c2e1b25ce67efc4661db0ab9004c18d1de6298e.
   // ITEM6A-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: d62e84cffefc0a1c7abfb0e42df75ab0f35cf208 → 3f4ee0e1feec33e6b748bb60c7b5f1e42536da0b. Item 6A F2 (owner-authorized frozen-renderer exception 2026-11-23): read-only legacy-provenance disclosure only (PDF/DOCX notice when a stored Receipt basis carries the retired (user-provided) suffix; JSON additive derived disclosure field); no other change.
   // ITEM7A-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: 3f4ee0e1feec33e6b748bb60c7b5f1e42536da0b → 729f5169be532239997dc568ac10a985a73c2ad8. Item 7A (owner-authorized correction round 2026-11-24): ONLY the
   // structured-output completeness section, rendered from the shared disclosure for a run carrying the per-slot record.
-  "lib/docx/AdaptiveResearchDocxDocument.ts": "729f5169be532239997dc568ac10a985a73c2ad8",
+  // REVIEW-BINDING-REPIN lib/docx/AdaptiveResearchDocxDocument.ts: 729f5169be532239997dc568ac10a985a73c2ad8 → 30d845059db77d2533bb1dcb2ed4fb04580230b6. the cover adds fingerprint/rendition rows only when present; listed edits below.
+  "lib/docx/AdaptiveResearchDocxDocument.ts": "30d845059db77d2533bb1dcb2ed4fb04580230b6",
   "lib/adaptiveSchema/dsLabelWording.ts": "db50c0e7b9cec1ad8416a566b2d08c4ed16fefa1",
   // ITEM6A-REPIN lib/adaptiveSchema/decisionSupportAlignment.ts: b19e49caacc05c52c17a4676a7321dca654d132c → 21b1090ccdfcd8a6c15b4fa1ca1b8aa8618ed055. Item 6A (owner-authorized 2026-11-22): authoritative user-criterion provenance from the original request only, one shared accessor (criterionProvenance.ts), Receipt suffixes, legacy unverified disclosure; no other change. Fail-closed fallback (owner 2026-11-23): new criteria never attributed to the user (source = NEW_RESULT_CRITERION_SOURCE); no other change.
   "lib/adaptiveSchema/decisionSupportAlignment.ts": "21b1090ccdfcd8a6c15b4fa1ca1b8aa8618ed055",
@@ -86,7 +92,8 @@ const UNCHANGED_AT_9ECA1E3: Record<string, string> = {
   // explicit `adaptiveDisplayResults` argument loaded by the caller from its own document, never a run-document field;
   // verification and use are unchanged; no provenance code. ac10d544369c49a83819342ae2b817e40c6859b3 →
   // 7b5d9b47fee49698c174eff666c642da1e8cd9e2.
-  "lib/runs/runReadPayload.ts": "7b5d9b47fee49698c174eff666c642da1e8cd9e2",
+  // REVIEW-BINDING-REPIN lib/runs/runReadPayload.ts: 7b5d9b47fee49698c174eff666c642da1e8cd9e2 → 0c202fd7df98cceb43756cc0482b2094566cdf83. adds governanceVersionState only when a status is present (legacyDecisionVersionState of the run already read); no new read.
+  "lib/runs/runReadPayload.ts": "0c202fd7df98cceb43756cc0482b2094566cdf83",
   // Re-pinned (owner-authorized F-2, Order 34 — "mock response" text is not an authority signal): ONLY copies the
   // persisted structured execution fact `outputClass` ("model_response", written on NEW rows at completion) onto the
   // saved result row when the row carries it; no provenance code. d1ed5a2d6d9caafa3d7e63d18307919ca7cb4cf1 →
@@ -144,7 +151,8 @@ const UNCHANGED_AT_9ECA1E3: Record<string, string> = {
   // 05d515b6 (PR #329 R2 logging + R3 reader) plus ONLY #330's same two history-basis lines; recomputed from the
   // reconciled tree, not copied from either side. app/__tests__/pageFrozenExceptionsR3.spec.ts reverses all three
   // authorized classes back to the original 8d97e629 blob. b3d6ad98 (PR #330) / 05d515b6 (main) → 9cd3da44.
-  "app/page.tsx": "9cd3da44ade8624755c6410bee4004ca6f28219b",
+  // REVIEW-BINDING-REPIN app/page.tsx: 9cd3da44ade8624755c6410bee4004ca6f28219b → bdf0cfdfb4f6e22978afdf6eda967f694addac56. History items and the run page carry the server version state and the cached-status flag to GovernanceChip / ResultsDisplay; record reads take the server status verbatim (edits listed in pageFrozenExceptionsR3.spec.ts VERSION_STATE_EDITS).
+  "app/page.tsx": "bdf0cfdfb4f6e22978afdf6eda967f694addac56",
   // Re-pinned (owner-authorized SEC-2 / S4 provider-key boundary, 2026-11-09): `isAdminClaim()` and the
   // `appConfig/modelKeys` admin-claim grant removed, replaced by a deny-only `match /appConfig/{doc=**}`; no other
   // rule and no provenance code. 2fb80a11bfa6c55fe94e0438a980a3b0794aeafd → 747ccef5fc43f83bb08a986fadb49d5ca5d68e06.
@@ -163,7 +171,8 @@ const UNCHANGED_AT_9ECA1E3: Record<string, string> = {
  *     provenance code. 5cc7f903a5a66f0ab7101d2a58b2616d569191e0 → 7eaba3c9d076525f9182610a590bfcb9466a1157.
  */
 const CHANGED_BY_290_INC1_READABLE_GATE_OPTION: Record<string, string> = {
-  "components/adaptive/ReviewGovernanceSection.tsx": "7eaba3c9d076525f9182610a590bfcb9466a1157",
+  // REVIEW-BINDING-REPIN components/adaptive/ReviewGovernanceSection.tsx: 7eaba3c9d076525f9182610a590bfcb9466a1157 → b24b794f44be315c2faf079d5cc2b175331ea638. LegacyReviewCard uses the shared legacy wording, reasons note and previous-decision line; a legacy detail without provenance uses the shared "unrecorded" wording instead of a plain "Approved"/"Blocked by policy".
+  "components/adaptive/ReviewGovernanceSection.tsx": "b24b794f44be315c2faf079d5cc2b175331ea638",
 };
 
 describe("forbidden layers are unchanged from main 9eca1e3", () => {
@@ -210,6 +219,10 @@ const DS_FROZEN_EXPORT_DIFF: Record<string, { was: string; edits: [current: stri
   "lib/pdf/AdaptiveResearchDocument.tsx": {
     was: "10ba10b9d413214b7e4e00c422f9b15ab640d26a",
     edits: [
+      // Fingerprint / rendition rows on the cover, shown only when present. Listed first:
+      // reverting them gives the Production 6808b145 source, then the edits below give the earlier blob.
+      ["  governanceStatusDisplay,\n  exportRenditionRows,\n", "  governanceStatusDisplay,\n"],
+      ["/**\n * the report content fingerprint and, for a regenerated download, the re-rendering notice — a second field grid\n * rendered only when there is something to show, so a record without them composes exactly the cover it always did.\n */\nfunction CoverHeader({ record }: { record: AdaptiveResearchExportV1 }) {\n  const rows = exportRenditionRows(record);\n  if (rows.length === 0) return <CoverHeaderBase record={record} />;\n  return (\n    <View>\n      <CoverHeaderBase record={record} />\n      <View style={pdfStyles.fieldGrid}>\n        {rows.map(([label, value]) => (\n          <View key={label} style={pdfStyles.fieldCell}>\n            <Text style={pdfStyles.fieldLabel}>{label}</Text>\n            <Text style={pdfStyles.fieldValue}>{value}</Text>\n          </View>\n        ))}\n      </View>\n    </View>\n  );\n}\n\nfunction CoverHeaderBase({ record }: { record: AdaptiveResearchExportV1 }) {", "function CoverHeader({ record }: { record: AdaptiveResearchExportV1 }) {"],
       // ITEM7A (owner-authorized 2026-11-24): the structured-output section only.
       ["e\";\nimport { deriveRecordedStructuredOutputDisclosure, STRUCTURED_OUTPUT_SECTION_HEADING, structuredOutputDisclosureLines } from \"@/lib/adaptiveSchema/structuredOutputDisclosur", ""],
       // ITEM7A (owner-authorized 2026-11-24): the structured-output section only.
@@ -242,6 +255,10 @@ const DS_FROZEN_EXPORT_DIFF: Record<string, { was: string; edits: [current: stri
   "lib/docx/AdaptiveResearchDocxDocument.ts": {
     was: "4e8ba97ea8d0ad4bc9e13d2a598121da2ff657b0",
     edits: [
+      // Fingerprint / rendition rows on the cover, shown only when present. Listed first:
+      // reverting them gives the Production 6808b145 source, then the edits below give the earlier blob.
+      ["  governanceStatusDisplay,\n  exportRenditionRows,\n", "  governanceStatusDisplay,\n"],
+      ["      ...exportRenditionRows(record),\n", ""],
       // ITEM7A (owner-authorized 2026-11-24): the structured-output section only.
       ["e\";\nimport { deriveRecordedStructuredOutputDisclosure, STRUCTURED_OUTPUT_SECTION_HEADING, structuredOutputDisclosureLines } from \"@/lib/adaptiveSchema/structuredOutputDisclosur", ""],
       // ITEM7A (owner-authorized 2026-11-24): the structured-output section only.

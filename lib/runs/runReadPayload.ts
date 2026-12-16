@@ -1,4 +1,5 @@
 import { viewerMayReadDecisionProvenance } from "@/lib/governance/personalReviewScope";
+import { legacyDecisionVersionState, type GovernanceVersionState } from "@/lib/governance/legacyReviewBinding";
 import "server-only";
 import type { RunDocument } from "@/lib/panel/schemas";
 import type { ModelId } from "@/lib/types";
@@ -66,6 +67,8 @@ export type RunReadPayload = {
     | { governanceReviewRequired: boolean; blockedByPolicy: boolean; policyBlockMessage?: string; policyFlags?: string[] }
     | null;
   governanceStatus: "approved" | "needs_review" | "blocked" | null;
+  /** whether that status covers the current report version (lib/governance/legacyReviewBinding.ts). */
+  governanceVersionState?: GovernanceVersionState;
   adaptive:
     | {
         status: "valid";
@@ -274,7 +277,16 @@ export async function buildRunReadPayload(args: {
     synthesisCache,
     governance,
     governanceStatus: orgGovernanceStatus,
+    // Present only with a status to qualify (approved/blocked), so responses without one are byte-unchanged.
+    ...(versionStateField(orgGovernanceStatus, data)),
     adaptive,
     legacyAdaptive,
   };
 }
+
+function versionStateField(status: string | null, data: Record<string, unknown>): { governanceVersionState?: GovernanceVersionState } {
+  if (!status) return {};
+  const v = legacyDecisionVersionState(data);
+  return v ? { governanceVersionState: v } : {};
+}
+

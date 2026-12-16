@@ -590,6 +590,29 @@ let redactionAssertionsRun = 0;
  */
 let redactionSinkCallsInspected = 0;
 
+/** The stored document for a seeded record: a settled legacy report (the only kind that takes a legacy decision). */
+function storedData(rec: { userId: string }): Record<string, unknown> {
+  return {
+    userId: rec.userId,
+    uid: rec.userId,
+    userEmail: C.ownerEmail,
+    question: C.question,
+    governanceStatus: prevStatus,
+    // Present on EVERY fixture document, including the cross-tenant one, so
+    // a reason-text leak is reachable on every branch that reads a run.
+    governanceReasons: [C.reason],
+    createdAt: { toMillis: () => NOW },
+    status: "complete",
+    synthesizedStructuredReport: { executiveSummary: "report" },
+  };
+}
+/** The reference the queue would have shown (well-formed even for a missing run, as a real client always sends one). */
+function shownContent(collection: string, runId: string): Record<string, unknown> {
+  if (collection !== "runs") return {};
+  const rec = existingDocs[`${collection}/${runId}`];
+  return { reviewedContent: rec ? legacyReviewedContent(storedData(rec)) : { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "f".repeat(64) } };
+}
+
 function docHandle(collection: string, id: string) {
   const rec = existingDocs[`${collection}/${id}`];
   return {
@@ -603,17 +626,7 @@ function docHandle(collection: string, id: string) {
     }) : ({
       exists: Boolean(rec),
       id,
-      data: () => (rec ? {
-        userId: rec.userId,
-        uid: rec.userId,
-        userEmail: C.ownerEmail,
-        question: C.question,
-        governanceStatus: prevStatus,
-        // Present on EVERY fixture document, including the cross-tenant one, so
-        // a reason-text leak is reachable on every branch that reads a run.
-        governanceReasons: [C.reason],
-        createdAt: { toMillis: () => NOW },
-      } : undefined),
+      data: () => (rec ? storedData(rec) : undefined),
     }),
     set: async (patch: Record<string, unknown>) => { writes.push({ kind: "set", collection, id, patch }); },
     update: async (patch: Record<string, unknown>) => { writes.push({ kind: "update", collection, id, patch }); },
@@ -721,13 +734,14 @@ jest.mock("@/lib/workspaces/runWorkspaceIntegrity", () => ({
 
 import { NextRequest } from "next/server";
 import { mintCredential } from "@/lib/admin/__tests__/privilegedRouteHarness";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 
 const post = async (collection: Coll, runId: string) => {
   const { POST } = await import("@/app/api/governance/review/route");
   return POST(new NextRequest("http://localhost/api/governance/review", {
     method: "POST",
     headers: { authorization: `Bearer ${mintCredential("bearer", String((tokenClaims as { uid: string }).uid))}`, "content-type": "application/json" },
-    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed" }),
+    body: JSON.stringify({ runId, collection, action: "approved", comment: "reviewed", ...shownContent(collection, runId) }),
   }));
 };
 

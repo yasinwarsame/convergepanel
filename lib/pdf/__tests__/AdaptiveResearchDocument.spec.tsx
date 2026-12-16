@@ -222,9 +222,10 @@ describe("AdaptiveResearchDocument — governance status representation (Part 9)
   });
 
   it.each([
-    ["approved", /Reviewed and approved/],
+    // a snapshot without a recorded basis never claims human review.
+    ["approved", /Reviewed and approved/], // a historical issuance (no recorded basis) keeps its issued wording
     ["needs_review", /Needs review/],
-    ["blocked", /Blocked by policy/],
+    ["blocked", /Blocked by policy/], // issued wording (renditions use the fail-closed wording)
     [null, /Not yet evaluated/],
   ] as const)("legacy family status '%s' uses its own real 3-value vocabulary, never the 8-status Milestone-2 labels", (status, expected) => {
     const record = baseRecord({
@@ -375,5 +376,49 @@ describe("AdaptiveResearchDocument — frozen-snapshot purity (final review Step
     expect(textA).not.toContain("Run has since changed");
     expect(textB).toContain("Run has since changed — this is export B's own question");
     expect(textB).not.toContain("Original question at export time");
+  });
+});
+
+const legacyRecord = (over: Record<string, unknown> = {}) =>
+  baseRecord({
+    schemaFamily: "legacy",
+    schemaId: "financial_valuation",
+    governanceStatusAtExport: { family: "legacy", status: "approved" },
+    reportSnapshot: { ...baseRecord().reportSnapshot, milestone2: undefined, legacy: { schemaId: "financial_valuation", alignedClaims: [], modelResponses: [] } },
+    ...over,
+  } as any);
+const renderTextOf = (record: any) => extractPdfElementText(AdaptiveResearchDocument({ record }));
+
+describe("legacy decision basis and rendition (PDF)", () => {
+  const LEGACY_BASIS_CASES = [
+    ["approved", { decidedBy: "human", versionBinding: "current" }, "Approved by a reviewer for this report version"],
+    ["approved", { decidedBy: "human", versionBinding: "not_bound" }, "Human approval not tied to a verified report version"],
+    ["approved", { decidedBy: "human", versionBinding: "not_current" }, "A reviewer's approval of an earlier version — not approved for this version"],
+    ["approved", { decidedBy: "policy", versionBinding: null }, "Approved by automated policy — no human review"],
+    ["blocked", { decidedBy: "human", versionBinding: "current" }, "Blocked by a reviewer"],
+    ["blocked", { decidedBy: "human_earlier_version", versionBinding: null }, "Blocked — a reviewer's block on an earlier version remains in force"],
+    ["blocked", { decidedBy: "policy", versionBinding: null }, "Blocked by policy"],
+  ] as const;
+  it.each(LEGACY_BASIS_CASES)("legacy %s with basis %j renders %s, and only a bound human approval reads as reviewed", (status, approval, label) => {
+    const text = renderTextOf(legacyRecord({ governanceStatusAtExport: { family: "legacy", status, approval } as any }));
+    expect(text).toContain(label);
+    if (!(approval.decidedBy === "human" && approval.versionBinding === "current")) expect(text).not.toMatch(/Reviewed and approved|Approved by a reviewer for this report version/);
+  });
+
+  it("a regenerated file says it is a re-rendering, not the originally issued file, and shows the report fingerprint when recorded", () => {
+    const record = legacyRecord() as any;
+    record.reportContentAtExport = { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "a".repeat(64) };
+    record.rendition = { renderedAt: "2026-12-03T10:00:00.000Z", originalFileHash: "b".repeat(64) };
+    const text = renderTextOf(record);
+    expect(text).toContain("Report content fingerprint");
+    expect(text).toContain("sha256:" + "a".repeat(16));
+    expect(text).toContain("Not the originally issued file (original file SHA-256 " + "b".repeat(16));
+    expect(text).toMatch(/Re-rendered .* from the stored export snapshot/);
+  });
+
+  it("an original download carries no rendition notice, and an older record no fingerprint row (nothing inferred)", () => {
+    const text = renderTextOf(legacyRecord());
+    expect(text).not.toContain("Re-rendered");
+    expect(text).not.toContain("Report content fingerprint");
   });
 });

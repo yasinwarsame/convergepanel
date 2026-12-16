@@ -203,6 +203,12 @@ jest.mock("@/lib/logger", () => ({ logger: { warn: jest.fn(), info: jest.fn(), e
 import { NextRequest } from "next/server";
 import { POST as reviewerPOST } from "@/app/api/governance/reviewer/route";
 import { POST as reviewPOST } from "@/app/api/governance/review/route";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
+/** The reference the queue would have shown for a stored research run (well-formed even when absent). */
+function shownContentOf(doc: Record<string, unknown> | undefined): Record<string, unknown> {
+  return { reviewedContent: doc ? legacyReviewedContent(doc) : { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "f".repeat(64) } };
+}
+
 import {
   resolveGovernanceVisibleUserIds,
   resolveGovernanceVisibleUserIdsCached,
@@ -225,7 +231,7 @@ function reviewReq(uid: string, action: string) {
   return new NextRequest("http://localhost/api/governance/review", {
     method: "POST",
     headers: { "content-type": "application/json", "x-test-uid": uid },
-    body: JSON.stringify({ runId: RUN, collection: "runs", action, comment: "decision comment" }),
+    body: JSON.stringify({ runId: RUN, collection: "runs", action, comment: "decision comment", ...shownContentOf(store.get(`runs/${RUN}`)?.data) }),
   });
 }
 const assign = (reviewerEmail: string) => reviewerPOST(reviewerReq(ASSIGNER, { action: "assign_reviewer", reviewerEmail }));
@@ -255,7 +261,7 @@ beforeEach(() => {
   store.set(`users/${REVIEWER_1}`, { data: { governanceReviewerEnabled: true }, version: 1 });
   store.set(`users/${REVIEWER_2}`, { data: { governanceReviewerEnabled: true }, version: 1 });
   store.set(`runs/${RUN}`, {
-    data: { userId: ASSIGNER, userEmail: "assigner@test-invented.example", question: "q", governanceStatus: "needs_review" },
+    data: { userId: ASSIGNER, userEmail: "assigner@test-invented.example", question: "q", governanceStatus: "needs_review", status: "complete", synthesizedStructuredReport: { executiveSummary: "r" } },
     version: 1,
   });
 });

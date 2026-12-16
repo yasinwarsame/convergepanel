@@ -29,6 +29,7 @@
  * current authorization, never a permanent grant frozen at creation time.
  */
 
+import { regenerateHistoricalExport, exportIntegrityHeaders, type RegeneratedExport } from "@/lib/adaptiveSchema/exportIssuanceIntegrity";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveRequestIdentity } from "@/lib/auth/resolveRequestIdentity";
 import { logIdentityResolutionFailure } from "@/lib/auth/identityResolutionTelemetry";
@@ -125,10 +126,14 @@ export async function GET(req: NextRequest, context: { params: Promise<{ runId: 
 
   // ── Version-aware regeneration — pure function of the frozen record, never the current run (Part 4/6/7) ──
   let bytes: Buffer;
+  let regenerated: RegeneratedExport;
   const renderStartedAt = Date.now();
   try {
-    const rendered = await renderAdaptiveResearchExport(record);
-    bytes = rendered.bytes;
+    // served as the original only when re-rendering reproduces the issued SHA-256 exactly;
+    // otherwise a new rendition, marked in the file (time + original hash) and in the response. The stored record and
+    // snapshot are never rewritten (lib/adaptiveSchema/exportIssuanceIntegrity.ts).
+    regenerated = await regenerateHistoricalExport(record, renderAdaptiveResearchExport);
+    bytes = regenerated.bytes;
   } catch (err: unknown) {
     const failureReason = err instanceof Error ? err.message : "unknown_error";
     logger.error("[adaptive-export] regeneration failed", { runId, exportId, errorMessage: failureReason });
@@ -174,6 +179,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ runId: 
       "Content-Type": adaptiveExportContentType(record.format),
       "Content-Disposition": `attachment; filename="${fileName}"`,
       "Content-Length": String(bytes.length),
+      ...exportIntegrityHeaders(regenerated),
     },
   });
 }

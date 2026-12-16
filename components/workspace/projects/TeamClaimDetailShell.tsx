@@ -327,7 +327,7 @@ export default function TeamClaimDetailShell({ workspaceId, workspaceName, verif
             shared view renders nothing in those positions.
           */}
           <div className="mt-6">
-            <ClaimVerificationResultView data={state.payload} governanceSurface={state.payload.governanceStatus ? <GovernanceChip status={state.payload.governanceStatus} /> : undefined} />
+            <ClaimVerificationResultView data={state.payload} governanceSurface={state.payload.governanceStatus ? <GovernanceChip status={state.payload.governanceStatus} singleVersionRecord /> : undefined} />
           </div>
         </>
       )}

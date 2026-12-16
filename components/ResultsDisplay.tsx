@@ -701,6 +701,8 @@ interface ResultsDisplayProps {
   teamGovernance?: TeamGovernanceBannerProps;
   /** Org governance evaluation (paid plans); optional chip in synthesis view. */
   orgGovernanceStatus?: "approved" | "needs_review" | "blocked" | null;
+  /** server version state for orgGovernanceStatus; absent = unverified. */
+  orgGovernanceVersionState?: import("@/lib/governance/approvalPresentation").GovernanceVersionState | null;
   /**
    * Adaptive Result Schema System (flag-gated). When present, this run was
    * classified and answered against a typed schema instead of the fixed
@@ -797,6 +799,7 @@ export default function ResultsDisplay({
   runId,
   teamGovernance,
   orgGovernanceStatus,
+  orgGovernanceVersionState,
   adaptive,
   onRunFollowUp,
   onVerifyClaim,
@@ -2198,6 +2201,7 @@ export default function ResultsDisplay({
               preGeneratedError={preGeneratedSynthesisError}
               synthesizedReport={synthesizedReport}
               orgGovernanceStatus={orgGovernanceStatus ?? null}
+              orgGovernanceVersionState={orgGovernanceVersionState ?? null}
             />
           ) : panelViewMode === "compare" && canCompare ? (
             <div className="border-t border-slate-200">

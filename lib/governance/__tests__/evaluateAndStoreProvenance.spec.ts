@@ -18,6 +18,7 @@ import type { GovernanceInput, GovernancePolicy } from "@/lib/governance/evaluat
 // `writes.sets` / `writes.adds` are views over its applied-write log with the same shape the old fake recorded:
 // sets carry `merge`, adds carry the collection path.
 import { FakeTransactionalFirestore } from "@/lib/workspaces/__tests__/helpers/fakeTransactionalFirestore";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 type Write = { path: string; data: Record<string, unknown>; merge?: boolean };
 const db = new FakeTransactionalFirestore();
 const writes = {
@@ -75,7 +76,8 @@ afterEach(() => jest.restoreAllMocks());
 async function run(input: GovernanceInput, runId = "vid-1", collection: "runs" | "verifications" | "videoVerifications" = "videoVerifications") {
   if (!docs.get(`${collection}/${runId}`)) docs.set(`${collection}/${runId}`, { userEmail: "owner@example.test" });
   const { evaluateAndStoreGovernance } = loadEvaluateAndStore();
-  const res = await evaluateAndStoreGovernance({ runId, collection, input, ownerUid: "uid-1" });
+  // a research-run evaluation carries the revision it evaluated, as the production caller does.
+  const res = await evaluateAndStoreGovernance({ runId, collection, input, ownerUid: "uid-1", ...(collection === "runs" ? { evaluatedContent: legacyReviewedContent(docs.get(`${collection}/${runId}`)!) } : {}) });
   const parent = writes.sets.filter((w) => w.path === `${collection}/${runId}`).pop()!;
   const event = writes.adds.filter((w) => w.path === `${collection}/${runId}/governanceEvents`).pop()!;
   const audit = writes.adds.filter((w) => w.path === "admin_audit_logs").pop()!;
@@ -229,10 +231,17 @@ describe("research runs: guarded transactions, same documents (research deletion
     db.stats = { commits: 0, retries: 0, aborted: 0 };
     await run({ ...INPUT, scoreFamily: "research_synthesis_v1", runType: "research" }, "run-t", "runs");
     expect(db.stats.commits).toBe(2);
-    expect(db.writeLog.map((w) => [w.kind, w.path.split("/").slice(0, -1).join("/") || w.path, w.via])).toEqual([
+    const runWrites = db.writeLog.filter((w) => !w.path.startsWith("opsMetrics/"));
+    expect(runWrites.map((w) => [w.kind, w.path.split("/").slice(0, -1).join("/") || w.path, w.via])).toEqual([
       ["merge", "runs", "tx"],
       ["create", "runs/run-t/governanceEvents", "tx"],
       ["create", "admin_audit_logs", "tx"],
+    ]);
+    // exactly two aggregate counter increments (attempted, applied), outside the transactions, carrying no identifiers.
+    const counters = db.writeLog.filter((w) => w.path.startsWith("opsMetrics/"));
+    expect(counters.map((w) => [w.path.replace(/\d{4}-\d{2}-\d{2}$/, "<day>"), w.via, Object.keys(w.data).sort()])).toEqual([
+      ["opsMetrics/governanceEvaluation/days/<day>", "direct", ["attempted", "day"]],
+      ["opsMetrics/governanceEvaluation/days/<day>", "direct", ["applied", "day"]],
     ]);
   });
 
@@ -257,6 +266,9 @@ describe("research runs: guarded transactions, same documents (research deletion
     for (const runId of ["run-d", "run-m", "run-none"]) {
       expect(await evaluateAndStoreGovernance({ runId, collection: "runs", input: { ...INPUT, runType: "research" }, ownerUid: "uid-1" })).toBeNull();
     }
-    expect(db.writeLog).toEqual([]);
+    // No run-scoped write of any kind; only the aggregate counters (attempted, then the run-deleted refusal), per run.
+    expect(db.writeLog.filter((w) => !w.path.startsWith("opsMetrics/"))).toEqual([]);
+    const counted = db.writeLog.filter((w) => w.path.startsWith("opsMetrics/")).map((w) => Object.keys(w.data).filter((k) => k !== "day")[0]);
+    expect(counted).toEqual(["attempted", "refused_run_deleted", "attempted", "refused_run_deleted", "attempted", "refused_run_deleted"]);
   });
 });

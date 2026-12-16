@@ -223,7 +223,8 @@ describe("GET /api/teams/audit-export — Workspace-bound exclusion", () => {
 
       expect(rows.map((r: any) => r.queryTruncated)).toEqual(["IN"]);
       // The out-of-window row cost no canonical read at all.
-      expect(classifiedPaths).toEqual(["runs/run-in"]);
+      // an in-window row may also be read for its synthesis time (decision version); never an out-of-window row.
+      expect([...new Set(classifiedPaths.filter(Boolean))]).toEqual(["runs/run-in"]);
     });
 
     it("still excludes a Workspace-bound run INSIDE the window", async () => {
@@ -365,7 +366,8 @@ describe("GET /api/teams/audit-export — Workspace-bound exclusion", () => {
       const res = await GET(url());
       expect(res.status).toBe(200);
       expect((await res.json()).map((r: any) => r.queryTruncated)).toEqual(["KEEP"]);
-      expect(classifiedPaths).toEqual(["runs/run-in"]);
+      // an in-window row may also be read for its synthesis time (decision version); never an out-of-window row.
+      expect([...new Set(classifiedPaths.filter(Boolean))]).toEqual(["runs/run-in"]);
     });
 
     it("does not disclose WHICH authority domain failed", async () => {

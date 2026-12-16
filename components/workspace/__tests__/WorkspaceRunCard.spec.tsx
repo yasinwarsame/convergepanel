@@ -82,8 +82,12 @@ describe("WorkspaceRunCard", () => {
   });
 
   it("renders the governance chip when governanceStatus is present", () => {
-    const html = render({ ...BASE_ITEM, governanceStatus: "approved" });
+    const html = render({ ...BASE_ITEM, governanceStatus: "approved", governanceVersionState: "verified" });
     expect(html).toContain("Approved");
+    // without the server's version state the card never shows an approval.
+    const unverified = render({ ...BASE_ITEM, governanceStatus: "approved" });
+    expect(unverified).toContain("Approval not verified");
+    expect(unverified).not.toContain("Governance: Approved");
   });
 
   it("renders no governance chip when governanceStatus is absent", () => {

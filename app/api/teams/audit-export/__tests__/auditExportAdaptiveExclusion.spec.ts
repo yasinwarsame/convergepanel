@@ -152,7 +152,8 @@ describe("GET /api/teams/audit-export — adaptive exclusion", () => {
     // The ten established columns are an unchanged prefix, in order; R5 appends the claim score basis
     // (app/api/teams/audit-export/__tests__/claimScoreBasisExport.spec.ts).
     expect(header).toBe(
-      "runId,timestamp,userEmail,type,queryTruncated,verdict,consensusScore,policyFlags,humanDecisionAction,humanDecisionNotes,consensusBasis"
+      // humanDecisionVersionState is appended after it, for the same reason.
+      "runId,timestamp,userEmail,type,queryTruncated,verdict,consensusScore,policyFlags,humanDecisionAction,humanDecisionNotes,consensusBasis,humanDecisionVersionState"
     );
   });
 

@@ -49,12 +49,21 @@ export default function VideoVerificationResult({
     reviewerEmail: string | null;
     reviewedAt: string | null;
     comment: string | null;
+    /** who decided, from the server's governance read only; null = unknown. */
+    decidedBy?: "human" | "human_earlier_version" | "policy" | "none" | null;
+    decisionVersion?: "current" | "not_bound" | "not_current" | null;
+    /**
+     * true only once the server's governance read answered. Until then (loading, offline, signed out, a
+     * failed read) the status is the payload's copy — possibly cached in this browser — and is never shown as "Approved".
+     */
+    fromServer: boolean;
   }>(() => ({
     status: data.governanceStatus ?? null,
     reviewedByUid: null,
     reviewerEmail: null,
     reviewedAt: null,
     comment: null,
+    fromServer: false,
   }));
 
   useEffect(() => {
@@ -64,6 +73,7 @@ export default function VideoVerificationResult({
       reviewerEmail: null,
       reviewedAt: null,
       comment: null,
+      fromServer: false,
     });
   }, [data.verificationId, data.governanceStatus]);
 
@@ -88,6 +98,8 @@ export default function VideoVerificationResult({
           governanceReviewerEmail?: string | null;
           governanceReviewedAt?: string | null;
           governanceReviewComment?: string | null;
+          governanceDecidedBy?: string | null;
+          governanceDecisionVersion?: string | null;
         };
         if (cancelled || !body?.ok) return;
         const gs = body.governanceStatus;
@@ -100,6 +112,9 @@ export default function VideoVerificationResult({
           reviewerEmail: body.governanceReviewerEmail ?? null,
           reviewedAt: body.governanceReviewedAt ?? null,
           comment: body.governanceReviewComment ?? null,
+          decidedBy: (body.governanceDecidedBy === "human" || body.governanceDecidedBy === "human_earlier_version" || body.governanceDecidedBy === "policy" || body.governanceDecidedBy === "none" ? body.governanceDecidedBy : null),
+          decisionVersion: (body.governanceDecisionVersion === "current" || body.governanceDecisionVersion === "not_bound" || body.governanceDecisionVersion === "not_current" ? body.governanceDecisionVersion : null),
+          fromServer: true,
         });
       } catch {
         /* keep cached */
@@ -108,7 +123,8 @@ export default function VideoVerificationResult({
     return () => {
       cancelled = true;
     };
-  }, [data.verificationId, user, authReady]);
+    // a payload status change for the same record re-reads, so the reset to "cached" never sticks.
+  }, [data.verificationId, data.governanceStatus, user, authReady]);
 
   const supportPct = supportPercent(data.supportRatio);
 
@@ -200,6 +216,10 @@ export default function VideoVerificationResult({
           reviewedAt={liveGov.reviewedAt ?? undefined}
           reviewComment={liveGov.comment ?? undefined}
           reviewerEmail={liveGov.reviewerEmail ?? undefined}
+          decidedBy={liveGov.decidedBy ?? null}
+          decisionVersion={liveGov.decisionVersion ?? null}
+          singleVersionRecord
+          statusCached={!liveGov.fromServer}
           viewerEmail={user?.email ?? undefined}
         />
       }

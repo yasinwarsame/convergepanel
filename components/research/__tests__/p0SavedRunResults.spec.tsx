@@ -217,7 +217,7 @@ describe("P0 — saved run with model responses but no saved analysis", () => {
     const text = textOf(r);
     expect(text).toContain("Blocked by your team's governance policy");
     expect(text).toContain("Blocked: contains regulated data");
-    expect(instText(byTestId(r, "org-governance-status")[0])).toMatch(/blocked by your organization's governance policy/);
+    expect(instText(byTestId(r, "org-governance-status")[0])).toMatch(/Governance status: blocked — do not act on this result/);
     expect(byTestId(r, "saved-model-response")).toHaveLength(4);
   });
 

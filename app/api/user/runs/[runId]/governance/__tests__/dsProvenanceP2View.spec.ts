@@ -213,6 +213,24 @@ const HISTORY_TEXT: string = GOLDENS.semantics.historyText;
 
 const CREATED = Timestamp.fromDate(new Date("2026-09-02T10:00:00.000Z"));
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+/**
+ * Legacy decision provenance: the legacy governance view gained
+ * exactly four keys — decidedBy, versionBinding, reasonsBinding, previous. Body comparisons below remove exactly those
+ * keys and nothing else, so every other byte of every response is still compared with the 0b540a7 baseline; the keys
+ * themselves are asserted by "legacy provenance keys" below.
+ */
+const LEGACY_PROVENANCE_KEYS = ["decidedBy", "versionBinding", "reasonsBinding", "previous"] as const;
+const withoutLegacyProvenanceKeys = (text: string): string => {
+  let o: any;
+  try {
+    o = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!o || o.governance?.family !== "legacy") return text;
+  for (const k of LEGACY_PROVENANCE_KEYS) delete o.governance[k];
+  return JSON.stringify(o);
+};
 
 function runDocument(c: P2Case): Record<string, unknown> {
   const doc: Record<string, unknown> = {
@@ -467,17 +485,17 @@ function assertFlagOn(c: P2Case, on: Observation, b: Baseline): void {
   expect(on.parseOutput).toBe(b.parseOutput + (usable ? 1 : 0) + (builds ? 1 : 0));
 
   if (on.status !== 200) {
-    expect(sha(on.text)).toBe(b.bodySha256);
+    expect(sha(withoutLegacyProvenanceKeys(on.text))).toBe(b.bodySha256);
     expect(a.built).toBe(false);
     return;
   }
   const { base, view } = splitView(on.text);
-  expect(sha(base)).toBe(b.bodySha256);
+  expect(sha(withoutLegacyProvenanceKeys(base))).toBe(b.bodySha256);
   if (!a.built) {
     // Omitted entirely, never `"dsProvenance": null`: the whole body is the baseline body.
     expect(view).toBeNull();
     expect(Object.prototype.hasOwnProperty.call(JSON.parse(on.text), "dsProvenance")).toBe(false);
-    expect(sha(on.text)).toBe(b.bodySha256);
+    expect(sha(withoutLegacyProvenanceKeys(on.text))).toBe(b.bodySha256);
     return;
   }
   expect(view).not.toBeNull();
@@ -553,7 +571,7 @@ run("flag OFF (AC-1): byte-identical to 0b540a7, no added parse, builder never c
     const b = BASELINE.cases[c.id];
     expect(off.status).toBe(b.status);
     expect(off.headers).toBe(b.headers);
-    expect(sha(off.text)).toBe(b.bodySha256);
+    expect(sha(withoutLegacyProvenanceKeys(off.text))).toBe(b.bodySha256);
     expect(off.io).toEqual(b.io);
     expect(sha(off.logs)).toBe(b.logsSha256);
     expect(off.parseGovernance).toBe(b.parseGovernance);
@@ -768,7 +786,7 @@ run("owner ruling A2: the malformed-perModel exception and its limits", () => {
     for (const c of denials) {
       const on = observations.get(c.id)!.on;
       expect([c.id, on.status === 200, on.text.includes("dsProvenance")]).toEqual([c.id, false, false]);
-      expect(sha(on.text)).toBe(BASELINE.cases[c.id].bodySha256);
+      expect(sha(withoutLegacyProvenanceKeys(on.text))).toBe(BASELINE.cases[c.id].bodySha256);
       // P1 denies these callers before it ever reaches the per-model rows, so the A2 exception is unreachable for them.
       expect([c.id, typeof p1.get(c.id)!.status]).toEqual([c.id, "number"]);
       expect([c.id, p1.get(c.id)!.status === 200]).toEqual([c.id, false]);
@@ -807,12 +825,12 @@ run("PR #259 and record states (AC-2, AC-6, AC-7)", () => {
         for (const record of ["malformed_status", "unsupported_version", "non_object", "array"]) {
           const o = observations.get(`${v.key}|${record}|${adaptive}`)!.on;
           expect([v.key, record, o.status]).toEqual([v.key, record, 500]);
-          expect(sha(o.text)).toBe(BASELINE.cases[`${v.key}|${record}|${adaptive}`].bodySha256);
+          expect(sha(withoutLegacyProvenanceKeys(o.text))).toBe(BASELINE.cases[`${v.key}|${record}|${adaptive}`].bodySha256);
         }
         for (const record of ["absent", "null"]) {
           const absent = observations.get(`${v.key}|${record}|${adaptive}`)!.on;
           expect([v.key, record, absent.status]).toEqual([v.key, record, 200]);
-          expect(sha(absent.text)).toBe(BASELINE.cases[`${v.key}|${record}|${adaptive}`].bodySha256);
+          expect(sha(withoutLegacyProvenanceKeys(absent.text))).toBe(BASELINE.cases[`${v.key}|${record}|${adaptive}`].bodySha256);
           expect(absent.text).not.toContain("dsProvenance");
         }
       }
@@ -1006,4 +1024,25 @@ it("the case matrix includes every DS output, every record state and every viewe
   expect(new Set(CASES.map((c) => c.adaptive))).toEqual(new Set(Object.keys(ADAPTIVE)));
   expect(new Set(CASES.map((c) => c.record))).toEqual(new Set(Object.keys(RECORDS)));
   expect(CASES.some((c) => DS_ADAPTIVE.has(c.adaptive) && c.viewer.workspace && oracleA(c).built)).toBe(true);
+});
+
+describe("legacy provenance keys", () => {
+  it("every legacy-family response carries exactly the four legacy provenance keys with closed values, and no other family does", () => {
+    let legacy = 0;
+    for (const c of CASES) {
+      const o = observations.get(c.id);
+      if (!o || o.on.status !== 200) continue;
+      const g = JSON.parse(o.on.text).governance;
+      if (g?.family === "legacy") {
+        legacy++;
+        expect([c.id, ["human", "human_earlier_version", "policy", "none"].includes(g.decidedBy)]).toEqual([c.id, true]);
+        expect([c.id, [null, "current", "not_bound", "not_current"].includes(g.versionBinding)]).toEqual([c.id, true]);
+        expect([c.id, ["current", "earlier_version", "unknown"].includes(g.reasonsBinding)]).toEqual([c.id, true]);
+        expect([c.id, "previous" in g]).toEqual([c.id, true]);
+      } else if (g) {
+        for (const k of LEGACY_PROVENANCE_KEYS) expect([c.id, k in g]).toEqual([c.id, false]);
+      }
+    }
+    expect(legacy).toBeGreaterThan(0);
+  });
 });

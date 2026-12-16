@@ -40,6 +40,7 @@
  * missing run (404 `run_not_found`).
  */
 
+import { regenerateHistoricalExport, exportIntegrityHeaders, type RegeneratedExport } from "@/lib/adaptiveSchema/exportIssuanceIntegrity";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveRequestIdentity } from "@/lib/auth/resolveRequestIdentity";
 import { logIdentityResolutionFailure } from "@/lib/auth/identityResolutionTelemetry";
@@ -188,10 +189,14 @@ export async function GET(req: NextRequest, { params }: { params: { workspaceId:
 
   // 12. render strictly from the frozen record, in its stored format
   let bytes: Buffer;
+  let regenerated: RegeneratedExport;
   const renderStartedAt = Date.now();
   try {
-    const rendered = await renderAdaptiveResearchExport(record);
-    bytes = rendered.bytes;
+    // served as the original only when re-rendering reproduces the issued SHA-256 exactly;
+    // otherwise a new rendition, marked in the file (time + original hash) and in the response. The stored record and
+    // snapshot are never rewritten (lib/adaptiveSchema/exportIssuanceIntegrity.ts).
+    regenerated = await regenerateHistoricalExport(record, renderAdaptiveResearchExport);
+    bytes = regenerated.bytes;
   } catch (err: unknown) {
     logger.error(`${LOG} regeneration failed`, { workspaceId, runId, exportId, errorMessage: err instanceof Error ? err.message : "unknown_error" });
     return errorResponse(500, "regeneration_failed", "Could not regenerate this export. Please try again.");
@@ -235,6 +240,7 @@ export async function GET(req: NextRequest, { params }: { params: { workspaceId:
       "Content-Type": adaptiveExportContentType(record.format),
       "Content-Disposition": `attachment; filename="${fileName}"`,
       "Content-Length": String(bytes.length),
+      ...exportIntegrityHeaders(regenerated),
     },
   });
 }

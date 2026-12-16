@@ -6,10 +6,15 @@
  */
 
 import { REPORT_STATUS_LABELS, ReportStatusKind } from "@/lib/adaptiveSchema/reportStatus";
+import { legacyDecisionLabel } from "@/lib/governance/legacyDecisionLabels";
 
 export type ExportGovernanceStatusDto =
   | { family: "milestone2"; kind: ReportStatusKind | "superseded"; isOwnerOverride: boolean }
-  | { family: "legacy"; status: "approved" | "needs_review" | "blocked" | null };
+  | {
+      family: "legacy";
+      status: "approved" | "needs_review" | "blocked" | null;
+      approval?: { decidedBy: "human" | "human_earlier_version" | "policy" | "none"; versionBinding: "current" | "not_bound" | "not_current" | null };
+    };
 
 export function formatLabel(format: string): string {
   if (format === "pdf") return "PDF";
@@ -30,16 +35,8 @@ export function governanceLabel(status: ExportGovernanceStatusDto): string {
     const label = REPORT_STATUS_LABELS[status.kind];
     return status.isOwnerOverride ? `Owner override — ${label}` : label;
   }
-  switch (status.status) {
-    case "approved":
-      return "Reviewed and approved";
-    case "needs_review":
-      return "Needs review";
-    case "blocked":
-      return "Blocked by policy";
-    default:
-      return "Not yet evaluated";
-  }
+  // the same wording as the PDF/DOCX cover (never human review for an automated or unrecorded basis).
+  return legacyDecisionLabel(status.status ?? null, status.approval?.decidedBy ?? "unrecorded", status.approval?.versionBinding ?? null, "screen").label;
 }
 
 /** Streams a fetched file Response to the browser as a download. */

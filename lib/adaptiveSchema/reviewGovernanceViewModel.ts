@@ -36,6 +36,7 @@
  * `reviewerUserIds` order) in place of the reviewer's real uid.
  */
 
+import type { LegacyDecidedBy, LegacyDecisionProvenance, LegacyDecisionVersionBinding, LegacyPolicyReasonsBinding, PreviousLegacyDecision } from "@/lib/governance/legacyReviewBinding";
 import type { GovernanceRecordV1 } from "./governanceRecord";
 import type { AdaptiveHumanReviewAssignmentV1 } from "../governance/adaptiveHumanReviewAssignment";
 import type { AdaptiveHumanReviewPanelV1, AdaptiveReviewFinalStatus } from "../governance/adaptiveHumanReviewPanel";
@@ -78,6 +79,11 @@ export type ReviewGovernanceViewModel =
       reasons: string[];
       reviewer: { displayName: string } | null;
       reviewedAt: string | null;
+      /** never derived from reviewer visibility: an automated result is "policy" even for a viewer who sees no names. */
+      decidedBy?: LegacyDecidedBy;
+      versionBinding?: LegacyDecisionVersionBinding | null;
+      reasonsBinding?: LegacyPolicyReasonsBinding;
+      previous?: { status: "approved" | "needs_review" | "blocked" | null; reason: string | null; reviewer: { displayName: string } | null; reviewedAt: string | null } | null;
     }
   | {
       family: "milestone2";
@@ -121,6 +127,9 @@ export interface BuildReviewGovernanceViewModelInput {
     reasons: string[];
     reviewedByUid: string | null;
     reviewedAt: string | null;
+    provenance?: LegacyDecisionProvenance;
+    reasonsBinding?: LegacyPolicyReasonsBinding;
+    previous?: PreviousLegacyDecision | null;
   } | null;
   assignment: AdaptiveHumanReviewAssignmentV1 | null;
   panel: AdaptiveHumanReviewPanelV1 | null;
@@ -251,7 +260,20 @@ export async function buildReviewGovernanceViewModel(input: BuildReviewGovernanc
 
   if (legacy) {
     const reviewer = !suppressReviewerIdentity && legacy.reviewedByUid ? { displayName: await resolveDisplayName(legacy.reviewedByUid) } : null;
-    return { family: "legacy", status: legacy.status, reasons: legacy.reasons, reviewer, reviewedAt: legacy.reviewedAt };
+    const prev = legacy.previous ?? null;
+    const previous = prev
+      ? { status: prev.status, reason: prev.reason, reviewedAt: prev.reviewedAt, reviewer: !suppressReviewerIdentity && prev.reviewedByUid ? { displayName: await resolveDisplayName(prev.reviewedByUid) } : null }
+      : null;
+    return {
+      family: "legacy",
+      status: legacy.status,
+      reasons: legacy.reasons,
+      reviewer,
+      reviewedAt: legacy.reviewedAt,
+      ...(legacy.provenance ? { decidedBy: legacy.provenance.decidedBy, versionBinding: legacy.provenance.versionBinding } : {}),
+      ...(legacy.reasonsBinding ? { reasonsBinding: legacy.reasonsBinding } : {}),
+      ...(legacy.provenance ? { previous } : {}),
+    };
   }
 
   return { family: "not_configured" };

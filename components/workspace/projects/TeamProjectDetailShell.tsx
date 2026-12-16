@@ -304,7 +304,7 @@ export default function TeamProjectDetailShell({
                         </span>
                       )}
                     </span>
-                    <GovernanceChip status={item.governanceStatus} />
+                    <GovernanceChip status={item.governanceStatus} versionState={item.governanceVersionState} />
                   </div>
                 </Link>
                 {/* Sibling action slot — NEVER nested inside the row link (the WorkspaceRunCard pattern). */}

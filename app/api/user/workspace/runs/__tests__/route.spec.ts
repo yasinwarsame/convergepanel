@@ -499,6 +499,8 @@ describe("GET /api/user/workspace/runs — DTO shape", () => {
       modelsTotal: 2,
       synthesisConsensusScore: 88,
       governanceStatus: "approved",
+      // a seeded approval with no recorded digest cannot be established for this version.
+      governanceVersionState: "unverified",
     });
   });
 

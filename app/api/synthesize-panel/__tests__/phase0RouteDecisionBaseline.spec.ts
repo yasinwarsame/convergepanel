@@ -142,6 +142,19 @@ function get(runId: string) {
   return GET(new NextRequest(`http://localhost/api/synthesize-panel?runId=${runId}`, { method: "GET" }));
 }
 
+/**
+ * Policy-reasons binding: the evaluation call additively carries `evaluatedContent`, the digest of the run
+ * content its input was read from. Removed here (that key only) so every other field still equals 35933c8; the binding
+ * itself is covered by lib/governance/__tests__/policyReasonsBinding.spec.ts.
+ */
+// Strips ONLY the two revision-reference keys added for version binding (evaluatedContent, evaluatedUpdateTime);
+// every other argument still equals the 35933c8 record.
+const withoutEvaluatedRevisionKeys = (call: any) => {
+  if (!call || typeof call !== "object" || !("evaluatedContent" in call || "evaluatedUpdateTime" in call)) return call;
+  const { evaluatedContent: _e, evaluatedUpdateTime: _u, ...rest } = call;
+  return rest;
+};
+
 it("T-syn-route: every scenario's decision record equals 35933c8 (fresh POST, cached POST seeded with the 35933c8 hash, GET)", async () => {
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -165,7 +178,7 @@ it("T-syn-route: every scenario's decision record equals 35933c8 (fresh POST, ca
       promptDigest: prompts.length ? sha(prompts.join("\n").replace(/req_[a-z0-9-]+/gi, "")) : null,
       summary: doc.synthesisConsensusSummary ?? null,
       policy: doc.policyConsensusSummary ?? null,
-      governanceInput: govCalls[0] ? { consensusScore: govCalls[0]?.input?.consensusScore ?? govCalls[0]?.consensusScore ?? null, evidenceQuality: govCalls[0]?.input?.evidenceQuality ?? govCalls[0]?.evidenceQuality ?? null, raw: govCalls[0] } : null,
+      governanceInput: govCalls[0] ? { consensusScore: govCalls[0]?.input?.consensusScore ?? govCalls[0]?.consensusScore ?? null, evidenceQuality: govCalls[0]?.input?.evidenceQuality ?? govCalls[0]?.evidenceQuality ?? null, raw: withoutEvaluatedRevisionKeys(govCalls[0]) } : null,
       // m-1: COPIES per scenario (the c21 probe stored the shared arrays by reference)
       synthesizeReportRows: synthArgs.map((call) => call.map((r) => ({ ...r }))),
       scoringRows: scoringArgs.map((call) => call.map((r) => ({ ...r }))),

@@ -81,6 +81,9 @@ import { Timestamp } from "firebase-admin/firestore";
 import { GET } from "@/app/api/workspaces/[workspaceId]/runs/[runId]/exports/[exportId]/route";
 import { ROLE_CAPABILITIES } from "@/lib/workspaces/capabilities";
 
+/** regeneration renders the stored record unchanged PLUS an in-memory rendition marker (never persisted). */
+const withRendition = (r: any) => ({ ...r, rendition: { renderedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/), originalFileHash: r?.exportMetadata?.fileHash ?? null } });
+
 const WS = "ws-1";
 const RUN = "run-1";
 const EXP = "exp-3";
@@ -233,9 +236,32 @@ describe("retrieval creates nothing and renders only the frozen record", () => {
   it("no export record/version write, and the renderer receives the exact frozen record object", async () => {
     await download();
     expectNoExportWrites();
-    expect(mockedRender).toHaveBeenCalledTimes(1);
-    expect(mockedRender.mock.calls[0][0]).toBe(record);
+    // first a faithful render of exactly the frozen record; its hash does not reproduce the stored issuance
+    // hash here, so a marked rendition is rendered and served (disclosed in the response).
+    expect(mockedRender).toHaveBeenCalledTimes(2);
+    expect(mockedRender.mock.calls[0][0]).toEqual(record);
+    expect(mockedRender.mock.calls[1][0]).toEqual(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
     expect(mockedGetExport).toHaveBeenCalledWith(RUN, EXP);
+  });
+
+  it("a faithful render that reproduces the stored issuance hash is served as the original, unmarked", async () => {
+    const { createHash } = jest.requireActual("crypto");
+    record = frozenRecord({ exportMetadata: { fileHash: createHash("sha256").update(BYTES).digest("hex") } });
+    const r = await download();
+    expect(r.status).toBe(200);
+    expect(mockedRender).toHaveBeenCalledTimes(1);
+    expect(mockedRender.mock.calls[0][0]).toEqual(record);
+    expect(r.headers.get("x-export-integrity")).toBe("original_reproduced");
+    expect(r.headers.get("x-export-original-sha256")).toBe(r.headers.get("x-export-served-sha256"));
+  });
+
+  it("a mismatch is disclosed as a new rendition with its own hash; the issuance hash is reported unchanged", async () => {
+    const r = await download();
+    expect(r.headers.get("x-export-integrity")).toBe("new_rendition");
+    expect(r.headers.get("x-export-original-sha256")).toBe("f".repeat(64));
+    expect(r.headers.get("x-export-served-sha256")).not.toBe("f".repeat(64));
+    expectNoExportWrites();
   });
 
   it("the run document is read only for its binding, and current run content never reaches the output", async () => {
@@ -371,8 +397,12 @@ describe("Step 6.2b — historical download reproduces the FROZEN provenance", (
     record = frozenRecord({ reportSnapshot: { question: "FROZEN-QUESTION", runProvenance: FROZEN } });
     const r = await download();
     expect(r.status).toBe(200);
-    expect(mockedRender.mock.calls[0][0]).toBe(record);
-    expect((mockedRender.mock.calls[0][0] as { reportSnapshot: { runProvenance: unknown } }).reportSnapshot.runProvenance).toEqual(FROZEN);
-    expect(JSON.stringify(mockedRender.mock.calls[0][0])).not.toMatch(/CURRENT-PROVIDER|CURRENT-MODEL|"policyVersion":99/);
+    expect(mockedRender.mock.calls[0][0]).toEqual(record);
+    expect(mockedRender.mock.calls[1][0]).toEqual(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
+    for (const call of mockedRender.mock.calls) {
+      expect((call[0] as { reportSnapshot: { runProvenance: unknown } }).reportSnapshot.runProvenance).toEqual(FROZEN);
+      expect(JSON.stringify(call[0])).not.toMatch(/CURRENT-PROVIDER|CURRENT-MODEL|"policyVersion":99/);
+    }
   });
 });

@@ -67,7 +67,7 @@ it("renders exact counts with their denominators, per family, with exclusions di
   const r = await mount(createElement(WorkspaceGovernanceSummary, { workspaceId: W }));
   const research = textOf(byTestId(r, "governance-family-research")[0]);
   expect(research).toContain("Research — 2 completed");
-  expect(research).toContain("Cleared by automated check: 1 of 2");
+  expect(research).toContain("Cleared by automated check — report version not verified: 1 of 2" /* research family */);
   expect(research).toContain("Not recorded (replaced by a human decision): 1 of 2");
   expect(research).toContain("Not yet complete (not counted above): 1");
   expect(research).toContain("Excluded for Project integrity: 1");
@@ -79,8 +79,8 @@ it("renders exact counts with their denominators, per family, with exclusions di
 it("keeps human decisions under their own heading, apart from automated outcomes", async () => {
   const research = textOf(byTestId(await mount(createElement(WorkspaceGovernanceSummary, { workspaceId: W })), "governance-family-research")[0]);
   const [automatedPart, humanPart] = research.split("Human decisions");
-  expect(humanPart).toContain("Approved: 1");
-  expect(automatedPart).not.toContain("Approved: 1");
+  expect(humanPart).toContain("Approval recorded — report version not verified: 1" /* research family */);
+  expect(automatedPart).not.toContain("Approval recorded — report version not verified: 1" /* research family */);
 });
 
 it("is read-only and shows no score, tier or percentage", async () => {

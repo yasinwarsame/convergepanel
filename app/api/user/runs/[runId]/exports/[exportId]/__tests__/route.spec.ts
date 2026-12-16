@@ -62,6 +62,9 @@ jest.mock("@/lib/logger", () => ({
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/user/runs/[runId]/exports/[exportId]/route";
 
+/** regeneration renders the stored record unchanged PLUS an in-memory rendition marker (never persisted). */
+const withRendition = (r: any) => ({ ...r, rendition: { renderedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/), originalFileHash: r?.exportMetadata?.fileHash ?? null } });
+
 const UID = "user-1";
 const RUN_ID = "run-1";
 const EXPORT_ID = "exp-1";
@@ -222,7 +225,8 @@ describe("GET /api/user/runs/[runId]/exports/[exportId] — core Phase 2 invaria
     // Exactly one run read (ownership) — renderAdaptiveResearchExport is
     // called with the frozen record, never anything derived from a second
     // run lookup.
-    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(record);
+    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
   });
 
   it("regenerates successfully and streams the PDF bytes with correct headers", async () => {
@@ -261,7 +265,8 @@ describe("GET /api/user/runs/[runId]/exports/[exportId] — schema family covera
       kind: "approved",
       isOwnerOverride: false,
     });
-    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(record);
+    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
   });
 });
 
@@ -307,7 +312,8 @@ describe("GET /api/user/runs/[runId]/exports/[exportId] — format-specific rege
     const record = buildRecord({ format: "pdf" });
     mockedGetAdaptiveExportRecord.mockResolvedValue({ ok: true, record });
     await callRoute();
-    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(record);
+    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
     expect((mockedRenderAdaptiveResearchExport.mock.calls[0][0] as any).format).toBe("pdf");
   });
 
@@ -320,7 +326,8 @@ describe("GET /api/user/runs/[runId]/exports/[exportId] — format-specific rege
     // structural: renderAdaptiveResearchExport is called with the exact
     // frozen record object (format included), never a derived/mutated copy.
     await callRoute();
-    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(record);
+    expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledWith(withRendition(record));
+    expect(record).not.toHaveProperty("rendition");
   });
 });
 
@@ -368,7 +375,8 @@ describe("Step 6.2b — Personal historical download reproduces the FROZEN prove
     const res = await callRoute();
     expect(res.status).toBe(200);
     expect(mockedRenderAdaptiveResearchExport).toHaveBeenCalledTimes(1);
-    expect(mockedRenderAdaptiveResearchExport.mock.calls[0][0]).toBe(frozen);
+    expect(mockedRenderAdaptiveResearchExport.mock.calls[0][0]).toEqual(withRendition(frozen));
+    expect(frozen).not.toHaveProperty("rendition");
     expect(JSON.stringify(mockedRenderAdaptiveResearchExport.mock.calls[0][0])).not.toMatch(/CURRENT-PROVIDER|CURRENT-MODEL|"policyVersion":99/);
   });
 });

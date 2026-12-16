@@ -102,6 +102,8 @@ const addressedDoc = () => ({
     question: "q",
     governanceStatus: "needs_review",
     createdAt: { toMillis: () => NOW },
+    status: "complete",
+    synthesizedStructuredReport: { executiveSummary: "r" },
   }),
 });
 
@@ -143,7 +145,9 @@ function makeQuery(collection: string) {
   };
   q.count = () => ({ get: async () => ({ data: () => ({ count: 0 }) }) });
   q.add = (...a: unknown[]) => reviewUpdate(...(a as []));
-  q.doc = () => ({
+  q.doc = (docId?: string) => ({
+    // The full-document read of a listed research row (queue review-content binding) resolves to that row's own document.
+    __ref: { collection, id: docId },
     // users/{owner}: the owner's own record names this reviewer (roadmap 4.2a —
     // the decision transaction re-validates the assignment there).
     get: async () => (collection === "users" ? { exists: true, data: () => ({ governanceReviewerUid: VIEWER_UID }) } : addressedDoc()),
@@ -161,7 +165,15 @@ jest.mock("@/lib/firebase/admin", () => ({
     // Roadmap 4.3a: the audit list classifies each run-backed event's parent in
     // one batched read. Every parent here is the addressed legacy run.
     getAll: async (...args: unknown[]) =>
-      args.filter((a) => a && typeof (a as { get?: unknown }).get === "function").map(() => addressedDoc()),
+      args.filter((a) => a && typeof (a as { get?: unknown }).get === "function").map((a) => {
+        const ref = (a as { __ref?: { collection: string; id?: string } }).__ref;
+        const listedOwner = ref?.collection === "runs" && ref.id?.startsWith("runs-") ? ref.id.slice("runs-".length) : null;
+        if (listedOwner) {
+          const listed = seedDoc("runs", listedOwner);
+          return { exists: true, id: listed.id, data: listed.data };
+        }
+        return addressedDoc();
+      }),
     runTransaction: async (fn: (txn: unknown) => Promise<unknown>) =>
       fn({ get: (ref: any) => ref.get(), set: (ref: any, data: unknown, opts?: unknown) => ref.set(data, opts) }),
   },
@@ -184,6 +196,12 @@ jest.mock("@/lib/governance/authCheck", () => ({
 jest.mock("@/lib/governance/auditLog", () => ({ writeAuditEvent: (...a: unknown[]) => auditWrite(...(a as [])) }));
 
 import { NextRequest } from "next/server";
+import { legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
+/** The reference the queue would have shown for a stored research run (well-formed even when absent). */
+function shownContentOf(doc: Record<string, unknown> | undefined): Record<string, unknown> {
+  return { reviewedContent: doc ? legacyReviewedContent(doc) : { profile: "rrc-v1/legacy-review", algorithm: "sha256", digest: "f".repeat(64) } };
+}
+
 
 const SCOPED = { ok: true, visibleUserIds: [OWNER_A], isSupportAdmin: false, queueScope: "assigners" };
 const EMPTY = { ok: true, visibleUserIds: [] as string[], isSupportAdmin: false, queueScope: "no_assigners" };
@@ -245,7 +263,7 @@ describe.each(COLLECTIONS)("governance REVIEW route (WRITE) — collection=%s", 
     return POST(new NextRequest("http://localhost/api/governance/review", {
       method: "POST",
       headers: { authorization: "Bearer t", "content-type": "application/json" },
-      body: JSON.stringify({ runId: "run-1", collection, action: "approved", comment: "ok" }),
+      body: JSON.stringify({ runId: "run-1", collection, action: "approved", comment: "ok", ...(collection === "runs" ? shownContentOf(addressedDoc().data()) : {}) }),
     }));
   };
 

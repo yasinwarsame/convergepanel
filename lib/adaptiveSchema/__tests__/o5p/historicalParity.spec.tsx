@@ -14,6 +14,8 @@
  * The oracle is chosen by the effective timezone; any other timezone fails: run with TZ=UTC.
  */
 
+// Historical renderings (no recorded decision basis) keep the wording they were issued with, so they are
+// compared with the Production-origin oracles as is (no label mock).
 jest.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ user: { uid: "u1" }, authReady: true }) }));
 jest.mock("@react-pdf/renderer", () => ({ Document: "DOCUMENT", Page: "PAGE", View: "VIEW", Text: "TEXT", Link: "LINK", Image: "IMAGE", StyleSheet: { create: (s: unknown) => s }, Font: { register: () => undefined }, renderToBuffer: jest.fn() }));
 

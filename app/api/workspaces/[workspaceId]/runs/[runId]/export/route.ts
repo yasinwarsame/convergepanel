@@ -148,6 +148,7 @@ import { getProject } from "@/lib/firestore/projects";
 import { parsePersistedAdaptiveOutput, parsePersistedLegacyAdaptiveOutput } from "@/lib/adaptiveSchema/persistedOutput";
 import { parseGovernanceRecord } from "@/lib/adaptiveSchema/governanceRecordParser";
 import { buildExportSnapshot } from "@/lib/adaptiveSchema/exportSnapshot";
+import { legacyDecisionProvenance, legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 import { canExportWorkspaceAdaptiveResearch } from "@/lib/adaptiveSchema/exportAuthorization";
 import { resolveExportGeneratedBy } from "@/lib/adaptiveSchema/exportGeneratedBy";
 import { getEffectiveEntitlements } from "@/lib/admin/entitlements";
@@ -346,6 +347,7 @@ export async function POST(req: NextRequest, { params }: { params: { workspaceId
         output: parsedLegacy.output,
         governanceStatus: legacyStatus === "approved" || legacyStatus === "needs_review" || legacyStatus === "blocked" ? legacyStatus : null,
         governanceMeta: data.governanceMeta,
+        approval: legacyDecisionProvenance(data),
       },
     });
     schemaId = parsedLegacy.output.schemaId;
@@ -403,6 +405,8 @@ export async function POST(req: NextRequest, { params }: { params: { workspaceId
     schemaFamily,
     schemaVersion: 1,
     createdAt: nowIso,
+    // the report version this export shows (rrc-v1 content digest of the run read above).
+    reportContentAtExport: legacyReviewedContent(data),
     // The ACTING caller, never the run's owner — Workspace authority is not
     // ownership, and E2 must be able to reconstruct who exported.
     createdBy: uid,

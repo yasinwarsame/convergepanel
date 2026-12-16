@@ -213,6 +213,8 @@ const REPO_AUTHORITY_ALLOW: Record<string, { allowed: string[]; reason: string }
  * ------------------------------------------------------------------------- */
 const OTHER_CLASSIFIED: Record<string, string> = {
   "GET /api/user/usage": "presentation only: emits the legacy role label from resolveVerifiedAdminScopes; authorizes nothing",
+  "GET /api/synthesize-panel": "owner-scoped cache read; never calls the guard (shares the route file with POST)",
+  "POST /api/synthesize-panel": "owner-scoped synthesis; requirePrivilegedAccess(SYSTEM_ADMIN) is consulted only to honour forceRegenerate (replacing stored report content); denial falls back to the regular owner path",
 };
 function touchesAuthority(src: string): boolean {
   const code = stripComments(src);
@@ -331,7 +333,7 @@ describe("S2-b guard pin", () => {
 
   it("APP/API-WIDE: discovery walks all of app/api and sees the known authority routes (positive control)", () => {
     const files = new Set(authorityRouteHandlers().map((h) => h.file));
-    expect(files).toEqual(new Set([...ADMIN_FILES, ...GOV_FILES, "app/api/user/usage/route.ts"]));
+    expect(files).toEqual(new Set([...ADMIN_FILES, ...GOV_FILES, "app/api/user/usage/route.ts", "app/api/synthesize-panel/route.ts"]));
     expect(touchesAuthority('import { resolveGovernanceRequestUser } from "@/lib/governance/authCheck";')).toBe(true);
     expect(touchesAuthority('import { requirePrivilegedAccess } from "@/lib/admin/privilegedAccess";')).toBe(true);
     expect(touchesAuthority("if (decoded.admin === true) {}")).toBe(true);

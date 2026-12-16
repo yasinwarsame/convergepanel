@@ -33,6 +33,7 @@ import { isResearchWriteRefusedError, runResearchWrite } from "@/lib/firestore/r
 import { sanitizeForFirestore } from "@/lib/firestore/sanitizeForFirestore";
 import { validateRunWorkspaceAssociation } from "@/lib/workspaces/runWorkspaceIntegrity";
 import { logger } from "@/lib/logger";
+import { bindLegacyReviewFields, checkReviewedContentClaim, isLegacyReviewedContent, legacyDecisionEligibility, legacyPolicyReasonsBinding, legacyDecisionVersionState, legacyReviewedContent } from "@/lib/governance/legacyReviewBinding";
 import { deleteResearchRun, getUnfinishedResearchDeletion, REDACTED_ADMIN_AUDIT_QUESTION } from "@/lib/firestore/researchDeletion";
 
 export const runtime = "nodejs";
@@ -110,7 +111,9 @@ export async function GET(
     }
   }
 
-  return NextResponse.json({ ok: true, data: docData, collection, runId });
+  // Research runs: the server-computed reference of exactly the content returned here. An override must submit it; the
+  // override is refused if the run changed after the administrator loaded it.
+  return NextResponse.json({ ok: true, data: docData, collection, runId, ...(collection === "runs" ? { reviewContent: legacyReviewedContent(docData), reasonsBinding: legacyPolicyReasonsBinding(docData), governanceVersionState: legacyDecisionVersionState(docData) } : {}) });
 }
 
 export async function PATCH(
@@ -129,6 +132,8 @@ export async function PATCH(
     status?: string;
     comment?: string;
     collection?: string;
+    /** Research runs: the content reference returned by GET with the run the administrator loaded. Only compared. */
+    reviewedContent?: unknown;
   };
   try {
     body = await request.json();
@@ -146,6 +151,9 @@ export async function PATCH(
   const status = body.status;
   if (status !== "approved" && status !== "needs_review" && status !== "blocked") {
     return NextResponse.json({ ok: false, error: "Invalid status" }, { status: 400 });
+  }
+  if (collection === "runs" && !isLegacyReviewedContent(body.reviewedContent)) {
+    return NextResponse.json({ ok: false, error: "Open the run's details before overriding (content reference required)." }, { status: 400 });
   }
   const comment =
     typeof body.comment === "string" && body.comment.trim()
@@ -184,15 +192,36 @@ export async function PATCH(
     // as read inside it. A deleted or deleting run is Not found. The audit row (question, comment) is then written in its
     // own guarded transaction, best-effort exactly like writeAuditEvent.
     const db = adminDb;
-    let prev: Record<string, unknown>;
+    let prev: Record<string, unknown> | { refused: "not_reviewable" | "own_run" | "content_changed" | "content_unverifiable" };
     try {
       prev = await runResearchWrite(db, runId, (tx, run) => {
-        tx.set(ref, statusPatch(), { merge: true });
-        return run.data() as Record<string, unknown>;
+        const current = (run.data() ?? {}) as Record<string, unknown>;
+        // Only a settled legacy report takes a legacy decision (lib/governance/legacyReviewBinding.ts).
+        if (!legacyDecisionEligibility(current).ok) return { refused: "not_reviewable" as const };
+        // An administrator never decides on their own run (an owner may not lift a block by any route).
+        if (String(current.userId ?? current.uid ?? "") === auth.uid) return { refused: "own_run" as const };
+        // The override applies only to the content the administrator loaded; a later version is never substituted.
+        const shown = checkReviewedContentClaim(current, body.reviewedContent);
+        if (!shown.ok) return { refused: shown.reason === "content_changed" ? ("content_changed" as const) : ("content_unverifiable" as const) };
+        // The override records the exact content it was made on (and closes a pending supersession).
+        tx.set(ref, { ...statusPatch(), ...bindLegacyReviewFields(current), governanceReviewedContent: shown.content }, { merge: true });
+        return current;
       });
     } catch (err) {
       if (isResearchWriteRefusedError(err)) return NextResponse.json({ ok: false, error: "Not found" }, { status: 404 });
       throw err;
+    }
+    if (typeof (prev as { refused?: unknown }).refused === "string") {
+      const refused = (prev as { refused: string }).refused;
+      const message =
+        refused === "own_run"
+          ? "Administrators cannot override governance on their own runs."
+          : refused === "content_changed"
+            ? "This report changed after you loaded it. Reload it and review the current version."
+            : refused === "content_unverifiable"
+              ? "This report's content could not be verified."
+              : "This report is not ready for review, or uses a different review process.";
+      return NextResponse.json({ ok: false, error: message, code: refused }, { status: refused === "own_run" ? 403 : 409 });
     }
     await writeGuardedGovernanceAuditRow(db, runId, overrideAudit(prev, auth.email));
     return NextResponse.json({ ok: true, runId, collection, governanceStatus: status });

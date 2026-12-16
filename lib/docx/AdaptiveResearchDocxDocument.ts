@@ -62,6 +62,7 @@ import {
   formatExportTimestamp,
   formatNestedFieldValue,
   governanceStatusDisplay,
+  exportRenditionRows,
   GovernanceDisplayTone,
 } from "@/lib/adaptiveSchema/exportContentDerivation";
 import { LEGACY_FROZEN_RECEIPT_NOTICE, receiptHasLegacyUserProvidedCriteria } from "@/lib/adaptiveSchema/criterionProvenance";
@@ -165,6 +166,7 @@ function coverSection(record: AdaptiveResearchExportV1): (Paragraph | Table)[] {
     ...fieldGrid([
       ["Report generated", formatExportTimestamp(snapshot.reportGeneratedAt)],
       ["Export generated", formatExportTimestamp(record.createdAt)],
+      ...exportRenditionRows(record),
       ["Report version", `v${record.reportVersion}`],
       ["Export ID", record.exportId],
       // Export Generator Provenance — absent (never fabricated) for any

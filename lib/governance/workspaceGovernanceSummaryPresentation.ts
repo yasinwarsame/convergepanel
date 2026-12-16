@@ -46,6 +46,28 @@ export const HUMAN_DECISION_LABELS: Record<string, string> = {
   __other_recorded__: "Unrecognized status",
 };
 
+/**
+ * Workspace approval counts. These counts come from Firestore count() aggregations, which
+ * cannot establish whether each research report's approval covers its current version (that needs each run's content
+ * binding). So no research count is presented as an approval of current reports: approvals are shown as RECORDED, with
+ * the report version not verified. Claim and video records are single-version records and keep their labels.
+ */
+const VERSION_UNVERIFIED_FAMILIES: ReadonlySet<Family> = new Set<Family>(["research", "research_adaptive"]);
+const VERSION_UNVERIFIED_OUTCOME_LABELS: Partial<Record<NormalizedOutcome, string>> = {
+  cleared: "Cleared by automated check — report version not verified",
+};
+const VERSION_UNVERIFIED_HUMAN_LABELS: Record<string, string> = {
+  approved: "Approval recorded — report version not verified",
+  approved_with_conditions: "Approval with conditions recorded — report version not verified",
+};
+function outcomeLabel(family: Family, outcome: NormalizedOutcome): string {
+  return (VERSION_UNVERIFIED_FAMILIES.has(family) && VERSION_UNVERIFIED_OUTCOME_LABELS[outcome]) || OUTCOME_LABELS[outcome];
+}
+function humanLabel(family: Family, decision: string): string {
+  if (VERSION_UNVERIFIED_FAMILIES.has(family) && VERSION_UNVERIFIED_HUMAN_LABELS[decision]) return VERSION_UNVERIFIED_HUMAN_LABELS[decision];
+  return HUMAN_DECISION_LABELS[decision] ?? decision;
+}
+
 export const OUTCOME_ORDER: NormalizedOutcome[] = ["cleared", "needs_attention", "blocked", "not_evaluated", "error", "not_recorded", "unmapped"];
 export const FAMILY_ORDER: Family[] = ["research", "research_adaptive", "claim_verification", "video_verification"];
 
@@ -95,14 +117,14 @@ export function presentFamilies(summary: WorkspaceGovernanceSummary): FamilyPres
       .filter((r) => r.axis === "automated" && r.normalizedOutcome)
       .map((r) => ({
         outcome: r.normalizedOutcome as NormalizedOutcome,
-        label: OUTCOME_LABELS[r.normalizedOutcome as NormalizedOutcome],
+        label: outcomeLabel(family, r.normalizedOutcome as NormalizedOutcome),
         ...(r.subReason ? { detail: SUB_REASON_LABELS[r.subReason] } : {}),
         count: r.count,
       }))
       .sort((a, b) => OUTCOME_ORDER.indexOf(a.outcome) - OUTCOME_ORDER.indexOf(b.outcome));
     const human = rows
       .filter((r) => r.axis === "human" && r.humanDecision)
-      .map((r) => ({ label: HUMAN_DECISION_LABELS[r.humanDecision as string] ?? (r.humanDecision as string), count: r.count }));
+      .map((r) => ({ label: humanLabel(family, r.humanDecision as string), count: r.count }));
     const sumAnomaly = (kind: string) => summary.anomalies.filter((a) => a.kind === kind && a.family === family).reduce((a, x) => a + x.count, 0);
     return [
       {
@@ -136,7 +158,10 @@ export function rollupAutomatedOutcomes(summary: WorkspaceGovernanceSummary): {
       family,
       count: summary.rows.filter((r) => r.axis === "automated" && r.family === family && r.normalizedOutcome === outcome).reduce((a, r) => a + r.count, 0),
     })).filter((x) => x.count > 0);
-    return { outcome, label: OUTCOME_LABELS[outcome], count: byFamily.reduce((a, x) => a + x.count, 0), byFamily };
+    // A bucket that includes research families is labelled as not version-verified (never a plain "cleared" approval).
+    const mixesUnverified = byFamily.some((x) => VERSION_UNVERIFIED_FAMILIES.has(x.family) && VERSION_UNVERIFIED_OUTCOME_LABELS[outcome] !== undefined);
+    const label = mixesUnverified ? `${OUTCOME_LABELS[outcome]} (research: report version not verified)` : OUTCOME_LABELS[outcome];
+    return { outcome, label, count: byFamily.reduce((a, x) => a + x.count, 0), byFamily };
   });
   return { denominator, buckets };
 }
