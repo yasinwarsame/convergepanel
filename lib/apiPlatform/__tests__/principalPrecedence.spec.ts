@@ -11,7 +11,7 @@ import path from "node:path";
 import { mintApiKey, type KeyMode, type PepperSet } from "@/lib/apiPlatform/keys";
 import { requireApiPrincipal, type PrincipalDeps, type PrincipalDecision } from "@/lib/apiPlatform/principal";
 import { newAppId, newOrgId } from "@/lib/apiPlatform/ids";
-import { MIN_PLAUSIBLE_EPOCH_MS, type ApiScope } from "@/lib/apiPlatform/types";
+import { MAX_PLAUSIBLE_EPOCH_MS, MIN_PLAUSIBLE_EPOCH_MS, type ApiScope } from "@/lib/apiPlatform/types";
 import * as secrets from "@/lib/apiPlatform/secrets.server";
 
 const NOW = 1_800_000_000_000;
@@ -131,6 +131,25 @@ describe("§4.3 precedence: the first matching row wins", () => {
     expect(code(await run(at, at.headers()))).toBe("ok");
     const below = world({ now: () => MIN_PLAUSIBLE_EPOCH_MS - 1 });
     expect(code(await run(below, below.headers()))).toBe("api_unavailable");
+  });
+
+  it("clock ceiling: MAX_PLAUSIBLE_EPOCH_MS authenticates; one above and a microsecond clock are api_unavailable", async () => {
+    const at = world({ now: () => MAX_PLAUSIBLE_EPOCH_MS });
+    expect(code(await run(at, at.headers()))).toBe("ok");
+    for (const bad of [MAX_PLAUSIBLE_EPOCH_MS + 1, NOW * 1000]) {
+      const w = world({ now: () => bad });
+      expect(code(await run(w, w.headers()))).toBe("api_unavailable");
+      expect(w.storeReads()).toEqual([]);
+    }
+  });
+
+  it("no cache: suspension takes effect on the next call, and so does reactivation", async () => {
+    const w = world();
+    expect(code(await run(w, w.headers()))).toBe("ok");
+    w.org.status = "suspended";
+    expect(code(await run(w, w.headers()))).toBe("org_suspended");
+    w.org.status = "active";
+    expect(code(await run(w, w.headers()))).toBe("ok");
   });
 });
 

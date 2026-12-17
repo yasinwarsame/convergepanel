@@ -16,10 +16,16 @@ export type ApiScope = (typeof API_SCOPES)[number];
 
 /** 2001-09-09 in epoch MILLISECONDS. Any smaller value is a seconds clock or garbage, never a real ms time. */
 export const MIN_PLAUSIBLE_EPOCH_MS = 1_000_000_000_000;
+/** Year 5138 in epoch MILLISECONDS. Any larger value is a microsecond (or finer) clock, never a real ms time. */
+export const MAX_PLAUSIBLE_EPOCH_MS = 99_999_999_999_999;
 
-/** The API platform's clocks (principal `now()`, store `ctx.now`) are epoch milliseconds, safe integers, at or after the floor. */
+/**
+ * The API platform's clocks (principal `now()`, store `ctx.now`) are epoch milliseconds: safe integers within
+ * [MIN, MAX]. A seconds clock would make expired keys look valid; a microsecond clock would make a rotated key's
+ * overlap expiry effectively unbounded. Both are refused.
+ */
 export const isPlausibleEpochMs = (now: unknown): now is number =>
-  typeof now === "number" && Number.isSafeInteger(now) && now >= MIN_PLAUSIBLE_EPOCH_MS;
+  typeof now === "number" && Number.isSafeInteger(now) && now >= MIN_PLAUSIBLE_EPOCH_MS && now <= MAX_PLAUSIBLE_EPOCH_MS;
 
 /** Default scopes for a new key (PRD §7.3). `verifications:delete` and `model_responses:read` are never default. */
 export const DEFAULT_KEY_SCOPES: readonly ApiScope[] = Object.freeze(["verifications:write", "verifications:read", "models:read"]);

@@ -4,7 +4,8 @@
  * it never consults Firebase Auth, custom claims, ADMIN_EMAILS or any administrator tier, and no
  * administrator module is reachable from it (pinned by apiPrincipalBoundary.spec.ts).
  *
- * Order of checks (PRD §7.2): parse → peppers → key lookup → hash (+ hashVersion) → revoked / expired / mode →
+ * Order of checks (PRD §7.2; tenancy-and-auth.md §4.3): peppers + clock (row 1, owner decision D-B) → parse → key lookup →
+ * hash (+ hashVersion) → revoked / expired / mode →
  * org + app → then the only two 403s that reveal nothing new to the key holder (org_suspended,
  * live_key_requires_plan) → scope. Every key failure is the same `invalid_api_key`.
  * Cookies are ignored entirely.

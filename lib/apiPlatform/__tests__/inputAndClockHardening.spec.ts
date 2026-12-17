@@ -11,7 +11,7 @@
 import { randomBytes } from "node:crypto";
 import { computeKeyHash, keyHashMatches, mintApiKey, parseApiKey, type PepperSet } from "@/lib/apiPlatform/keys";
 import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
-import { MIN_PLAUSIBLE_EPOCH_MS } from "@/lib/apiPlatform/types";
+import { MAX_PLAUSIBLE_EPOCH_MS, MIN_PLAUSIBLE_EPOCH_MS } from "@/lib/apiPlatform/types";
 import { authorizeOrgManagement, MAX_PLAUSIBLE_EPOCH_SECONDS, MIN_PLAUSIBLE_EPOCH_SECONDS, type ManagementDeps } from "@/lib/apiPlatform/management";
 import { computeApiOrgMembershipId } from "@/lib/apiPlatform/tenantPaths";
 import { createApiKey, createApplication, createOrganization, revokeApiKey, rotateApiKey, type StoreContext } from "@/lib/apiPlatform/store";
@@ -140,7 +140,7 @@ describe("store: ctx.now must be epoch milliseconds", () => {
     return { db, ctx, orgId: o.value.orgId, appId: a.value.appId, keyId: k.value.keyId };
   }
 
-  const BAD = [["NaN", Number.NaN], ["seconds", NOW / 1000], ["fractional", NOW + 0.5], ["one below the floor", MIN_PLAUSIBLE_EPOCH_MS - 1]] as const;
+  const BAD = [["NaN", Number.NaN], ["seconds", NOW / 1000], ["fractional", NOW + 0.5], ["one below the floor", MIN_PLAUSIBLE_EPOCH_MS - 1], ["microseconds", NOW * 1000], ["one above the ceiling", MAX_PLAUSIBLE_EPOCH_MS + 1]] as const;
 
   it.each(BAD)("%s: every mutation is refused as clock_unavailable (server fault, not caller input) and writes nothing", async (_label, bad) => {
     const s = await seeded();
@@ -157,6 +157,7 @@ describe("store: ctx.now must be epoch milliseconds", () => {
     const s = await seeded();
     expect((await createOrganization(s.ctx(NOW), { name: "Other" })).ok).toBe(true);
     expect((await createOrganization(s.ctx(MIN_PLAUSIBLE_EPOCH_MS), { name: "Floor" })).ok).toBe(true);
+    expect((await createOrganization(s.ctx(MAX_PLAUSIBLE_EPOCH_MS), { name: "Ceiling" })).ok).toBe(true);
     expect((await rotateApiKey(s.ctx(NOW), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId, overlapSeconds: 60 }, peppers)).ok).toBe(true);
   });
 });
