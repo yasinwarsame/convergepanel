@@ -3,12 +3,17 @@
  * - exported key helpers refuse non-string and hand-built inputs instead of coercing them;
  * - the principal refuses malformed stored tenant ids before any org/app read;
  * - the principal and the store refuse a clock that is not epoch milliseconds (a seconds clock would
- *   otherwise make every expired key valid).
+ *   otherwise make every expired key valid); the store reports it as a server fault (clock_unavailable);
+ * - management authorization refuses a clock that is not epoch seconds;
+ * - createApiKey refuses an expiresAt that is not a safe integer.
  * Each case is written to fail if the guard it pins is removed.
  */
 import { randomBytes } from "node:crypto";
 import { computeKeyHash, keyHashMatches, mintApiKey, parseApiKey, type PepperSet } from "@/lib/apiPlatform/keys";
-import { requireApiPrincipal, MIN_PLAUSIBLE_EPOCH_MS, type PrincipalDeps } from "@/lib/apiPlatform/principal";
+import { requireApiPrincipal, type PrincipalDeps } from "@/lib/apiPlatform/principal";
+import { MIN_PLAUSIBLE_EPOCH_MS } from "@/lib/apiPlatform/types";
+import { authorizeOrgManagement, MAX_PLAUSIBLE_EPOCH_SECONDS, MIN_PLAUSIBLE_EPOCH_SECONDS, type ManagementDeps } from "@/lib/apiPlatform/management";
+import { computeApiOrgMembershipId } from "@/lib/apiPlatform/tenantPaths";
 import { createApiKey, createApplication, createOrganization, revokeApiKey, rotateApiKey, type StoreContext } from "@/lib/apiPlatform/store";
 import { FakeFirestore } from "@/lib/apiPlatform/__tests__/helpers/fakeFirestore";
 import { newAppId, newOrgId } from "@/lib/apiPlatform/ids";
@@ -135,22 +140,66 @@ describe("store: ctx.now must be epoch milliseconds", () => {
     return { db, ctx, orgId: o.value.orgId, appId: a.value.appId, keyId: k.value.keyId };
   }
 
-  const BAD = [["NaN", Number.NaN], ["seconds", NOW / 1000], ["fractional", NOW + 0.5]] as const;
+  const BAD = [["NaN", Number.NaN], ["seconds", NOW / 1000], ["fractional", NOW + 0.5], ["one below the floor", MIN_PLAUSIBLE_EPOCH_MS - 1]] as const;
 
-  it.each(BAD)("%s: every mutation is refused as invalid_input and writes nothing", async (_label, bad) => {
+  it.each(BAD)("%s: every mutation is refused as clock_unavailable (server fault, not caller input) and writes nothing", async (_label, bad) => {
     const s = await seeded();
     const before = JSON.stringify([...s.db.docs.entries()]);
-    expect(await createOrganization(s.ctx(bad), { name: "Other" })).toEqual({ ok: false, reason: "invalid_input" });
-    expect(await createApplication(s.ctx(bad), { orgId: s.orgId, name: "Other" })).toEqual({ ok: false, reason: "invalid_input" });
-    expect(await createApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, appId: s.appId, mode: "test" }, peppers)).toEqual({ ok: false, reason: "invalid_input" });
-    expect(await revokeApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId })).toEqual({ ok: false, reason: "invalid_input" });
-    expect(await rotateApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId, overlapSeconds: 60 }, peppers)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(await createOrganization(s.ctx(bad), { name: "Other" })).toEqual({ ok: false, reason: "clock_unavailable" });
+    expect(await createApplication(s.ctx(bad), { orgId: s.orgId, name: "Other" })).toEqual({ ok: false, reason: "clock_unavailable" });
+    expect(await createApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, appId: s.appId, mode: "test" }, peppers)).toEqual({ ok: false, reason: "clock_unavailable" });
+    expect(await revokeApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId })).toEqual({ ok: false, reason: "clock_unavailable" });
+    expect(await rotateApiKey(s.ctx(bad), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId, overlapSeconds: 60 }, peppers)).toEqual({ ok: false, reason: "clock_unavailable" });
     expect(JSON.stringify([...s.db.docs.entries()])).toBe(before);
   });
 
-  it("control: the same calls succeed with a millisecond clock", async () => {
+  it("control: the same calls succeed with a millisecond clock, including exactly at the floor", async () => {
     const s = await seeded();
     expect((await createOrganization(s.ctx(NOW), { name: "Other" })).ok).toBe(true);
+    expect((await createOrganization(s.ctx(MIN_PLAUSIBLE_EPOCH_MS), { name: "Floor" })).ok).toBe(true);
     expect((await rotateApiKey(s.ctx(NOW), { actorRole: "owner", orgId: s.orgId, keyId: s.keyId, overlapSeconds: 60 }, peppers)).ok).toBe(true);
+  });
+});
+
+describe("createApiKey: expiresAt must be a safe-integer millisecond timestamp in the future", () => {
+  it.each([["1e300", 1e300], ["2^53", 2 ** 53], ["fractional", NOW + 1000.5], ["in the past", NOW - 1]])("%s → invalid_input, nothing written", async (_l, expiresAt) => {
+    const db = new FakeFirestore();
+    const ctx: StoreContext = { db, actorUid: "uid_owner", requestId: "req_test", now: NOW };
+    const o = await createOrganization(ctx, { name: "Acme" });
+    if (!o.ok) throw new Error();
+    const a = await createApplication(ctx, { orgId: o.value.orgId, name: "App" });
+    if (!a.ok) throw new Error();
+    const before = db.docs.size;
+    expect(await createApiKey(ctx, { actorRole: "owner", orgId: o.value.orgId, appId: a.value.appId, mode: "test", expiresAt }, peppers)).toEqual({ ok: false, reason: "invalid_input" });
+    expect(db.docs.size).toBe(before);
+    expect((await createApiKey(ctx, { actorRole: "owner", orgId: o.value.orgId, appId: a.value.appId, mode: "test", expiresAt: NOW + 86_400_000 }, peppers)).ok).toBe(true); // control
+  });
+});
+
+describe("authorizeOrgManagement: the clock must be plausible epoch SECONDS", () => {
+  const NOW_S = 2_000_000_000;
+  const orgId = newOrgId();
+  const uid = "uid_owner";
+  const membership = { orgId, uid, role: "owner", status: "active" };
+  const identity = { uid, authTimeSeconds: NOW_S - 10, disabled: false, emailVerified: true };
+  const deps = (nowSeconds: () => number, reads: string[] = []): ManagementDeps => ({
+    getMembership: async (id) => (reads.push(id), id === computeApiOrgMembershipId(orgId, uid) ? membership : null),
+    nowSeconds,
+  });
+  it.each([
+    ["milliseconds (with a millisecond auth_time that would otherwise look fresh)", NOW_S * 1000, { authTimeSeconds: NOW_S * 1000 - 10 }],
+    ["one below the seconds floor", MIN_PLAUSIBLE_EPOCH_SECONDS - 1, { authTimeSeconds: MIN_PLAUSIBLE_EPOCH_SECONDS - 100 }],
+    ["one above the seconds ceiling", MAX_PLAUSIBLE_EPOCH_SECONDS + 1, {}],
+  ])("%s → api_unavailable, no membership read", async (_l, now, idOver) => {
+    const reads: string[] = [];
+    const d = await authorizeOrgManagement(new Headers(), { ...identity, ...idOver }, orgId, "keys.live.create", deps(() => now, reads));
+    expect(d).toEqual({ ok: false, code: "api_unavailable" });
+    expect(reads).toEqual([]);
+  });
+  it("control: a seconds clock at the floor, at NOW and at the ceiling authorizes", async () => {
+    for (const now of [MIN_PLAUSIBLE_EPOCH_SECONDS + 100, NOW_S, MAX_PLAUSIBLE_EPOCH_SECONDS]) {
+      const d = await authorizeOrgManagement(new Headers(), { ...identity, authTimeSeconds: now - 10 }, orgId, "keys.live.create", deps(() => now));
+      expect(d.ok).toBe(true);
+    }
   });
 });

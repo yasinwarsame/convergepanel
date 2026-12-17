@@ -649,7 +649,7 @@ Auth header: `Authorization: Bearer cpk_live_…`.
 | `DELETE /v1/verifications/{id}` | `verifications:delete` | Delete the verification and all associated records (OD-11, §21A P-3) |
 | `POST /v1/verifications/{id}/cancel` | `verifications:write` | Cancel a `queued` job (releases the reservation); running jobs stop at the next step boundary |
 | `GET /v1/usage` | `usage:read` | Current period credits, spend, limits, per-app breakdown |
-| `GET /v1/models` | `models:read` | `ModelCatalogV1`: static, versioned model identifiers only (§9.2). Availability, credit weights, types/schemas and processing disclosure are in the deferred model-selection and processing-disclosure contract |
+| `GET /v1/models` | `models:read` | Contract only; not served by API-1 (owner decision D-A). `ModelCatalogV1`: static, versioned model identifiers only (§9.2). Availability, credit weights, types/schemas and processing disclosure are in the deferred model-selection and processing-disclosure contract |
 
 The draft OpenAPI 3.1 contract for these endpoints and the webhook payloads is `docs/product/api-0/openapi.yaml`.
 
@@ -708,8 +708,8 @@ X-Request-Id: req_01HF…
   "by_application": [ { "application_id": "app_…", "credits_used": 540 } ] }
 ```
 
-**Models (API-1: `ModelCatalogV1`)**
-`GET /v1/models` returns a static, compile-time, versioned catalog of the model identifiers the panel uses. It states nothing about availability, cost, routing or selection limits, and it is the same for every caller:
+**Models (`ModelCatalogV1`; contract only, not served by API-1: owner decision D-A, 2026-12-17)**
+When a later, separately authorized stage serves it, `GET /v1/models` returns a static, compile-time, versioned catalog of the model identifiers the panel uses. It states nothing about availability, cost, routing or selection limits, and it is the same for every caller:
 ```json
 { "object": "model_catalog", "catalog_version": "1",
   "notice": "Identifiers of models used by the ConvergePanel panel. This catalog does not indicate current provider availability or that any model can be requested through the API.",
@@ -1151,7 +1151,7 @@ Each stage needs separate owner authorization, its own tests, an independent rev
 | Stage | Scope | Exit criteria | Key tests | Depends on |
 |---|---|---|---|---|
 | **API-0** Architecture, threat model, contracts (**authorized, OD-20**) | This document (Rev 3) and the design set in `docs/product/api-0/`: result schema with JSON Schema, OpenAPI draft, threat model, tenancy, jobs, ledger, pricing, retention, journeys, gates. Documents only: no routes, code, credentials, Stripe products or config | Owner rulings recorded (done 2026-11-03); independent design review CLEAN; open questions answered or explicitly deferred | JSON Schema and OpenAPI parse; examples validate against the JSON Schema | None (OD-20) |
-| **API-1** Customer identity & API auth | Orgs, memberships, apps, key create/rotate/revoke (management plane); key verifier; `GET /v1/models` only; audit events; rules; API host | Live in Production dark; canary org can authenticate; revocation immediate | Unit + mutation on verifier; isolation suite (identity-level); rules tests | API-0; current queue stable (Orders A/B, Production acceptance, C1–C3); approved Order 6 boundary change for secrets (OD-21) |
+| **API-1** Customer identity & API auth | Orgs, memberships, apps, key create/rotate/revoke (management plane); key verifier; no data-plane endpoint (`GET /v1/models` deferred, owner decision D-A 2026-12-17); audit events; rules; API host | Live in Production dark; canary org can authenticate; revocation immediate | Unit + mutation on verifier; isolation suite (identity-level); rules tests | API-0; current queue stable (Orders A/B, Production acceptance, C1–C3); approved Order 6 boundary change for secrets (OD-21) |
 | **API-2** Subscription & usage enforcement | API plans (new Stripe products, separately authorized), org Stripe customer, separate API billing webhook (OD-7), customer ledger, internal cost ledger (OD-8), reservations, caps, spend limits, failed-job thresholds, suspension, `GET /v1/usage` | Ledger reconciles to zero drift in canary; caps enforced under concurrency | Concurrency/race tests; Stripe event dedup; suspension paths | API-1; Stripe change authorization |
 | **API-3** Job submission & retrieval | Separate behaviour-equivalent PRs first: PR A provider-call instrumentation (§6.5), PR B execution ports (§6.1), then the claim and synthesis extractions (§6.2, §6.3); transactional-outbox create + sweeper; queue + worker + leases + per-call records; CR-2 pools, queue limits and shedding; `POST/GET /v1/verifications`, cancel, `DELETE`; idempotency; class (a) deletion; sandbox fixtures; `resultSchema.ts` | Existing suites unmodified-green; **web-capacity protection gate passed** before any live provider traffic; canary jobs reach terminal states; sandbox spends $0 | Extraction goldens; PR A/PR B spy equivalence; T-W4 API-mode spy test; failure injection; idempotency and outbox races; CR-2 load test | API-2; queue confirmed (OD-3) |
 | **API-4** Structured verdict/rating/synthesis output | Full projection (`/report`, compact `/models`, opt-in full text), availability semantics, CR-1 methodology + limitations, synthesis step, evidence (class d) | Every availability state covered by fixtures; no fabricated fields (property tests); no result validates without CR-1 fields | Contract + golden; injection corpus; OD-19 opt-in matrix | API-3 |

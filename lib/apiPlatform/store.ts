@@ -15,6 +15,7 @@ import type { FirestoreLike, TransactionLike } from "@/lib/apiPlatform/firestore
 import {
   API_SCOPES,
   DEFAULT_KEY_SCOPES,
+  isPlausibleEpochMs,
   type ApiAuditEventRecord,
   type ApiScope,
   type AuditEventType,
@@ -35,7 +36,9 @@ export type StoreFailure =
   | "already_revoked"
   | "already_rotated"
   | "not_permitted"
-  | "peppers_unavailable";
+  | "peppers_unavailable"
+  /** Server fault, not caller input: ctx.now is not a plausible epoch-millisecond clock. Nothing is read or written. */
+  | "clock_unavailable";
 
 export type StoreResult<T> = { ok: true; value: T } | { ok: false; reason: StoreFailure };
 
@@ -71,12 +74,12 @@ function audit(
 }
 
 const validUid = (uid: unknown): uid is string => typeof uid === "string" && uid.length > 0 && uid.length <= 128;
-/** ctx.now is epoch MILLISECONDS; anything else (NaN, seconds, fractional) is refused before any read or write. */
-const validClock = (now: unknown): now is number => typeof now === "number" && Number.isSafeInteger(now) && now >= 1_000_000_000_000;
+const CLOCK_UNAVAILABLE = { ok: false, reason: "clock_unavailable" } as const;
 
 /** Creates an org (status active, no API plan) with the actor as its single owner. */
 export async function createOrganization(ctx: StoreContext, input: { name: string }): Promise<StoreResult<{ orgId: string }>> {
-  if (!validClock(ctx.now) || !validUid(ctx.actorUid) || typeof input.name !== "string" || !NAME_RE.test(input.name)) return { ok: false, reason: "invalid_input" };
+  if (!isPlausibleEpochMs(ctx.now)) return CLOCK_UNAVAILABLE;
+  if (!validUid(ctx.actorUid) || typeof input.name !== "string" || !NAME_RE.test(input.name)) return { ok: false, reason: "invalid_input" };
   const orgId = newOrgId();
   const membershipId = computeApiOrgMembershipId(orgId, ctx.actorUid);
   await ctx.db.runTransaction(async (tx) => {
@@ -93,7 +96,8 @@ export async function createOrganization(ctx: StoreContext, input: { name: strin
 }
 
 export async function createApplication(ctx: StoreContext, input: { orgId: string; name: string }): Promise<StoreResult<{ appId: string }>> {
-  if (!validClock(ctx.now) || !isOrgId(input.orgId) || typeof input.name !== "string" || !NAME_RE.test(input.name)) return { ok: false, reason: "invalid_input" };
+  if (!isPlausibleEpochMs(ctx.now)) return CLOCK_UNAVAILABLE;
+  if (!isOrgId(input.orgId) || typeof input.name !== "string" || !NAME_RE.test(input.name)) return { ok: false, reason: "invalid_input" };
   const appId = newAppId();
   return ctx.db.runTransaction(async (tx) => {
     const org = await tx.get(ctx.db.doc(orgPath(input.orgId)));
@@ -152,13 +156,14 @@ interface KeyInput {
 function validateKeyInput(input: KeyInput, now: number): readonly ApiScope[] | null {
   if (!isOrgId(input.orgId) || !isAppId(input.appId) || (input.mode !== "live" && input.mode !== "test")) return null;
   if (input.appScoped !== undefined && typeof input.appScoped !== "boolean") return null;
-  if (input.expiresAt != null && (!Number.isInteger(input.expiresAt) || input.expiresAt <= now)) return null;
+  if (input.expiresAt != null && (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now)) return null;
   return normalizeScopes(input.scopes);
 }
 
 /** Mints a key for an active app of an active org; the key doc is tx.create'd (a keyId collision aborts). */
 export async function createApiKey(ctx: StoreContext, input: KeyInput, peppers: PepperSet): Promise<StoreResult<CreatedKey>> {
-  const scopes = validClock(ctx.now) ? validateKeyInput(input, ctx.now) : null;
+  if (!isPlausibleEpochMs(ctx.now)) return CLOCK_UNAVAILABLE;
+  const scopes = validateKeyInput(input, ctx.now);
   if (!scopes) return { ok: false, reason: "invalid_input" };
   if (!roleHasCapability(input.actorRole, input.mode === "live" ? "keys.live.create" : "keys.test.create")) return { ok: false, reason: "not_permitted" };
   // Org-wide keys (read every application's verifications) only by owner/admin (PRD §7.3).
@@ -185,7 +190,8 @@ export async function createApiKey(ctx: StoreContext, input: KeyInput, peppers: 
 
 /** Immediate revocation (no positive cache anywhere). A key of another org is "not_found". */
 export async function revokeApiKey(ctx: StoreContext, input: { actorRole: OrgRole; orgId: string; keyId: string }): Promise<StoreResult<{ prefix: string }>> {
-  if (!validClock(ctx.now) || !isOrgId(input.orgId) || !isKeyId(input.keyId)) return { ok: false, reason: "invalid_input" };
+  if (!isPlausibleEpochMs(ctx.now)) return CLOCK_UNAVAILABLE;
+  if (!isOrgId(input.orgId) || !isKeyId(input.keyId)) return { ok: false, reason: "invalid_input" };
   const any = roleHasCapability(input.actorRole, "keys.revoke");
   if (!any && !roleHasCapability(input.actorRole, "keys.revoke.own")) return { ok: false, reason: "not_permitted" };
   return ctx.db.runTransaction(async (tx) => {
@@ -211,7 +217,8 @@ export async function rotateApiKey(
   input: { actorRole: OrgRole; orgId: string; keyId: string; overlapSeconds: number },
   peppers: PepperSet,
 ): Promise<StoreResult<CreatedKey>> {
-  if (!validClock(ctx.now) || !isOrgId(input.orgId) || !isKeyId(input.keyId)) return { ok: false, reason: "invalid_input" };
+  if (!isPlausibleEpochMs(ctx.now)) return CLOCK_UNAVAILABLE;
+  if (!isOrgId(input.orgId) || !isKeyId(input.keyId)) return { ok: false, reason: "invalid_input" };
   // Rotation mints a replacement with the same mode and scope breadth, so it needs revoke-any plus the create right.
   if (!roleHasCapability(input.actorRole, "keys.revoke")) return { ok: false, reason: "not_permitted" };
   if (!Number.isInteger(input.overlapSeconds) || input.overlapSeconds < 0 || input.overlapSeconds > MAX_ROTATION_OVERLAP_SECONDS) {

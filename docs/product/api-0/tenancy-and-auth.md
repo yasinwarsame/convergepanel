@@ -100,7 +100,7 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 | # | Condition | Response |
 |---|---|---|
 | 0 | Endpoint disabled | `404`, no body; no header, secret or store read |
-| 1 | A dependency the request actually needs is unavailable (pepper for every request; the store only once the request reaches a store read) | `503 api_unavailable`, generic |
+| 1 | A dependency the request actually needs is unavailable (the pepper set and the server clock for every request, checked before the credential is parsed; the store only once the request reaches a store read) | `503 api_unavailable`, generic |
 | 2 | Credential failure (steps 1–4), including a verified key of a `canceled` org | identical `401 invalid_api_key` |
 | 3 | Verified key, org `suspended` | `403 org_suspended` |
 | 4 | Verified live key, no active API plan | `403 live_key_requires_plan` |
@@ -118,13 +118,13 @@ No response carries a tenant identifier, account-existence signal, credential ma
 | `verifications:delete` | `DELETE /v1/verifications/{id}` (OD-11) | — |
 | `model_responses:read` | full model text with `?include=response_text`; grantable only while org model-response access is enabled (OD-19) | — |
 | `usage:read` | `GET /v1/usage` | — |
-| `models:read` | `GET /v1/models` | ✅ |
+| `models:read` | `GET /v1/models` (contract only: no endpoint in API-1, owner decision D-A; the scope grants nothing until that stage ships) | ✅ |
 
 `model_responses:read` is effective only while the org's `modelResponseAccess` is enabled. Every `include=response_text` read checks the org setting at **read time**, a single org-document read the request already makes. Disabling access therefore takes effect on the next request, with no key documents edited and no bound on key count. The scope stays on the keys and becomes effective again only if an owner/admin re-enables access (audited `settings.model_response_access_changed`). Stored full text is purged within 24 h of disabling (`retention-and-deletion.md` §1(b)).
 
 ### 4.5 Lifecycle
 - **Create:** secret shown once; never retrievable; audit event `api_key.created`.
-- **Rotate:** create new key → customer deploys → revoke old. Optional `expiresAt` on the old key for overlap (max 30 days).
+- **Rotate:** one transaction creates the successor (same app, mode, scopes and `appScoped`, and the original's `expiresAt`) and sets the old key's `rotatedTo` and `expiresAt = min(existing expiry, now + overlap)`, with overlap ≤ 30 days. Overlap 0 revokes the old key at once. A key rotates at most once (`already_rotated`); a revoked, expired or malformed key is not rotated. Audit `api_key.rotated`. The customer deploys the successor within the overlap; create-and-revoke remains available.
 - **Revoke:** immediate. No positive cache. A negative cache of ≤ 30 s for revoked IDs only. Webhook event `api_key.revoked`.
 - **Expire:** optional `expiresAt` at creation.
 - **Leak:** prefix-based scanning partners (before GA); auto-revoke on confirmed partner report, with owner notification.
@@ -146,7 +146,8 @@ Written in the **same transaction** as the mutation. Fields: `eventType`, `orgId
 |---|---|
 | `org.created`, `org.deleted`, `org.suspended`, `org.reactivated`, `org.canceled` | management, billing, abuse controls. `org.canceled` is written in the same transaction as the status change to `canceled`. The writer is deferred to the organization-lifecycle stage (owner direction Q-1) |
 | `member.invited`, `member.invite_revoked`, `member.added`, `member.role_changed`, `member.removed` | management |
-| `api_key.created`, `api_key.revoked`, `api_key.expired`, `api_key.auto_revoked` | management, system |
+| `app.created` | management |
+| `api_key.created`, `api_key.rotated`, `api_key.revoked`, `api_key.expired`, `api_key.auto_revoked` | management, system. `api_key.rotated` is written in the same transaction as the successor and the old key's update |
 | `webhook.created`, `webhook.updated`, `webhook.disabled`, `webhook.secret_rotated` | management, dispatcher |
 | `settings.spend_limit_changed`, `settings.retention_changed`, `settings.model_response_access_changed` | management |
 | `verification.deleted`, `org.data_purged` | data plane, sweeper |

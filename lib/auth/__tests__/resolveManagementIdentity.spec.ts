@@ -278,6 +278,17 @@ describe("resolveManagementIdentity: negative matrix", () => {
     expect(await resolveManagementIdentity(req({ cookie: cookieA }), auth, now)).toEqual(failed("auth_unavailable", "api_unavailable"));
   });
 
+  it.each([
+    ["a millisecond clock", NOW * 1000],
+    ["one below the seconds floor", 999_999_999],
+    ["one above the seconds ceiling", 100_000_000_000],
+    ["zero", 0],
+  ])("server clock is %s → auth_unavailable → 503 (never a success)", async (_n, bad) => {
+    const { auth, cookieA } = world();
+    expect(await resolveManagementIdentity(req({ cookie: cookieA }), auth, () => bad)).toEqual(failed("auth_unavailable", "api_unavailable"));
+    expect((await resolveManagementIdentity(req({ cookie: cookieA }), auth, now)).ok).toBe(true); // control: same request, seconds clock
+  });
+
   it("getUser returns nothing, or a record for another uid → auth_unavailable", async () => {
     const { auth, cookieA } = world();
     auth.getUserOverride = () => null;

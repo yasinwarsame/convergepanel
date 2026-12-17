@@ -1,8 +1,8 @@
 # API-1a contract reconciliation (D-1, C-2)
 
-**Status:** reconciliation record for draft PR #327 (`feat/api-1a-foundation`). The API-0 docs are reviewed in #325 (CLEAN at `75c2b86`) and were **not** edited by #327. The local API-1 candidate applies the owner-approved amendments (R-12) to them. This file lists every place where the API-1a code and the agreed contract (`docs/product/api-0/tenancy-and-auth.md` and `docs/product/api-platform-prd.md` at #325 `75c2b86`) differ, the resolution, and the exact doc text to amend in a follow-up docs PR after #325 merges.
+**Status:** reconciliation record for the API-1 foundation. It was opened for draft PR #327 (`feat/api-1a-foundation`); the consolidated API-1 PR supersedes drafts #326 and #327 (owner decision D-C, R-14). The API-0 docs are reviewed in #325 (CLEAN at `75c2b86`) and were **not** edited by #327. The local API-1 candidate applies the owner-approved amendments (R-12) to them. This file lists every place where the API-1a code and the agreed contract (`docs/product/api-0/tenancy-and-auth.md` and `docs/product/api-platform-prd.md` at #325 `75c2b86`) differ, the resolution, and the exact doc text to amend in a follow-up docs PR after #325 merges.
 
-Source of the findings: `ConvergePanel-Deployment-Evidence/2026-11-17-api-v1/03-quality-and-acceptance-contract.md` §9 (C-2, D-1).
+Source of the findings: the owner's API v1 quality and acceptance contract, §9 (C-2, D-1), kept with the restricted release evidence.
 
 Field names are pinned by `lib/apiPlatform/__tests__/recordShapes.spec.ts`. Changing one is a reviewed change to that spec, to this file and to the doc.
 
@@ -19,7 +19,7 @@ The audit `actor` keeps the §6 shape `{ kind: "user", uid } | { kind: "system" 
 
 A record still carrying a pre-reconciliation name is refused: a key with `verifier` and no `hash` is `invalid_api_key`, and an org with `apiPlan` and no `plan` has no plan (`live_key_requires_plan`). No such record exists, because no API-1a code has run against any real database.
 
-### R-13. Owner ratification for the API-1 foundation (verbatim owner rulings; API1-D1 enacted 2026-12-08T21:47:43Z UTC, evidence file 128)
+### R-13. Owner ratification for the API-1 foundation (verbatim owner rulings; API1-D1 enacted 2026-12-08T21:47:43Z UTC)
 
 Sources are the owner's own messages, quoted verbatim with UTC timestamps. The draft #325 Addendum 1 is **not** an authority for this foundation: #325 stays a draft, and its other rulings are cited below only as "proposed in draft #325, not ratified".
 
@@ -28,9 +28,9 @@ Sources are the owner's own messages, quoted verbatim with UTC timestamps. The d
 - **D3, design authority only (2026-11-17T08:07:58Z):** "Authorize a narrowly defined API secret-configuration design and preparation of an isolated Order 6 environment-boundary correction. No general relaxation of Order 6 constraints is authorized." OQ-1: "Approve a narrow, secret-only Order 6 environment-boundary amendment, subject to independent review and separate merge authorization." D3 is design provenance only. It is not authority for the architecture, for implementation or for merge.
 - **SB, secret-reader architecture (2026-11-17T12:10:17Z):** "Approve lib/apiPlatform/secrets.server.ts as the scoped API secret boundary." and "Keep lib/env.ts unchanged and preserve all existing Order 6 pinned invariants." Conditions: lazy reads, no build-time evaluation, importer and secret-name allow-lists, no logging, "No real secret creation or provisioning."
 - **Decision C, Order 6 exception (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** the security-policy change that lets only `secrets.server.ts` read `API_KEY_PEPPER` and `API_KEY_PEPPER_PREVIOUS`, with `lib/env.ts` byte-locked. It authorizes code only, never secret provisioning. This is the "separate merge authorization" OQ-1 requires. It is enacted, but it has effect only when a separately authorized API-1 foundation merge lands; it authorizes no other environment-loading change.
-- **B (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** this foundation's contract (R-1..R-12; T&A §4–§7; PRD §7.2, §9.2, §10.4, §12, §15; `openapi.yaml /models`) is approved for the API-1 foundation scope. G0-2: CLEAN_WITH_MINOR accepted (MINOR-1, NIT-2, NIT-3 tracked). G0-3: full OpenAPI 3.1 validation PASS (evidence file 126 §3).
+- **B (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** this foundation's contract (R-1..R-12; T&A §4–§7; PRD §7.2, §9.2, §10.4, §12, §15; `openapi.yaml /models`) is approved for the API-1 foundation scope. G0-2: CLEAN_WITH_MINOR accepted (MINOR-1, NIT-2, NIT-3 tracked). G0-3: full OpenAPI 3.1 validation PASS.
 - **D, export after cancellation (owner 2026-12-08T21:39:58Z; enacted 2026-12-08T21:47:43Z):** a signed-in, recently authenticated, role-authorized management session, read-only and audited, for the org's own data. There is no export API key. This is a design only; implementation is separate.
-- **11-24 rule:** the owner's 2026-11-24T21:26:50Z PART 4 NO-GO rule (reaffirmed 2026-11-24T21:45:34Z and 2026-11-25T08:02:58Z) is preserved verbatim as a historical decision. It is superseded only for the API-1 foundation scope (S1), by the API1-D1 amendment enacted 2026-12-08T21:47:43Z (evidence file 128, the text of file 127 §§2–3). That amendment authorizes no push, merge, Preview, deployment, secret provisioning or route.
+- **11-24 rule:** the owner's 2026-11-24T21:26:50Z PART 4 NO-GO rule (reaffirmed 2026-11-24T21:45:34Z and 2026-11-25T08:02:58Z) is preserved verbatim as a historical decision. It is superseded only for the API-1 foundation scope (S1), by the API1-D1 amendment enacted 2026-12-08T21:47:43Z (recorded with the restricted release evidence). That amendment authorizes no push, merge, Preview, deployment, secret provisioning or route.
 
 ## B. Intentional differences from the API-0 baseline (#325 stays a draft; amended by this foundation under R-13)
 
@@ -91,21 +91,28 @@ The documents also store their own ID (`orgId` on orgs, `appId` on apps, `keyId`
 - **Own fields only.** `authorizeOrgManagement` (identity and membership) and `requireApiPrincipal` (key, org, app, plan) read null-prototype copies of the records' own fields, so an inherited property never satisfies a check.
 - **Deferred: type-enforced identity provenance** (a branded type that only the resolver can produce). `lib/apiPlatform` may import nothing outside itself, and the resolver may not import `lib/apiPlatform`, so a shared brand would need an ambient global declaration or a boundary-spec change. It would also be type-only: `as` can forge it, and the jest specs are transpile-only. `authorizeOrgManagement` instead re-checks every identity field at runtime (well-formed uid, integer non-future `auth_time`, `disabled === false`, `emailVerified === true`, freshness), and it always reads membership server-side. Revisit when the first management route is added: the route module is the one place that can import both.
 
-### R-12. API-1 contract closure (owner technical directions, 2026-12-07; local rehearsal, not merged)
+### R-12. API-1 contract closure (owner technical directions, 2026-12-07)
 
 The owner approved these directions on 2026-12-07. They are technical directions: they do not amend the 11-24 governance gate and do not authorize remote integration.
 
 - **DOC-1 Suspension:** every request with a verified key of a suspended org, reads included, gets `403 org_suspended` (PRD §10.4).
 - **DOC-2 Cancellation:** access ends when the status change to `canceled` is committed. Every key gets the identical `401`. There is no grace period.
 - **DOC-3:** authentication performs no writes, so the data plane does not maintain `lastUsedAt`.
-- **DOC-4:** `GET /v1/models` serves `ModelCatalogV1`. `ModelList`/`Model` are kept unreferenced for the deferred model-selection and processing-disclosure contract.
+- **DOC-4:** the `GET /v1/models` contract is `ModelCatalogV1`. `ModelList`/`Model` are kept unreferenced for the deferred model-selection and processing-disclosure contract. API-1 ships **no** `/v1/models` implementation (owner decision D-A, R-14): the contract stays the approved design for the later, separately authorized stage that serves it.
 - **DOC-5:** IP signals throttle and alert only. There is no IP-only lockout. A limiter outage gives `503`.
 - **Q-1:** the `org.canceled` audit event is atomic with the future cancellation transition. The writer is deferred, and no timestamp is back-filled.
 - **Q-2:** precedence table in tenancy-and-auth.md §4.3. `429` is future.
 - **Q-3:** `pipeline_providers` disclosure is preserved and moves to a versioned contract approved before any endpoint accepts customer content (PRD §9.2).
 - **Q-4:** the pepper is read only by `secrets.server.ts`. `lib/env.ts` stays under the Order 6 byte lock, and the exception is subject to governance approval. Amended: T&A §4.2 and PRD §7.2, §14 (webhook KMS fallback) and §15.1. The OD-21 and OQ-1 decision-log rows are historical and left as written; for secrets they are superseded by secret-boundary.md.
 
-Pinned by `lib/apiPlatform/__tests__/modelsHandler.rehearsal.spec.ts` and `docReferences.rehearsal.spec.ts` (contract text).
+Pinned by `lib/apiPlatform/__tests__/contractClosure.spec.ts`, `principalPrecedence.spec.ts` and `docReferences.spec.ts` (contract text).
+
+### R-14. Owner decisions for API-1 final preparation (2026-12-17)
+
+- **D-A, `/v1/models`:** the experimental library-only handler and its static catalog module are removed from API-1. An unused endpoint is not shipped merely because it is disabled. The `ModelCatalogV1` contract (DOC-4) is kept as design; serving it is a later stage with its own authorization, tests and review.
+- **D-B, pepper outage:** `503 api_unavailable` for every request while the API-key pepper set is unavailable or misconfigured is accepted (fail closed; no fallback hashing or comparison). The server clock is treated the same way. Precedence: tenancy-and-auth.md §4.3, row 1. Recovery, rotation compatibility and monitoring: api-key-pepper-rotation.md §3a.
+- **D-C, pull requests:** one consolidated API-1 PR. Drafts #326 and #327 are closed as superseded only after it exists and its coverage of both scopes is verified.
+- **D-D:** Preview B/C preparation only (no execution or external exposure without separate authorization); S4 external-activation gates stay in force; MINOR-1 stays open.
 
 ## C. Not differences (checked)
 

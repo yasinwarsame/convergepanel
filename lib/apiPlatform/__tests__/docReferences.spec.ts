@@ -1,5 +1,5 @@
 /**
- * REHEARSAL (ID-1): every documentation file cited by the API platform code, its tests, the CLAUDE.md
+ * ID-1: every documentation file cited by the API platform code, its tests, the CLAUDE.md
  * convention line and the API-1a reconciliation doc must exist in this tree. #326 cited
  * docs/product/api-0/secret-boundary.md, which existed only on #325, so a #326-first merge left a
  * dangling reference. Reads the real files (no copies). Each scan has a positive control.
@@ -70,6 +70,6 @@ describe("ID-1: no dangling documentation reference in the API platform surface"
       "nope-not-here.md",
     ]);
     // an external evidence-repo path is not a repository citation
-    expect(missingIn("ConvergePanel-Deployment-Evidence/2026-11-17-api-v1/03-quality-and-acceptance-contract.md")).toEqual([]);
+    expect(missingIn("Other-Repository/2026-11-17-api-v1/03-contract.md")).toEqual([]);
   });
 });

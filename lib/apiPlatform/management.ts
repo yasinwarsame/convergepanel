@@ -59,6 +59,10 @@ export interface ManagementDeps {
 
 const API_KEY_BEARER = /^\s*bearer\s+cpk_/i;
 
+/** Plausible epoch SECONDS: 2001-09-09 .. year 5138. A millisecond value (>= 1e12) is always outside the range. */
+export const MIN_PLAUSIBLE_EPOCH_SECONDS = 1_000_000_000;
+export const MAX_PLAUSIBLE_EPOCH_SECONDS = 99_999_999_999;
+
 /** Null-prototype copy of an object's OWN enumerable fields (null for a non-object); never modifies the input. */
 function ownRecord(r: unknown): Record<string, unknown> | null {
   return typeof r === "object" && r !== null && !Array.isArray(r) ? Object.assign(Object.create(null) as Record<string, unknown>, r) : null;
@@ -82,9 +86,12 @@ export async function authorizeOrgManagement(
     }
     const uid = id.uid;
     const authTimeSeconds = id.authTimeSeconds as number;
-    // The clock is read ONCE and must be a positive safe integer: NaN/undefined/float would make both time checks false (fail-open).
+    // The clock is read ONCE and must be plausible epoch SECONDS: NaN/undefined/float would make both time checks false
+    // (fail-open), and a millisecond clock paired with a millisecond auth_time would look fresh forever.
     const now: unknown = deps.nowSeconds();
-    if (typeof now !== "number" || !Number.isSafeInteger(now) || now <= 0) return { ok: false, code: "api_unavailable" };
+    if (typeof now !== "number" || !Number.isSafeInteger(now) || now < MIN_PLAUSIBLE_EPOCH_SECONDS || now > MAX_PLAUSIBLE_EPOCH_SECONDS) {
+      return { ok: false, code: "api_unavailable" };
+    }
     // auth_time must be seconds and not in the future (300 s skew): a millisecond value would otherwise look fresh forever.
     if (authTimeSeconds > now + 300) return { ok: false, code: "session_required" };
     // A disabled account obtains nothing, and is indistinguishable from "no session" (admin-authority-tiers.md).

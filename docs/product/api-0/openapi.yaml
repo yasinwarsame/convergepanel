@@ -229,6 +229,8 @@ paths:
         Requires `models:read`. Returns a compile-time catalog of the model identifiers the
         ConvergePanel panel uses. It states nothing about provider availability, cost, routing
         or selection limits, and contains no per-request or per-tenant data (`Cache-Control: no-store`).
+        Not implemented in API-1 (owner decision D-A, 2026-12-17): this operation is the approved
+        contract for a later, separately authorized stage.
       responses:
         '200':
           description: Model catalog.

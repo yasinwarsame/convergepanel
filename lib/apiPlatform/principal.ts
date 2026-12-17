@@ -14,7 +14,7 @@
  * pepper is NOT rehashed on use. Pinned by lib/apiPlatform/__tests__/principalReadOnly.spec.ts.
  */
 import { burnVerification, keyHashMatches, parseApiKey, type KeyMode, type PepperSet } from "@/lib/apiPlatform/keys";
-import { API_SCOPES, type ApiScope } from "@/lib/apiPlatform/types";
+import { API_SCOPES, isPlausibleEpochMs, type ApiScope } from "@/lib/apiPlatform/types";
 import type { ApiErrorCode } from "@/lib/apiPlatform/errors";
 import { isApprovedApiPlanId } from "@/lib/apiPlatform/apiPlans";
 import { isAppId, isOrgId } from "@/lib/apiPlatform/ids";
@@ -44,9 +44,6 @@ export interface PrincipalDeps {
   readonly now: () => number;
 }
 
-/** 2001-09-09 in epoch ms: any smaller value is a seconds clock or garbage, never a real ms time. */
-export const MIN_PLAUSIBLE_EPOCH_MS = 1_000_000_000_000;
-
 const AUTH_RE = /^Bearer (\S+)$/;
 const deny = (code: Extract<PrincipalDecision, { ok: false }>["code"]): PrincipalDecision => ({ ok: false, code });
 
@@ -67,10 +64,13 @@ function orgHasActiveApiPlan(org: Record<string, unknown>): boolean {
 export async function requireApiPrincipal(headers: Headers, scope: ApiScope, deps: PrincipalDeps): Promise<PrincipalDecision> {
   if (!(API_SCOPES as readonly string[]).includes(scope)) return deny("api_unavailable"); // programming error: fail closed
   try {
-    // Row 3 before row 4 (proposed B-1): with no usable pepper EVERY request is 503, so the response
-    // never depends on the presented token's shape during an outage.
+    // Precedence row 1 (owner decision D-B, 2026-12-17): the server-side dependencies every request needs, the pepper
+    // set and the clock, are checked before the token is parsed. With either unavailable EVERY request is 503, so the
+    // response never depends on the presented token during an outage, and no store read happens.
     const peppers = deps.peppers();
     if (peppers.status !== "available") return deny("api_unavailable");
+    const now = deps.now();
+    if (!isPlausibleEpochMs(now)) return deny("api_unavailable"); // wrong unit (seconds) or garbage clock: fail closed
 
     const m = AUTH_RE.exec(headers.get("authorization") ?? "");
     const parsed = m ? parseApiKey(m[1]) : null;
@@ -85,8 +85,6 @@ export async function requireApiPrincipal(headers: Headers, scope: ApiScope, dep
     if (key.hashVersion !== 1) return deny("invalid_api_key"); // unknown hash scheme: never accepted
     if (key.mode !== parsed.mode) return deny("invalid_api_key");
     if (key.revokedAt !== null) return deny("invalid_api_key"); // undefined (malformed) also denies
-    const now = deps.now();
-    if (!Number.isSafeInteger(now) || now < MIN_PLAUSIBLE_EPOCH_MS) return deny("api_unavailable"); // wrong unit or garbage clock: fail closed
     if (key.expiresAt !== null && !(typeof key.expiresAt === "number" && key.expiresAt > now)) return deny("invalid_api_key");
     if (!isOrgId(key.orgId) || !isAppId(key.appId)) return deny("invalid_api_key"); // stored ids must be well-formed before any read
     if (typeof key.appScoped !== "boolean" || !Array.isArray(key.scopes)) return deny("invalid_api_key");

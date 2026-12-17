@@ -230,7 +230,8 @@ export async function resolveManagementIdentity(
 
     // (3) auth_time ONLY from the verified token(s); every verified credential must carry a valid one.
     const now = nowSeconds();
-    if (!Number.isSafeInteger(now)) return fail("auth_unavailable");
+    // Plausible epoch SECONDS only (2001-09-09 .. year 5138): a millisecond or non-positive clock is a server fault.
+    if (!Number.isSafeInteger(now) || now < 1_000_000_000 || now > 99_999_999_999) return fail("auth_unavailable");
     const times = verified.map((c) => c.authTime);
     if (!times.every((t) => validAuthTime(t, now))) return fail("invalid_auth_time");
     const authTimeSeconds = Math.min(...(times as number[]));

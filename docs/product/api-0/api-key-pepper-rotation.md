@@ -1,6 +1,6 @@
 # API key pepper rotation (owner ruling R-7)
 
-**Status:** policy and procedure for draft PR #327 (`feat/api-1a-foundation`, API-1a, DARK: no route, rollout switches `false`). The owner approved ruling R-7, the credential rotation policy. This file records that ruling and the procedure that follows from it. Items marked **PROPOSAL** need the owner's approval before first use.
+**Status:** policy and procedure for the API-1 foundation (consolidated PR superseding drafts #326 and #327; DARK: no route, rollout switches `false`). The owner approved ruling R-7, the credential rotation policy. This file records that ruling and the procedure that follows from it. Items marked **PROPOSAL** need the owner's approval before first use.
 
 **No real credential was created, read or rotated to write this document or its tests.** Every pepper in the test suites is `randomBytes(32)` generated in-process. No environment variable was added, changed or read on any Vercel, Firebase or Stripe project. No Production system was called. The emulator suite runs against a local `demo-` project.
 
@@ -13,7 +13,7 @@
 
 This supersedes the doc's tenancy-and-auth.md §4.2 sentence "each successful verify under the old pepper rewrites the hash under the new one". The amendment text is in api-1a-contract-reconciliation.md R-7.
 
-## 2. How hashing and peppers work today (code at #327)
+## 2. How hashing and peppers work today (API-1 foundation code)
 
 | Piece | Where | Behaviour |
 |---|---|---|
@@ -42,6 +42,23 @@ Previous-pepper support is implemented (`API_KEY_PEPPER_PREVIOUS`). **Its time b
 | A `PepperSet` built some other way with a bad buffer, a missing `current`, an unknown status, `null`, or a throwing `peppers()` | — | 503 (`deriveSubkey` throws; the guard's catch fails closed) | refused |
 
 There is no default, no development fallback and no empty-key HMAC. A bad pepper never produces a bypass. It makes the API unavailable, and it never makes a wrong key acceptable. These rows are pinned by `secretBoundary.spec.ts` ("readApiKeyPeppers (fail closed)") and `principalReadOnly.spec.ts` ("missing or malformed peppers make authentication unavailable, never a bypass", 12 env cases × 3 credentials + 7 injected cases + a valid-env control).
+
+## 3a. Outage behaviour, recovery and monitoring (owner decision D-B, 2026-12-17)
+
+**Behaviour.** While the pepper set is unavailable (any row of §3) or the server clock is not a plausible epoch-millisecond value, **every** API-key request gets `503 api_unavailable` (generic body, no cause). Both are checked before the credential is parsed (tenancy-and-auth.md §4.3, precedence row 1), so the response does not depend on the presented token and no store read happens. Authentication never succeeds during an outage, and there is no fallback hash, no fallback comparison and no default pepper. A store failure is `503` only once a request reaches a store read; a malformed or missing credential stays `401`. Minting and rotation refuse (`peppers_unavailable` / `clock_unavailable`) and write nothing. Pinned by `principalPrecedence.spec.ts`, `principalReadOnly.spec.ts`, `secretBoundary.spec.ts` and `inputAndClockHardening.spec.ts`.
+
+**Most likely causes.** `API_KEY_PEPPER` missing in the deployment's environment; a value pasted with the wrong encoding (standard base64 `+`/`/`, quotes, JSON); a value under 32 bytes; `API_KEY_PEPPER_PREVIOUS` set to a malformed value or equal to the current one. A malformed **previous** pepper takes the whole API down (§3): it is never silently ignored, because ignoring it would invalidate every key minted under it without an approved window close.
+
+**Recovery.**
+1. Confirm the cause category without reading values: `readApiKeyPeppers()` returns `{ status: "unavailable", reason }`, where `reason` is one of the fixed codes `missing`, `not_base64url`, `too_short`, `previous_equals_current` (it never carries the value).
+2. If the outage started with a rotation step (§5 step 3), correct the variable that step changed. If `API_KEY_PEPPER_PREVIOUS` is the faulty value and the window is meant to stay open, restore the correct previous value; removing it instead closes the window and invalidates every un-replaced pre-rotation key (§7), which needs the owner's approval (§8).
+3. Never "fix" an outage by setting a new random `API_KEY_PEPPER` without the previous one: that invalidates every existing key (§9 consequence) and is a compromise-only action.
+4. Redeploy (a variable change applies only to new deployments, §11) and verify with a disposable test-mode key, as in §5 step 4. An instant rollback is safe only to a deployment created after the last pepper change (§11).
+5. Record the outage, the cause category and the deployment IDs in the evidence log. Never record the value.
+
+**Rotation compatibility and downtime.** A correctly staged rotation (§5 step 3, both variables in one change) has no outage: old keys verify through the previous pepper and new keys through the current one. Downtime happens only when a staged value is malformed. Closing the window is not downtime but invalidates un-replaced pre-rotation keys (`401`, §7).
+
+**Monitoring (prerequisite for activation, S4; there is no route in API-1).** The route stage must emit, without any secret or credential material: (a) the count and rate of `503 api_unavailable` responses per route, alerting on any sustained non-zero rate; (b) a cause category (`pepper`, `clock`, `store`) recorded server-side only, never in the response; (c) a health check that reports `readApiKeyPeppers().status` and `reason` only. Logs and metrics never contain the pepper, a derived subkey, a key secret, a hash or a full `Authorization` header (secret-boundary.md).
 
 ## 4. Read-only authentication: what is proven
 
@@ -113,7 +130,7 @@ When the current pepper is known or suspected to be exposed:
   - rolling back, after the window closed, to a deployment created **during** the window reopens the window (it still has `API_KEY_PEPPER_PREVIOUS`). This is forbidden after a compromise, and needs owner approval otherwise;
   - a safe rollback target is a deployment created after the last pepper change (verify its creation time against the evidence log). Otherwise redeploy the desired code with the current variables.
 - Keys minted under the new pepper are invalid on any deployment that does not have the new pepper. So never roll the *variables* back past `T_rotation`.
-- **PROPOSAL (gate before the first real rotation, not before #327 merges):** add a pepper-generation marker to new key records, for example `pepperGen` (an integer that increases monotonically) or a short pepper fingerprint. It would replace the `createdAt` heuristic in §5 step 6, and it is the prerequisite for any future lazy rehash. That is a separately approved change, because it alters the pinned record shape (`recordShapes.spec.ts`).
+- **PROPOSAL (gate before the first real rotation, not before the API-1 foundation merges):** add a pepper-generation marker to new key records, for example `pepperGen` (an integer that increases monotonically) or a short pepper fingerprint. It would replace the `createdAt` heuristic in §5 step 6, and it is the prerequisite for any future lazy rehash. That is a separately approved change, because it alters the pinned record shape (`recordShapes.spec.ts`).
 
 ## 12. Deferred, and why
 

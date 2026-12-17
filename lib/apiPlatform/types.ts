@@ -14,6 +14,13 @@ export const API_SCOPES = Object.freeze([
 ] as const);
 export type ApiScope = (typeof API_SCOPES)[number];
 
+/** 2001-09-09 in epoch MILLISECONDS. Any smaller value is a seconds clock or garbage, never a real ms time. */
+export const MIN_PLAUSIBLE_EPOCH_MS = 1_000_000_000_000;
+
+/** The API platform's clocks (principal `now()`, store `ctx.now`) are epoch milliseconds, safe integers, at or after the floor. */
+export const isPlausibleEpochMs = (now: unknown): now is number =>
+  typeof now === "number" && Number.isSafeInteger(now) && now >= MIN_PLAUSIBLE_EPOCH_MS;
+
 /** Default scopes for a new key (PRD §7.3). `verifications:delete` and `model_responses:read` are never default. */
 export const DEFAULT_KEY_SCOPES: readonly ApiScope[] = Object.freeze(["verifications:write", "verifications:read", "models:read"]);
 

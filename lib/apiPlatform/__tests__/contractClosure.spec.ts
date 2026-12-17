@@ -1,12 +1,11 @@
 /**
- * REHEARSAL — API-1 contract closure (owner directions DOC-1..5, Q-1..Q-4, 2026-12-07).
- * Checks the served bytes against the API-0 documents (openapi.yaml, PRD §9.2, tenancy-and-auth §4.3/§6)
- * by reading the real files. Dependency-free: the YAML blocks are extracted by indentation and only
+ * API-1 contract closure (owner directions DOC-1..5, Q-1..Q-4, 2026-12-07; D-A..D-B, 2026-12-17).
+ * Checks the code (error bodies, import boundary) and the API-0 documents (openapi.yaml, PRD §9.2,
+ * tenancy-and-auth §4.3–§6) against each other by reading the real files. Dependency-free: the YAML blocks are extracted by indentation and only
  * flow-style lists/consts are read, so no unlisted package is needed.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { MODEL_CATALOG_V1, MODEL_CATALOG_V1_JSON } from "@/lib/apiPlatform/modelCatalog";
 import { apiErrorBody, API_ERRORS, type ApiErrorCode } from "@/lib/apiPlatform/errors";
 
 const ROOT = path.resolve(__dirname, "../../..");
@@ -36,31 +35,44 @@ const flowList = (s: string, label: string): string[] => {
   return m[1].split(",").map((x) => x.trim().replace(/^'|'$/g, "")).filter(Boolean);
 };
 
-const HANDLER_CODES: ApiErrorCode[] = ["invalid_api_key", "org_suspended", "live_key_requires_plan", "insufficient_scope", "api_unavailable", "internal_error"];
+/** Every code the principal guard returns, plus the generic route-level 500. */
+const PRINCIPAL_CODES: ApiErrorCode[] = ["invalid_api_key", "org_suspended", "live_key_requires_plan", "insufficient_scope", "api_unavailable", "internal_error"];
 
-describe("DOC-4: served ModelCatalogV1 matches the openapi schema exactly", () => {
+describe("DOC-4 / D-A: the ModelCatalogV1 contract is design only, consistent across documents, and not implemented", () => {
   const schema = block(OPENAPI, "ModelCatalogV1", 4);
+  const prdAt = PRD.indexOf("**Models (`ModelCatalogV1`; contract only, not served by API-1: owner decision D-A, 2026-12-17)**");
+  const example = (): Record<string, unknown> & { models: Array<Record<string, unknown>> } =>
+    JSON.parse(/```json\n([\s\S]*?)\n```/.exec(PRD.slice(prdAt))![1]);
 
-  it("top level: required keys = served keys, additionalProperties false, consts match", () => {
-    expect([...flowList(schema, "required")].sort()).toEqual(Object.keys(MODEL_CATALOG_V1).sort());
+  it("the PRD example has exactly the schema's required keys and consts", () => {
+    expect(prdAt).toBeGreaterThan(0);
+    const ex = example();
+    expect([...flowList(schema, "required")].sort()).toEqual(Object.keys(ex).sort());
     expect(schema.match(/additionalProperties: false/g)?.length).toBe(2);
-    expect(schema).toContain(`object: { const: ${MODEL_CATALOG_V1.object} }`);
-    expect(schema).toContain(`catalog_version: { const: '${MODEL_CATALOG_V1.catalog_version}' }`);
-    expect(typeof MODEL_CATALOG_V1.notice).toBe("string");
+    expect(schema).toContain(`object: { const: ${String(ex.object)} }`);
+    expect(schema).toContain(`catalog_version: { const: '${String(ex.catalog_version)}' }`);
+    expect(typeof ex.notice).toBe("string");
   });
 
-  it("entries: required = entry keys, id enum = served ids in order", () => {
+  it("entries: required = example entry keys; id enum = example ids = lib/types.ts ModelId (real source, sorted)", () => {
     const items = block(schema, "items", 10);
     expect(flowList(items, "required").sort()).toEqual(["display_name", "id"]);
-    for (const e of MODEL_CATALOG_V1.models) expect(Object.keys(e).sort()).toEqual(["display_name", "id"]);
-    expect(flowList(items, "enum")).toEqual(MODEL_CATALOG_V1.models.map((m) => m.id));
+    const ex = example();
+    for (const e of ex.models) expect(Object.keys(e).sort()).toEqual(["display_name", "id"]);
+    const ids = ex.models.map((m) => String(m.id));
+    expect(flowList(items, "enum")).toEqual(ids);
+    const typesSrc = read("lib/types.ts");
+    const union = /export type ModelId\s*=\s*([^;]+);/.exec(typesSrc);
+    expect(union).not.toBeNull();
+    expect(ids).toEqual([...union![1].matchAll(/"([a-z]+)"/g)].map((x) => x[1]).sort());
   });
 
-  it("GET /models: 200 → ModelCatalogV1 (not ModelList) and documents 401, 403 and 503", () => {
+  it("GET /models: 200 → ModelCatalogV1 (not ModelList), documents 401/403/500/503, and states it is not implemented in API-1", () => {
     const op = block(OPENAPI, "/models", 2);
     expect(op).toContain("$ref: '#/components/schemas/ModelCatalogV1'");
     expect(op).not.toContain("ModelList");
-    for (const r of ["'200'", "'401'", "'403'", "'500'", "'503'"]) expect(op).toContain(`${r}:`); // R8: 500 documented
+    for (const r of ["'200'", "'401'", "'403'", "'500'", "'503'"]) expect(op).toContain(`${r}:`);
+    expect(op.replace(/\s+/g, " ")).toContain("Not implemented in API-1 (owner decision D-A, 2026-12-17)");
   });
 
   it("ModelList/Model are retained only as unreferenced definitions (Q-3 keeps the disclosure fields)", () => {
@@ -69,11 +81,26 @@ describe("DOC-4: served ModelCatalogV1 matches the openapi schema exactly", () =
     expect(OPENAPI.match(/#\/components\/schemas\/ModelList'/g) ?? []).toEqual([]);
   });
 
-  it("PRD §9.2 example is byte-for-byte the served catalog", () => {
-    const at = PRD.indexOf("**Models (API-1: `ModelCatalogV1`)**");
-    expect(at).toBeGreaterThan(0);
-    const json = /```json\n([\s\S]*?)\n```/.exec(PRD.slice(at))![1];
-    expect(JSON.stringify(JSON.parse(json))).toBe(MODEL_CATALOG_V1_JSON);
+  it("route inventory: no models handler or catalog module, no v1 route directory, and nothing references them", () => {
+    const API = path.join(ROOT, "lib/apiPlatform");
+    expect(readdirSync(API).filter((n) => /model/i.test(n))).toEqual([]);
+    const hits: string[] = [];
+    const scan = (d: string): void => {
+      for (const n of readdirSync(d)) {
+        if (n === "node_modules" || n.startsWith(".")) continue;
+        const p = path.join(d, n);
+        if (statSync(p).isDirectory()) { if (/^v1$|^models$/.test(n) && d.startsWith(path.join(ROOT, "app"))) hits.push(path.relative(ROOT, p)); scan(p); continue; }
+        if (/\.(ts|tsx|js|mjs)$/.test(n) && /modelsHandler|modelCatalog|handleListModels|MODEL_CATALOG_V1/.test(readFileSync(p, "utf8")) && p !== __filename) hits.push(path.relative(ROOT, p));
+      }
+    };
+    for (const d of ["app", "lib", "components", "hooks", "scripts"]) {
+      try { if (statSync(path.join(ROOT, d)).isDirectory()) scan(path.join(ROOT, d)); } catch { /* absent */ }
+    }
+    expect(hits).toEqual([]);
+  });
+
+  it("positive control: the route-inventory pattern recognises the removed names", () => {
+    expect(/modelsHandler|modelCatalog|handleListModels|MODEL_CATALOG_V1/.test('import { handleListModels } from "@/lib/apiPlatform/modelsHandler"')).toBe(true);
   });
 });
 
@@ -84,7 +111,7 @@ describe("error bodies conform to the openapi Error schema and documented respon
   const knownTypes = /Known: ([^.]+)\./.exec(err.replace(/\s+/g, " "))![1].split(",").map((s) => s.trim());
   const responseFor: Record<number, string> = { 401: "Unauthorized", 403: "Forbidden", 500: "InternalError", 503: "ServiceUnavailable" };
 
-  it.each(HANDLER_CODES)("%s: required fields present, no undeclared field, known type, listed in its response", (code) => {
+  it.each(PRINCIPAL_CODES)("%s: required fields present, no undeclared field, known type, listed in its response", (code) => {
     const body = apiErrorBody(code, "req_x");
     expect(Object.keys(body)).toEqual(["error"]);
     for (const r of required) expect(body.error).toHaveProperty(r);
@@ -126,6 +153,20 @@ describe("contract text: approved clauses present, superseded clauses gone (DOC-
     expect(resp).toEqual(["404", "503", "identical", "403", "403", "403", "500"]);
     expect(rows.map((r) => /`\d{3} (\w+)`/.exec(r[1])?.[1] ?? null)).toEqual([null, "api_unavailable", "invalid_api_key", "org_suspended", "live_key_requires_plan", "insufficient_scope", "internal_error"]);
     expect(TA).toContain("`429` rate limiting is a future requirement");
+  });
+
+  it("D-B / D1: precedence row 1 names the pepper set and the server clock, checked before the credential is parsed", () => {
+    expect(TA).toContain("| 1 | A dependency the request actually needs is unavailable (the pepper set and the server clock for every request, checked before the credential is parsed; the store only once the request reaches a store read) | `503 api_unavailable`, generic |");
+  });
+
+  it("D2 (R-6): §4.5 Rotate states the implemented semantics and §6 lists every event the store writes", () => {
+    expect(TA).not.toContain("create new key → customer deploys → revoke old");
+    expect(TA).toContain("sets the old key's `rotatedTo` and `expiresAt = min(existing expiry, now + overlap)`, with overlap ≤ 30 days. Overlap 0 revokes the old key at once. A key rotates at most once");
+    const events = TA.slice(TA.indexOf("## 6. Audit events"), TA.indexOf("## 7."));
+    const typesSrc = read("lib/apiPlatform/types.ts");
+    const written = [.../export type AuditEventType =([^;]+);/.exec(typesSrc)![1].matchAll(/"([a-z_.]+)"/g)].map((m) => m[1]);
+    expect(written.length).toBeGreaterThanOrEqual(6);
+    for (const e of written) expect([e, events.includes(`\`${e}\``)]).toEqual([e, true]);
   });
 
   it("Q-1: org.canceled is in the audit catalog, atomic with the transition, writer deferred", () => {
@@ -178,7 +219,7 @@ describe("no deployed route or credential-issuance path", () => {
   it("positive control: the import detector sees static, require and dynamic imports", () => {
     expect(importsApiPlatform('import { mintApiKey } from "@/lib/apiPlatform/keys";')).toBe(true);
     expect(importsApiPlatform('const s = require("../../lib/apiPlatform/store")')).toBe(true);
-    expect(importsApiPlatform('await import("@/lib/apiPlatform/modelsHandler")')).toBe(true);
+    expect(importsApiPlatform('await import("@/lib/apiPlatform/principal")')).toBe(true);
     expect(importsApiPlatform('import x from "@/lib/apiPlatformX"')).toBe(false);
   });
 });
