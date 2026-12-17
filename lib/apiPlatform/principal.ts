@@ -17,6 +17,7 @@ import { burnVerification, keyHashMatches, parseApiKey, type KeyMode, type Peppe
 import { API_SCOPES, type ApiScope } from "@/lib/apiPlatform/types";
 import type { ApiErrorCode } from "@/lib/apiPlatform/errors";
 import { isApprovedApiPlanId } from "@/lib/apiPlatform/apiPlans";
+import { isAppId, isOrgId } from "@/lib/apiPlatform/ids";
 
 export interface ApiPrincipal {
   readonly kind: "api_key";
@@ -39,8 +40,12 @@ export interface PrincipalDeps {
   readonly getKey: (keyId: string) => Promise<Record<string, unknown> | null>;
   readonly getOrg: (orgId: string) => Promise<Record<string, unknown> | null>;
   readonly getApp: (appId: string) => Promise<Record<string, unknown> | null>;
+  /** Epoch MILLISECONDS (key `expiresAt` is stored in ms). A clock that is not a plausible ms value denies with 503. */
   readonly now: () => number;
 }
+
+/** 2001-09-09 in epoch ms: any smaller value is a seconds clock or garbage, never a real ms time. */
+export const MIN_PLAUSIBLE_EPOCH_MS = 1_000_000_000_000;
 
 const AUTH_RE = /^Bearer (\S+)$/;
 const deny = (code: Extract<PrincipalDecision, { ok: false }>["code"]): PrincipalDecision => ({ ok: false, code });
@@ -81,8 +86,9 @@ export async function requireApiPrincipal(headers: Headers, scope: ApiScope, dep
     if (key.mode !== parsed.mode) return deny("invalid_api_key");
     if (key.revokedAt !== null) return deny("invalid_api_key"); // undefined (malformed) also denies
     const now = deps.now();
+    if (!Number.isSafeInteger(now) || now < MIN_PLAUSIBLE_EPOCH_MS) return deny("api_unavailable"); // wrong unit or garbage clock: fail closed
     if (key.expiresAt !== null && !(typeof key.expiresAt === "number" && key.expiresAt > now)) return deny("invalid_api_key");
-    if (typeof key.orgId !== "string" || typeof key.appId !== "string") return deny("invalid_api_key");
+    if (!isOrgId(key.orgId) || !isAppId(key.appId)) return deny("invalid_api_key"); // stored ids must be well-formed before any read
     if (typeof key.appScoped !== "boolean" || !Array.isArray(key.scopes)) return deny("invalid_api_key");
 
     const [org, app] = (await Promise.all([deps.getOrg(key.orgId), deps.getApp(key.appId)])).map(ownRecord);

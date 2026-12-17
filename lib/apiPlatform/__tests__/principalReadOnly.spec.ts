@@ -274,10 +274,16 @@ describe("R-7: the authentication modules contain no writer (source + import sca
     expect(WRITER.test("await deps.getKey(id); Object.freeze(x); Object.create(null); new Set(); a.includes(b)")).toBe(false);
   });
 
-  it("principal.ts has no writer and imports exactly keys, types, errors and apiPlans", () => {
+  it("principal.ts has no writer and imports exactly keys, types, errors, apiPlans and ids", () => {
     const src = readFileSync(path.join(ROOT, "lib/apiPlatform/principal.ts"), "utf8");
     expect(WRITER.test(strip(src))).toBe(false);
-    expect(specifiers(src)).toEqual(["@/lib/apiPlatform/apiPlans", "@/lib/apiPlatform/errors", "@/lib/apiPlatform/keys", "@/lib/apiPlatform/types"]);
+    expect(specifiers(src)).toEqual(["@/lib/apiPlatform/apiPlans", "@/lib/apiPlatform/errors", "@/lib/apiPlatform/ids", "@/lib/apiPlatform/keys", "@/lib/apiPlatform/types"]);
+  });
+
+  it("ids.ts (imported by principal and keys) has no writer and imports exactly node:crypto", () => {
+    const src = readFileSync(path.join(ROOT, "lib/apiPlatform/ids.ts"), "utf8");
+    expect(WRITER.test(strip(src))).toBe(false);
+    expect(specifiers(src)).toEqual(["node:crypto"]);
   });
 
   it("keys.ts has no writer and imports exactly node:crypto, ids and secrets.server", () => {
