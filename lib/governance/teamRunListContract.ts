@@ -40,7 +40,8 @@ export interface LegacyTeamRunListItemV1 {
   blockedByPolicy: boolean;
   /**
    * Derived, matching the legacy route's own existing "flagged" query
-   * semantic exactly (§25.7): `policyFlags.length > 0 && !humanDecision`.
+   * semantic exactly (§25.7): `policyFlags.length > 0` and no decision other than one recorded by the
+   * record's own owner (an owner's decision is never an independent review).
    * This is the ONLY genuine "needs attention" concept legacy rows have —
    * kept separate from `blockedByPolicy` so a flagged-then-decided row can
    * still show it once had a policy flag without still counting as
@@ -246,7 +247,8 @@ function classifyLegacyRow(teamRunId: string, data: Record<string, unknown>): Pa
     querySummary,
     policyFlags,
     blockedByPolicy: policyFlags.length > 0,
-    governanceReviewRequired: policyFlags.length > 0 && !humanDecision,
+    // a decision recorded by the record's own owner is never an independent review: the record stays flagged.
+    governanceReviewRequired: policyFlags.length > 0 && (!humanDecision || (humanDecision.decidedBy !== undefined && humanDecision.decidedBy === data.userId)),
     consensusScore,
     humanDecision,
   };

@@ -3,6 +3,7 @@
  */
 
 import { teamReviewDecisionVersionState } from "@/lib/governance/teamReviewDecisionVersion";
+import { readTeamRunDecisionBinding, teamRunDecisionMadeByRecordOwner, type TeamRunDecisionBinding } from "@/lib/governance/teamRunDecisionIntegrity";
 import type { GovernanceVersionState } from "@/lib/governance/approvalPresentation";
 import { NextRequest, NextResponse } from "next/server";
 import type { DocumentReference, DocumentSnapshot, Firestore } from "firebase-admin/firestore";
@@ -119,7 +120,9 @@ async function enrichPageItems(
   db: Firestore,
   pageItems: TeamRunListItemV1[],
   callerEmail: string | undefined,
-  emailByUid: Map<string, string>
+  emailByUid: Map<string, string>,
+  decisionBindingByTeamRunId: Map<string, TeamRunDecisionBinding>,
+  decidedByRecordOwnerTeamRunIds: Set<string>
 ): Promise<EnrichedTeamRunListItemV1[]> {
   const adaptiveItems = pageItems.filter((i): i is AdaptiveTeamRunListItemV1 => i.kind === "adaptive");
 
@@ -287,15 +290,18 @@ async function enrichPageItems(
       const withBasis: EnrichedTeamRunListItemV1 & { consensusBasis?: ClaimConsensusBasis } = basis ? { ...presented, consensusBasis: basis } : presented;
       // a presentation key beyond the DTO type — the version state of the team decision (never "verified"
       // for a research run; claim projections are single-version records).
-      const withVersion: typeof withBasis & { humanDecisionVersionState?: GovernanceVersionState } = item.humanDecision
+      const withVersion: typeof withBasis & { humanDecisionVersionState?: GovernanceVersionState; humanDecisionByRecordOwner?: true } = item.humanDecision
         ? {
             ...withBasis,
+            // the record's own owner recorded this decision: never an independent review.
+            ...(decidedByRecordOwnerTeamRunIds.has(item.teamRunId) ? { humanDecisionByRecordOwner: true as const } : {}),
             humanDecisionVersionState: teamReviewDecisionVersionState({
               runId: item.runId,
               verificationId: item.verificationId,
               projectionCreatedAt: item.createdAt,
               run: item.runId ? decidedLegacyRunById.get(item.runId) ?? null : null,
               newerProjectionExists: !!item.runId && (latestProjectionMsByRunId.get(item.runId) ?? -Infinity) > Date.parse(item.createdAt),
+              decisionBinding: decisionBindingByTeamRunId.get(item.teamRunId) ?? { bound: false },
             }),
           }
         : withBasis;
@@ -424,7 +430,11 @@ export async function GET(req: NextRequest) {
     // reviewer/assignment/panel fields are simply absent, matching a
     // genuinely "not yet configured" row's own shape.
     const emailByUid = new Map((ctx.team.members ?? []).map((m) => [m.uid, m.email] as const));
-    const enrichedItems = await enrichPageItems(adminDb, pageItems, ctx.user?.email, emailByUid);
+    // Whether each stored legacy decision is bound to its record, read from the raw projection (the classified item
+    // keeps only the decision's action, time and decider).
+    const decisionBindingByTeamRunId = new Map(eligibleDocs.map((d) => [d.id, readTeamRunDecisionBinding(d.id, d.data())] as const));
+    const decidedByRecordOwnerTeamRunIds = new Set(eligibleDocs.filter((d) => teamRunDecisionMadeByRecordOwner(d.data())).map((d) => d.id));
+    const enrichedItems = await enrichPageItems(adminDb, pageItems, ctx.user?.email, emailByUid, decisionBindingByTeamRunId, decidedByRecordOwnerTeamRunIds);
 
     const response: EnrichedTeamRunListResponseV1 = {
       ok: true,
@@ -479,7 +489,8 @@ export async function GET(req: NextRequest) {
   if (flaggedOnly) {
     rows = rows.filter((r) => {
       const flags = r.policyFlags;
-      return Array.isArray(flags) && flags.length > 0 && !r.humanDecision;
+      // a decision recorded by the record's own owner is never an independent review: the row stays flagged.
+      return Array.isArray(flags) && flags.length > 0 && (!r.humanDecision || teamRunDecisionMadeByRecordOwner(r));
     });
   }
 

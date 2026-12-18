@@ -33,7 +33,7 @@ function formatCreatedAt(iso: string): string {
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export default function LegacyReviewListItem({ item }: { item: EnrichedLegacyTeamRunListItemV1 & { consensusBasis?: "slot_responses"; humanDecisionVersionState?: unknown } }) {
+export default function LegacyReviewListItem({ item }: { item: EnrichedLegacyTeamRunListItemV1 & { consensusBasis?: "slot_responses"; humanDecisionVersionState?: unknown; humanDecisionByRecordOwner?: true } }) {
   // an approval of a research report is "Approved" only when verified for its current version (never, for
   // this decision model — it records no content binding); a missing state (older payload, failed read) is unverified.
   const decisionLabel = item.humanDecision
@@ -69,6 +69,9 @@ export default function LegacyReviewListItem({ item }: { item: EnrichedLegacyTea
             &middot;
           </span>
           <span className="text-cp-muted">{decisionLabel}</span>
+          {item.humanDecisionByRecordOwner === true ? (
+            <span className="w-full text-cp-muted">Recorded by the record&apos;s owner — not an independent review</span>
+          ) : null}
           <span className="w-full text-cp-muted">Completed {formatCreatedAt(item.humanDecision.decidedAt)}</span>
         </div>
       )}
