@@ -860,7 +860,7 @@ export const PAGES: PSEOPage[] = [
         heading: "Why Multi-Model Comparison Reveals Grounding Quality",
         paragraphs: [
           "When you run the same question through five models, grounding differences become visible. One model may cite three specific studies; another may assert the same claim without any evidence. A third may express uncertainty. These differences are not a problem — they are information about where the evidence is strong and where you should verify before acting.",
-          "ConvergePanel's evidence quality ratings surface this comparison without requiring you to read each model's response in full. The per-model grounding signal helps you prioritize which claims need independent verification and which have sufficient support across multiple independent sources.",
+          "ConvergePanel's evidence quality ratings surface this comparison without requiring you to read each model's response in full. The per-model grounding signal helps you prioritize which claims need independent verification and which have consistent support across the models.",
           "Comparison doesn't always produce a split, though — and a case where it doesn't is worth watching for. Models trained on overlapping public data can independently converge on citing the same widely-repeated source, including a weak or vendor-authored one, simply because it's the most prominent thing in that training data. Five models all citing the same shaky source isn't five independent confirmations; it's one source, repeated five times. Checking the actual source, not just counting how many models mention it, is what catches this.",
         ],
       },
@@ -1051,7 +1051,7 @@ export const PAGES: PSEOPage[] = [
       "ConvergePanel lets finance teams verify claims, data points, and market assertions against five models before they enter models, reports, or recommendations. Low consensus scores become automatic hold signals.",
     workflow: [
       "Paste a financial claim, statistic, or market assertion",
-      "Five models independently verify with evidence",
+      "Five models assess the claim separately and explain their reasoning",
       "Review consensus score and flag items below your threshold",
       "Export audit trail for compliance documentation",
     ],
@@ -1123,7 +1123,7 @@ export const PAGES: PSEOPage[] = [
     cta: "Verify a policy claim — start free",
     category: "claim-verification",
     metaDescription:
-      "Policy teams: cross-check claims with 5 AI models. ConvergePanel shows where models agree and disagree — so your briefs rest on verified data.",
+      "Policy teams: cross-check claims with 5 AI models. ConvergePanel shows where models agree and disagree, so you know what to confirm against primary sources before it reaches a brief.",
     bodySections: [
       {
         heading: "Why \"the AI said so\" doesn't survive scrutiny",
@@ -1222,7 +1222,7 @@ export const PAGES: PSEOPage[] = [
       "Reviewer approves, blocks, or requests changes — each action is timestamped and logged",
     ],
     useCases: [
-      "Editorial teams requiring documented sign-off before publishing AI-verified claims",
+      "Editorial teams requiring documented sign-off before publishing claims reviewed with AI models",
       "Compliance teams maintaining an audit trail of AI-assisted research decisions",
       "Legal and regulatory teams documenting AI review processes for external reporting",
       "Any organization building a defensible governance trail for consequential AI use",
@@ -2007,7 +2007,7 @@ export const PAGES: PSEOPage[] = [
       },
       {
         q: "How is ConvergePanel different from traditional fact-checking sites?",
-        a: "Traditional fact-checking sites check specific high-profile claims on a delay — useful for major stories but not for the constant stream of claims in your feed. ConvergePanel checks any claim you paste in real time, across five models, with a structured output. It's a personal verification tool, not a media organisation's fact-check archive.",
+        a: "Traditional fact-checking sites check specific high-profile claims on a delay — useful for major stories but not for the constant stream of claims in your feed. ConvergePanel compares how five models assess any claim you paste, in real time, with a structured output. It's a personal cross-checking tool, not a media organisation's fact-check archive.",
       },
       {
         q: "How do I verify a screenshot of a viral social media post?",
@@ -3066,7 +3066,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "Investigative work depends on the integrity of evidence chains. When a claim is wrong early in an investigation, it shapes every subsequent question you ask, every source you pursue, every conclusion you reach. A single false premise can redirect months of work.\n\nThe problem with using AI for investigative research is that AI models are trained to be helpful — which means they generate plausible-sounding outputs even when evidence is thin. In an investigative context, a plausible-sounding claim that isn't well-grounded is worse than no claim at all. It's a confident pointer in a potentially wrong direction.\n\nOSINT and due-diligence work also requires documentation. You need to show not just what you found, but how you verified it, what counter-evidence you considered, and why you reached your conclusions. A single AI response provides none of that structure. Conflicting accounts, disputed timelines, and claims about public records all require structured assessment — not a single model's confident synthesis.",
     solution:
-      "ConvergePanel's structured multi-model output gives investigators two things: a cross-verified assessment of factual claims and an exportable audit trail documenting the verification process. When five models with different training data and reasoning approaches agree on a claim, you have stronger grounds to build on it. When they split, the disagreement map tells you exactly where to apply scepticism and where to dig deeper with primary sources.\n\nThe source grounding information in each model's evidence output helps distinguish between claims backed by identifiable sources and claims that are generative reasoning from patterns. That distinction is critical for evidence quality assessment in investigative work.",
+      "ConvergePanel's structured multi-model output gives investigators two things: a side-by-side comparison of how five models assess factual claims and an exportable audit trail documenting the review process. When five models with different training data and reasoning approaches agree on a claim, you have stronger grounds to build on it. When they split, the disagreement map tells you exactly where to apply scepticism and where to dig deeper with primary sources.\n\nThe source grounding information in each model's evidence output helps distinguish between claims backed by identifiable sources and claims that are generative reasoning from patterns. That distinction is critical for evidence quality assessment in investigative work.",
     workflow: [
       "Identify the specific factual claims that are load-bearing in your investigation",
       "Paste each claim into ConvergePanel's Claim Verification mode",
@@ -3506,7 +3506,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "The terms 'fact-checking' and 'claim verification' are used interchangeably in everyday speech, but they describe different processes with different strengths, weaknesses, and appropriate use cases. Conflating them leads to misapplied tools and misaligned expectations.\n\nTraditional fact-checking, as practiced by newsroom organizations, involves human researchers tracking down primary sources, contacting experts, and making judgment calls based on evidence. It's slow, expensive, labor-intensive, and produces authoritative results. It's not scalable to the volume of claims circulating on any given day.\n\nAI claim verification is faster, cheaper, and scalable — but it relies on AI reasoning about existing information, not on fresh primary-source retrieval. It's best understood as a first-pass triage tool, not a replacement for rigorous human fact-checking on high-stakes claims.",
     solution:
-      "ConvergePanel's Claim Verification is designed to occupy the right place in this spectrum: structured, auditable, multi-source AI assessment that's fast enough to use on dozens of claims per day and honest enough to flag what it can't resolve. It's a complement to, not a replacement for, professional fact-checking on the claims that matter most.",
+      "ConvergePanel's Claim Verification is designed to occupy the right place in this spectrum: structured, auditable, multi-model AI assessment that's fast enough to use on dozens of claims per day and honest enough to flag what it can't resolve. It's a complement to, not a replacement for, professional fact-checking on the claims that matter most.",
     workflow: [
       "Categorize your claim: is it high-stakes enough to require professional fact-checking, or appropriate for AI triage?",
       "For AI-appropriate claims: paste into ConvergePanel and get a multi-model consensus verdict",
@@ -4051,7 +4051,7 @@ export const PAGES: PSEOPage[] = [
       "For high-stakes decisions, combine consensus score with primary-source verification, not instead of it",
     ],
     useCases: [
-      "Understanding whether an AI-verified claim is strong enough to act on",
+      "Understanding whether a claim with strong model agreement is strong enough to act on",
       "Setting team governance thresholds: 'flag anything below 70 for review'",
       "Explaining to stakeholders what level of model agreement exists in an AI-assisted finding",
       "Prioritizing manual verification resources toward the claims with the lowest consensus scores",
@@ -4907,7 +4907,7 @@ export const PAGES: PSEOPage[] = [
       { label: "How to Compare AI Model Outputs Side by Side", href: "/use-cases/how-to-compare-ai-model-outputs-side-by-side" },
       { label: "What Is Source Grounding in AI?", href: "/use-cases/what-is-source-grounding-in-ai" },
     ],
-    cta: "Fact-Check a ChatGPT Response",
+    cta: "Cross-Check a ChatGPT Response",
     category: "claim-verification",
     metaDescription:
       "Check ChatGPT responses for hallucinations, unsupported claims, outdated information and misleading citations before you rely on them.",
@@ -6814,7 +6814,7 @@ export const PAGES: PSEOPage[] = [
       { label: "How to Document Unresolved Facts Before Publication", href: "/use-cases/document-unresolved-facts-before-publication" },
       { label: "AI Timeline Verification for Journalists", href: "/use-cases/ai-timeline-verification" },
     ],
-    cta: "Fact-Check Fast — run a multi-model claim verification before publishing",
+    cta: "Cross-Check Fast — run a multi-model claim verification before publishing",
     category: "claim-verification",
     metaDescription:
       "Breaking news claims and AI-generated breaking news summaries can't wait for a full fact-checking cycle. A fast checklist and multi-model consensus signal for verifying either before publication.",
@@ -6948,7 +6948,7 @@ export const PAGES: PSEOPage[] = [
     workflow: [
       "Define verification tiers for your newsroom: which claim types and content types require multi-model verification?",
       "Configure ConvergePanel governance: set consensus thresholds that trigger editor review before publication",
-      "Establish a documentation standard: every AI-verified claim gets an exported audit record attached to the story file",
+      "Establish a documentation standard: every claim reviewed with AI models gets an exported audit record attached to the story file",
       "Train reporters on the workflow: when to use Claim Verification, when to use Video Verification, how to read consensus scores",
       "Build a peer review step for low-consensus results: a second editor reviews before the claim reaches copy",
       "Review the audit log weekly to identify patterns in flagged content and refine the workflow over time",
@@ -7701,7 +7701,7 @@ export const PAGES: PSEOPage[] = [
       },
       {
         q: "Should I cite my verification in the video?",
-        a: "For educational content, citing sources transparently is good practice. If you used ConvergePanel to verify claims, you don't necessarily need to name the tool — but you should be able to point to primary sources for any verified claim. The verification step is your process; the primary sources are what you cite.",
+        a: "For educational content, citing sources transparently is good practice. If you used ConvergePanel to cross-check claims, you don't necessarily need to name the tool — but you should be able to point to primary sources for any verified claim. The verification step is your process; the primary sources are what you cite.",
       },
       {
         q: "Can AI write and verify a script at the same time?",
@@ -7916,7 +7916,7 @@ export const PAGES: PSEOPage[] = [
         ],
       },
     ],
-    cta: "Fact-Check Before Reacting",
+    cta: "Cross-Check Before Reacting",
     category: "video-verification",
     metaDescription:
       "Review claims, clips, context, and source material before reacting to viral content or publishing commentary.",
@@ -8549,7 +8549,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "Most AI tools leave no audit trail. A query is entered, an answer is returned, and the interaction disappears. No record of what was asked, which model was used, what the evidence quality was, or whether any human reviewed the output before it informed a decision. In low-stakes contexts, this is an inconvenience. In regulated industries, consequential decisions, or environments where accountability is legally required, it's a serious gap.\n\nThe absence of an AI audit trail isn't just a compliance risk — it's an accountability gap. When an AI-assisted decision is later questioned, challenged, or audited, the inability to reconstruct what happened is itself a finding. 'We used AI but have no record of how' is not a defensible position in front of a regulator, a board, or a client. Who needs an AI audit trail? Regulated industries (financial services, healthcare, legal, insurance), compliance-conscious teams, editors and publishers, and any organization where AI-assisted outputs inform consequential decisions.\n\nThe gap between 'we used AI responsibly' and 'we can prove we used AI responsibly' is an audit trail.",
     solution:
-      "ConvergePanel creates audit trails automatically. Every panel run captures the query, model identities, per-model responses, consensus score, governance policy outcomes, and reviewer decisions in a structured, exportable record. The audit trail is a natural byproduct of the verification workflow — not additional documentation effort imposed on top of it.\n\nThis is fundamentally different from a chat history. A chat history records the conversation. An AI audit trail records the process: what was verified, what each model independently concluded, what the consensus quality was, whether governance policies flagged anything, who reviewed it, and what decision was made. A chat history tells you what was said. An audit trail tells you whether the output was trustworthy enough to act on — and who made that call.\n\nPeer review is part of what makes the trail meaningful. When a governance policy flags a low-confidence result, ConvergePanel routes it to an assigned reviewer. Their decision — approve, block, request changes — is logged with their identity and timestamp. Decision receipts capture this peer review step as a structured record, creating the human-in-the-loop evidence that compliance frameworks increasingly require.",
+      "ConvergePanel creates audit trails automatically. Every panel run captures the query, model identities, per-model responses, consensus score, governance policy outcomes, and reviewer decisions in a structured, exportable record. The audit trail is a natural byproduct of the verification workflow — not additional documentation effort imposed on top of it.\n\nThis is fundamentally different from a chat history. A chat history records the conversation. An AI audit trail records the process: what was submitted for review, what each model independently concluded, what the consensus quality was, whether governance policies flagged anything, who reviewed it, and what decision was made. A chat history tells you what was said. An audit trail tells you whether the output was trustworthy enough to act on — and who made that call.\n\nPeer review is part of what makes the trail meaningful. When a governance policy flags a low-confidence result, ConvergePanel routes it to an assigned reviewer. Their decision — approve, block, request changes — is logged with their identity and timestamp. Decision receipts capture this peer review step as a structured record, creating the human-in-the-loop evidence that compliance frameworks increasingly require.",
     workflow: [
       "Configure ConvergePanel governance: set the audit policy for which query types require a full audit trail",
       "Run AI-assisted research through ConvergePanel as part of the standard workflow",
@@ -8582,7 +8582,7 @@ export const PAGES: PSEOPage[] = [
       {
         heading: "Why a Chat History Is Not an Audit Trail",
         paragraphs: [
-          "A chat history records what was said. An audit trail records what was verified and on what evidence. These are fundamentally different things. A chat log shows the transcript; an audit trail shows whether the output was trustworthy enough to act on — and who made that determination.",
+          "A chat history records what was said. An audit trail records what was reviewed and on what evidence. These are fundamentally different things. A chat log shows the transcript; an audit trail shows whether the output was trustworthy enough to act on — and who made that determination.",
           "Chat histories don't capture consensus quality, model disagreement, governance flags, or human review decisions. They're not structured for export in a compliance-ready format. If an AI-assisted decision is later reviewed by a regulator, an auditor, or legal counsel, a chat history does not answer the core question: was this output verified before it was acted upon?",
         ],
       },
@@ -8638,7 +8638,7 @@ export const PAGES: PSEOPage[] = [
       },
       {
         q: "How is an AI audit trail different from a normal chat history?",
-        a: "A chat history records the conversation. An AI audit trail records the process: what was verified, what multiple independent models concluded, what the consensus quality was, whether governance policies were triggered, who reviewed the output, and what decision was made. Chat histories tell you what was said. Audit trails tell you whether the output was trustworthy enough to act on — and who made that determination.",
+        a: "A chat history records the conversation. An AI audit trail records the process: what was submitted for review, what multiple independent models concluded, what the consensus quality was, whether governance policies were triggered, who reviewed the output, and what decision was made. Chat histories tell you what was said. Audit trails tell you whether the output was trustworthy enough to act on — and who made that determination.",
       },
       {
         q: "How does peer review help with AI audit trails?",
@@ -11102,7 +11102,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/multi-model-research-for-threat-intelligence", label: "Multi-Model Research for Threat Intelligence" },
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/security-advisory-validation-using-ai", label: "Security Advisory Validation Using AI" },
       { href: "/use-cases/how-to-verify-sources-from-ai-answers", label: "How to Verify Sources from AI Answers" },
       { href: "/use-cases/ai-disagreement-analysis-tool", label: "AI Disagreement Analysis Tool" },
@@ -11150,7 +11150,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-cyber-threat-claims-with-ai", label: "Verify Cyber Threat Claims with AI Models" },
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/security-advisory-validation-using-ai", label: "Security Advisory Validation Using AI" },
       { href: "/use-cases/deep-research-with-multiple-ai-models", label: "Deep Research with Multiple AI Models" },
     ],
@@ -11158,8 +11158,8 @@ export const PAGES: PSEOPage[] = [
   {
     slug: "threat-report-fact-checking-with-ai-models",
     publishedAt: "2026-06-08",
-    title: "Threat Report Fact-Checking with AI Models",
-    h1: "Fact-Check Threat Reports Using Multiple AI Models",
+    title: "Threat Report Cross-Checking with AI Models",
+    h1: "Cross-Check Threat Reports Using Multiple AI Models",
     metaDescription: "Cross-check claims in vendor threat reports, security advisories, and research publications using multiple AI models. Surface conflicting characterizations before acting.",
     category: "claim-verification",
     schemaType: "FAQPage",
@@ -11180,7 +11180,7 @@ export const PAGES: PSEOPage[] = [
       "Pressure-testing remediation guidance before implementing it",
       "Comparing a new threat report's characterizations with what models say about the same threat group",
     ],
-    cta: "Fact-Check Threat Reports with Multiple AI Models",
+    cta: "Cross-Check Threat Reports with Multiple AI Models",
     faq: [
       {
         q: "Do AI models have access to the latest threat intelligence?",
@@ -11244,7 +11244,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-cyber-threat-claims-with-ai", label: "Verify Cyber Threat Claims with AI Models" },
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/multi-model-research-for-threat-intelligence", label: "Multi-Model Research for Threat Intelligence" },
       { href: "/use-cases/how-to-pressure-test-an-ai-response", label: "How to Pressure-Test an AI Response" },
     ],
@@ -11512,7 +11512,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/knowledge-base-validation-tool-with-ai", label: "Knowledge Base Validation Tool with AI" },
-      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Fact-Check with Multiple AI Models" },
+      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Cross-Check with Multiple AI Models" },
       { href: "/use-cases/verify-troubleshooting-steps-with-ai", label: "Verify Troubleshooting Steps with AI" },
       { href: "/use-cases/how-to-fact-check-chatgpt-responses", label: "How to Fact-Check ChatGPT Responses" },
       { href: "/use-cases/ai-claim-verification-for-knowledge-workers", label: "AI Claim Verification for Knowledge Workers" },
@@ -11623,7 +11623,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-help-center-answers-with-ai", label: "Verify Help Center Answers with AI" },
-      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Fact-Check with Multiple AI Models" },
+      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Cross-Check with Multiple AI Models" },
       { href: "/use-cases/verify-troubleshooting-steps-with-ai", label: "Verify Troubleshooting Steps with AI" },
       { href: "/use-cases/how-to-validate-ai-generated-research", label: "How to Validate AI-Generated Research" },
       { href: "/use-cases/how-to-fact-check-chatgpt-responses", label: "How to Fact-Check ChatGPT Responses" },
@@ -11673,7 +11673,7 @@ export const PAGES: PSEOPage[] = [
       },
     ],
     relatedLinks: [
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/multi-model-research-for-sales-prospecting", label: "Multi-Model Research for Sales Prospecting" },
       { href: "/use-cases/how-to-verify-competitor-claims-with-ai", label: "How to Verify Competitor Claims with AI" },
       { href: "/use-cases/ai-verification-for-competitive-intelligence", label: "AI Verification for Competitive Intelligence" },
@@ -11683,8 +11683,8 @@ export const PAGES: PSEOPage[] = [
   {
     slug: "sales-battlecard-fact-check-with-ai",
     publishedAt: "2026-06-08",
-    title: "Sales Battlecard Fact-Check with AI",
-    h1: "Fact-Check Your Sales Battlecards Using Multiple AI Models",
+    title: "Sales Battlecard Cross-Check with AI",
+    h1: "Cross-Check Your Sales Battlecards Using Multiple AI Models",
     metaDescription: "Verify sales battlecard claims about competitors, pricing, and differentiators across multiple AI models. Catch outdated or unsupported claims before they reach a prospect.",
     category: "claim-verification",
     schemaType: "FAQPage",
@@ -11705,7 +11705,7 @@ export const PAGES: PSEOPage[] = [
       "Verifying differentiator claims that reps will use in objection handling",
       "Building a fact-check log for battlecard accuracy review cycles",
     ],
-    cta: "Fact-Check Your Battlecards with Multiple AI Models",
+    cta: "Cross-Check Your Battlecards with Multiple AI Models",
     faq: [
       {
         q: "Does AI fact-checking guarantee battlecard accuracy?",
@@ -14256,8 +14256,8 @@ export const PAGES: PSEOPage[] = [
   },
   {
     slug: "public-program-fact-checking-with-ai",
-    title: "Public Program Fact-Checking with AI",
-    h1: "Public Program Fact-Checking with AI Before Publishing or Explaining Information",
+    title: "Public Program Cross-Checking with AI",
+    h1: "Public Program Cross-Checking with AI Before Publishing or Explaining Information",
     audience: "Government communications and program staff",
     audienceDetail: "Government communications teams, program administrators, and public affairs staff who need to review public program information for accuracy before publishing or sharing it",
     problem: "Public program information — eligibility criteria, deadlines, application processes, benefit details — is frequently mischaracterized in summaries, FAQs, and communications. A single AI model may reproduce an outdated or oversimplified description of a program without flagging the error.",
@@ -14276,7 +14276,7 @@ export const PAGES: PSEOPage[] = [
       "Verifying benefit details in a public communication before distribution",
       "Reviewing AI-generated program summaries before using them in staff training materials",
     ],
-    cta: "Fact-Check Program Information",
+    cta: "Cross-Check Program Information",
     category: "claim-verification",
     schemaType: "FAQPage",
     publishedAt: "2026-06-11",
@@ -14587,7 +14587,7 @@ export const PAGES: PSEOPage[] = [
           "Citing a policy claim without tracing it to the original policy document",
           "Missing jurisdiction-specific or date-specific limitations that models may not flag clearly",
           "Using AI verification as a substitute for legal or regulatory expert review",
-          "Sharing AI-verified policy claims publicly without noting that they have not been confirmed against primary sources",
+          "Sharing AI-reviewed policy claims publicly without noting that they have not been confirmed against primary sources",
         ],
       },
     ],
@@ -15556,8 +15556,8 @@ export const PAGES: PSEOPage[] = [
   {
     slug: "support-article-fact-check-with-multiple-ai-models",
     publishedAt: "2026-06-16",
-    title: "Support Article Fact-Check with Multiple AI Models",
-    h1: "Support Article Fact-Check with Multiple AI Models Before Publishing",
+    title: "Support Article Cross-Check with Multiple AI Models",
+    h1: "Support Article Cross-Check with Multiple AI Models Before Publishing",
     metaDescription: "Review support articles for outdated steps, unsupported claims, missing edge cases, and confusing guidance before publishing.",
     category: "claim-verification",
     schemaType: "FAQPage",
@@ -15585,7 +15585,7 @@ export const PAGES: PSEOPage[] = [
         heading: "Why Support Articles Need Fact-Checking",
         paragraphs: [
           "Support articles are written quickly, often under deadline pressure, by authors who know the topic well but may miss edge cases, assume context, or rely on product knowledge that has changed since the last review. The result is support content that confuses customers, generates unnecessary tickets, and damages trust in the help center.",
-          "Multi-model AI fact-checking adds a structured review step that surfaces where article claims are well-characterized across independent sources and where they are incomplete, outdated, or miss important edge cases — before the article is published or retained.",
+          "Multi-model AI comparison adds a structured review step that shows where models agree on article claims and where the article looks incomplete, outdated, or misses important edge cases — before the article is published or retained.",
         ],
       },
       {
@@ -15625,18 +15625,18 @@ export const PAGES: PSEOPage[] = [
           "Not updating articles after product releases that affect the described feature or workflow",
           "Missing edge cases by only fact-checking the main scenario the article covers",
           "Not documenting the fact-checking step as part of the article's publication record",
-          "Using AI fact-checking as the only review step without subject matter expert sign-off for complex technical content",
+          "Using multi-model AI review as the only review step without subject matter expert sign-off for complex technical content",
         ],
       },
     ],
-    cta: "Fact-Check a Support Article",
+    cta: "Cross-Check a Support Article",
     faq: [
       {
         q: "Can AI fact-check product-specific support content?",
         a: "AI models can check whether a support article's claims are consistent with generally documented product information and known technical practices. Product-specific behavior, current configuration options, and version-specific details require subject matter expert review — AI review is a structured preparation step, not a complete fact-check.",
       },
       {
-        q: "Why use multiple AI models to fact-check a support article?",
+        q: "Why use multiple AI models to cross-check a support article?",
         a: "A single AI model reviewing a support article may reproduce the same framing as the article if that framing is common in its training data. Multiple models may characterize the same claim differently — flagging outdated information, missing edge cases, or scope limitations that a single model didn't surface. Model disagreement is a quality signal worth investigating.",
       },
       {
@@ -15644,12 +15644,12 @@ export const PAGES: PSEOPage[] = [
         a: "Troubleshooting steps for complex or common problems, product behavior claims for frequently-changing features, error message descriptions, edge case coverage for high-volume scenarios, and prerequisite requirements for multi-step workflows. These are the claim types most likely to be incomplete or outdated without a structured review step.",
       },
       {
-        q: "How do I integrate multi-model fact-checking into a support content workflow?",
-        a: "Add AI fact-checking as a step in the content review process before final publication: author drafts, AI review surfaces gaps and edge cases, subject matter expert reviews flagged items, and the article is updated before publishing. Use ConvergePanel's exportable output to document the fact-check step in the article's quality record.",
+        q: "How do I integrate multi-model review into a support content workflow?",
+        a: "Add multi-model AI review as a step in the content review process before final publication: author drafts, AI review surfaces gaps and edge cases, subject matter expert reviews flagged items, and the article is updated before publishing. Use ConvergePanel's exportable output to document the AI review step in the article's quality record.",
       },
       {
-        q: "Should AI fact-checking replace subject matter expert review for support articles?",
-        a: "No. AI fact-checking accelerates the identification of potential gaps, outdated information, and missing edge cases — but subject matter expert review remains essential for product-specific accuracy. Use AI fact-checking to prepare for and focus expert review, not to replace it.",
+        q: "Should multi-model AI review replace subject matter expert review for support articles?",
+        a: "No. Multi-model AI review accelerates the identification of potential gaps, outdated information, and missing edge cases — but subject matter expert review remains essential for product-specific accuracy. Use AI review to prepare for and focus expert review, not to replace it.",
       },
     ],
     relatedLinks: [
@@ -15776,7 +15776,7 @@ export const PAGES: PSEOPage[] = [
       },
     ],
     relatedLinks: [
-      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Fact-Check with Multiple AI Models" },
+      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Cross-Check with Multiple AI Models" },
       { href: "/use-cases/verify-help-center-answers-with-ai", label: "Verify Help Center Answers with AI" },
       { href: "/use-cases/knowledge-base-validation-tool-with-ai", label: "Knowledge Base Validation Tool with AI" },
       { href: "/use-cases/how-to-pressure-test-an-ai-response", label: "How to Pressure-Test an AI Response" },
@@ -15886,7 +15886,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-account-research-with-ai", label: "Verify Account Research with AI" },
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/how-to-verify-competitor-claims-with-ai", label: "How to Verify Competitor Claims with AI" },
       { href: "/use-cases/ai-verification-for-competitive-intelligence", label: "AI Verification for Competitive Intelligence" },
       { href: "/use-cases/deep-research-with-multiple-ai-models", label: "Deep Research with Multiple AI Models" },
@@ -17634,7 +17634,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-cyber-threat-claims-with-ai", label: "Verify Cyber Threat Claims with AI" },
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/security-advisory-validation-using-ai", label: "Security Advisory Validation Using AI" },
       { href: "/use-cases/multi-model-research-for-threat-intelligence", label: "Multi-Model Research for Threat Intelligence" },
       { href: "/use-cases/incident-response-research-panel", label: "Incident Response Research Panel" },
@@ -17749,7 +17749,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/verify-cyber-threat-claims-with-ai", label: "Verify Cyber Threat Claims with AI" },
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/security-advisory-validation-using-ai", label: "Security Advisory Validation Using AI" },
       { href: "/use-cases/ai-consensus-for-security-incident-analysis", label: "AI Consensus for Security Incident Analysis" },
       { href: "/use-cases/trustworthy-ai-for-soc-teams", label: "Trustworthy AI for SOC Teams" },
@@ -17857,7 +17857,7 @@ export const PAGES: PSEOPage[] = [
       },
     ],
     relatedLinks: [
-      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Fact-Checking with AI Models" },
+      { href: "/use-cases/threat-report-fact-checking-with-ai-models", label: "Threat Report Cross-Checking with AI Models" },
       { href: "/use-cases/verify-cyber-threat-claims-with-ai", label: "Verify Cyber Threat Claims with AI" },
       { href: "/use-cases/security-advisory-validation-using-ai", label: "Security Advisory Validation Using AI" },
       { href: "/use-cases/phishing-report-verification-with-ai", label: "Phishing Report Verification with AI" },
@@ -18774,7 +18774,7 @@ export const PAGES: PSEOPage[] = [
     relatedLinks: [
       { href: "/use-cases/verify-help-center-answers-with-ai", label: "Verify Help Center Answers with AI" },
       { href: "/use-cases/verify-troubleshooting-steps-with-ai", label: "Verify Troubleshooting Steps with AI" },
-      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Fact-Check with Multiple AI Models" },
+      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Cross-Check with Multiple AI Models" },
       { href: "/use-cases/ai-consensus-for-knowledge-base-accuracy", label: "AI Consensus for Knowledge Base Accuracy" },
       { href: "/use-cases/should-support-teams-trust-one-ai-model", label: "Should Support Teams Trust One AI Model?" },
       { href: "/use-cases/customer-service-script-verification-with-ai", label: "Customer Service Script Verification with AI" },
@@ -18889,7 +18889,7 @@ export const PAGES: PSEOPage[] = [
     relatedLinks: [
       { href: "/use-cases/knowledge-base-validation-tool-with-ai", label: "Knowledge Base Validation Tool with AI" },
       { href: "/use-cases/verify-help-center-answers-with-ai", label: "Verify Help Center Answers with AI" },
-      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Fact-Check with Multiple AI Models" },
+      { href: "/use-cases/support-article-fact-check-with-multiple-ai-models", label: "Support Article Cross-Check with Multiple AI Models" },
       { href: "/use-cases/multi-model-support-response-checker", label: "Multi-Model Support Response Checker" },
       { href: "/use-cases/trustworthy-ai-for-support-operations", label: "Trustworthy AI for Support Operations" },
       { href: "/use-cases/what-is-a-consensus-score", label: "What Is a Consensus Score?" },
@@ -19138,7 +19138,7 @@ export const PAGES: PSEOPage[] = [
     audience: "Support operations leaders",
     audienceDetail: "Support operations and quality leaders deploying AI across drafting, macros, and knowledge who need it to be accurate, consistent, and reviewable at scale.",
     problem: "Support operations adopt AI for throughput, but a single model's answers are unverified, sometimes inconsistent, and impossible to review once they are reused across the queue. Without a way to check and document AI answers, quality risk scales with volume.",
-    solution: "ConvergePanel makes AI trustworthy for support operations by comparing multiple models, surfacing disagreement, and documenting the review before answers are reused. Trust is defined operationally: answers are verified against documentation, consistency is checked, and the review step is recorded.",
+    solution: "ConvergePanel makes AI trustworthy for support operations by comparing multiple models, surfacing disagreement, and documenting the review before answers are reused. Trust is defined operationally: answers are verified against documentation by your team, consistency is checked, and the review step is recorded.",
     workflow: [
       "Define which answer types flow through the panel before reuse",
       "Run them through ConvergePanel's multi-model panel",
@@ -19212,7 +19212,7 @@ export const PAGES: PSEOPage[] = [
     faq: [
       {
         q: "What does trustworthy AI mean for support operations?",
-        a: "It means AI answers that are verified against documentation, consistent across the queue, current, and reviewed before reuse — with a documented record. ConvergePanel produces those properties rather than relying on a single unverified answer.",
+        a: "It means AI answers that are verified against documentation, consistent across the queue, current, and reviewed before reuse — with a documented record. ConvergePanel supports those properties by comparing models and recording the review; checking answers against documentation stays with your team.",
       },
       {
         q: "How does this reduce operational risk?",
@@ -19467,7 +19467,7 @@ export const PAGES: PSEOPage[] = [
       { href: "/use-cases/prospect-claim-verification-with-ai", label: "Prospect Claim Verification with AI" },
       { href: "/use-cases/should-sales-teams-trust-one-ai-answer", label: "Should Sales Teams Trust One AI Answer?" },
       { href: "/use-cases/research-panel-for-account-planning", label: "Research Panel for Account Planning" },
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/what-is-a-consensus-score", label: "What Is a Consensus Score?" },
       { href: "/use-cases/ai-disagreement-analysis-tool", label: "AI Disagreement Analysis Tool" },
     ],
@@ -19582,7 +19582,7 @@ export const PAGES: PSEOPage[] = [
       { href: "/use-cases/ai-consensus-for-sales-call-prep", label: "AI Consensus for Sales Call Prep" },
       { href: "/use-cases/should-sales-teams-trust-one-ai-answer", label: "Should Sales Teams Trust One AI Answer?" },
       { href: "/use-cases/account-intelligence-validation-with-multiple-ai-models", label: "Account Intelligence Validation with Multiple AI Models" },
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/how-to-verify-competitor-claims-with-ai", label: "How to Verify Competitor Claims with AI" },
       { href: "/use-cases/how-to-verify-an-ai-answer", label: "How to Verify an AI Answer" },
     ],
@@ -19692,7 +19692,7 @@ export const PAGES: PSEOPage[] = [
       },
     ],
     relatedLinks: [
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/how-to-verify-competitor-claims-with-ai", label: "How to Verify Competitor Claims with AI" },
       { href: "/use-cases/verify-account-research-with-ai", label: "Verify Account Research with AI" },
       { href: "/use-cases/prospect-claim-verification-with-ai", label: "Prospect Claim Verification with AI" },
@@ -19787,7 +19787,7 @@ export const PAGES: PSEOPage[] = [
     faq: [
       {
         q: "Does this validate the accuracy of account signals?",
-        a: "No. It validates the synthesis — how models turn signals into a narrative — by comparing them and flagging model-dependent inferences. The underlying signals must be verified against your actual data. The panel grounds the story, not the data.",
+        a: "No. It cross-checks the synthesis — how models turn signals into a narrative — by comparing them and flagging model-dependent inferences. The underlying signals must be verified against your actual data. The panel grounds the story, not the data.",
       },
       {
         q: "How is this different from account research verification?",
@@ -19828,7 +19828,7 @@ export const PAGES: PSEOPage[] = [
     audience: "Revenue and GTM leaders",
     audienceDetail: "Revenue, sales, and GTM leaders deploying AI across research, messaging, and enablement who need it to be accurate and credible in front of buyers.",
     problem: "Revenue teams put AI output where it is most exposed — in buyer-facing claims, battlecards, and outreach. A single model's unverified, sometimes one-sided answer can scale across reps and into the market, turning an efficiency play into a credibility risk.",
-    solution: "ConvergePanel makes AI trustworthy for revenue teams by comparing multiple models, surfacing one-sided or contested framing, and documenting what was verified. Trust is defined operationally: buyer-facing claims are verified, competitive framing is balanced, and the research is recorded before it scales.",
+    solution: "ConvergePanel makes AI trustworthy for revenue teams by comparing multiple models, surfacing one-sided or contested framing, and documenting what was verified. Trust is defined operationally: buyer-facing claims are verified by your team, competitive framing is balanced, and the research is recorded before it scales.",
     workflow: [
       "Define which buyer-facing content flows through the panel",
       "Run claims and messaging through ConvergePanel's multi-model panel",
@@ -19902,7 +19902,7 @@ export const PAGES: PSEOPage[] = [
     faq: [
       {
         q: "What does trustworthy AI mean for a revenue team?",
-        a: "It means buyer-facing claims that are verified, competitive framing that is balanced, and research that is documented before it scales — with human judgment final. ConvergePanel produces those properties rather than relying on a single unverified answer.",
+        a: "It means buyer-facing claims that are verified, competitive framing that is balanced, and research that is documented before it scales — with human judgment final. ConvergePanel supports those properties by comparing models and recording the review; checking claims against authoritative sources stays with your team.",
       },
       {
         q: "How does this protect credibility with buyers?",
@@ -19923,7 +19923,7 @@ export const PAGES: PSEOPage[] = [
     ],
     relatedLinks: [
       { href: "/use-cases/should-sales-teams-trust-one-ai-answer", label: "Should Sales Teams Trust One AI Answer?" },
-      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Fact-Check with AI" },
+      { href: "/use-cases/sales-battlecard-fact-check-with-ai", label: "Sales Battlecard Cross-Check with AI" },
       { href: "/use-cases/account-intelligence-validation-with-multiple-ai-models", label: "Account Intelligence Validation with Multiple AI Models" },
       { href: "/use-cases/how-to-verify-competitor-claims-with-ai", label: "How to Verify Competitor Claims with AI" },
       { href: "/use-cases/research-panel-for-account-planning", label: "Research Panel for Account Planning" },
@@ -21563,7 +21563,7 @@ export const PAGES: PSEOPage[] = [
       { href: "/use-cases/financial-analysis-validation-with-ai", label: "Financial Analysis Validation with AI" },
       { href: "/use-cases/verify-financial-assumptions-with-ai", label: "Verify Financial Assumptions with AI" },
       { href: "/use-cases/ai-consensus-for-budgeting-decisions", label: "AI Consensus for Budgeting Decisions" },
-      { href: "/use-cases/investor-update-fact-check-with-ai-models", label: "Investor Update Fact-Check with AI Models" },
+      { href: "/use-cases/investor-update-fact-check-with-ai-models", label: "Investor Update Cross-Check with AI Models" },
       { href: "/use-cases/trustworthy-ai-for-fpa-teams", label: "Trustworthy AI for FP&A Teams" },
       { href: "/use-cases/finance-memo-review-with-ai-consensus", label: "Finance Memo Review with AI Consensus" },
       { href: "/use-cases/how-to-verify-an-ai-answer", label: "How to Verify an AI Answer" },
@@ -21584,7 +21584,7 @@ export const PAGES: PSEOPage[] = [
     audience: "FP&A teams",
     audienceDetail: "FP&A leaders and analysts who want AI research that strengthens analysis with verification and review rather than injecting unchecked numbers into the model.",
     problem: "FP&A increasingly uses AI for research, narratives, and analysis support — but a single model's output is unverified and easy to fold into a model unchecked. Without verification and a record, AI becomes an unaccountable input into numbers that leadership relies on.",
-    solution: "ConvergePanel makes AI trustworthy for FP&A by comparing multiple models, surfacing disagreement on assumptions, and documenting the review. Trust is defined operationally: figures are verified, assumptions are tested, and the research step is recorded. It does not provide financial advice or approve outputs.",
+    solution: "ConvergePanel makes AI trustworthy for FP&A by comparing multiple models, surfacing disagreement on assumptions, and documenting the review. Trust is defined operationally: figures are verified by your team, assumptions are tested, and the research step is recorded. It does not provide financial advice or approve outputs.",
     workflow: [
       "Frame the FP&A research question or assumption clearly",
       "Run it through ConvergePanel's multi-model panel",
@@ -21621,7 +21621,7 @@ export const PAGES: PSEOPage[] = [
         heading: "Why a Single Answer Is a Modeling Risk",
         paragraphs: [
           "A single model's number can flow into a model and compound through every dependent calculation. Without comparison, FP&A cannot tell which inputs are solid; without a record, it cannot show the inputs were reviewed.",
-          "Multi-model comparison plus documentation converts that risk into a managed process — inputs are verified before they propagate, and the verification is visible.",
+          "Multi-model comparison plus documentation converts that risk into a managed process — contested inputs are identified for checking before they propagate, and the review is visible.",
         ],
       },
       {
@@ -21658,7 +21658,7 @@ export const PAGES: PSEOPage[] = [
     faq: [
       {
         q: "What does trustworthy AI mean for FP&A?",
-        a: "It means verified figures, tested assumptions, balanced framing, current context, and documented review — with human judgment final. ConvergePanel produces those properties rather than letting unverified AI output enter the model.",
+        a: "It means verified figures, tested assumptions, balanced framing, current context, and documented review — with human judgment final. ConvergePanel supports those properties by comparing models and recording the review; checking figures against sources stays with your team.",
       },
       {
         q: "How does this protect the financial model?",
@@ -21691,8 +21691,8 @@ export const PAGES: PSEOPage[] = [
   {
     slug: "investor-update-fact-check-with-ai-models",
     publishedAt: "2026-06-18",
-    title: "Investor Update Fact-Check with AI Models",
-    h1: "Fact-Checking Investor Updates with Multiple AI Models",
+    title: "Investor Update Cross-Check with AI Models",
+    h1: "Cross-Checking Investor Updates with Multiple AI Models",
     metaDescription: "Compare multiple AI models to pressure-test claims in an investor update before it goes out — flagging shaky statements for human review. Not financial advice.",
     category: "claim-verification",
     schemaType: "FAQPage",
@@ -21769,7 +21769,7 @@ export const PAGES: PSEOPage[] = [
         ],
       },
     ],
-    cta: "Fact-Check an Investor Update",
+    cta: "Cross-Check an Investor Update",
     faq: [
       {
         q: "Does this verify the facts in my investor update?",
@@ -22742,7 +22742,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "Most AI research workflows stop at generation. A model produces a confident, well-structured answer — and because it reads well, it gets used. But a confident answer is not a verified one. Models hallucinate citations, compress uncertainty into false clarity, and share training-data biases that produce correlated errors across outputs.\n\nThe problem is structural: research quality is not visible from the outside. You cannot tell whether an AI answer is built on solid evidence or on a model's tendency to sound authoritative. Most tools don't give you the signals to find out. They generate — they don't verify.",
     solution:
-      "Deep research and AI verification is a two-phase workflow. The first phase generates research by running a question across multiple leading models and surfacing where they agree and where they diverge. The second phase verifies that research by reviewing the claims made, the sources cited, the evidence quality, and the reasoning offered — before any of it becomes the basis for a decision.\n\nConvergePanel supports both phases in one workflow. The Research mode queries multiple models and produces a structured synthesis. The Claim Verification mode checks specific claims against the same panel. The disagreement view and audit trail document what was found, what was contested, and how the final synthesis was reached.",
+      "Deep research and AI verification is a two-phase workflow. The first phase generates research by running a question across multiple leading models and surfacing where they agree and where they diverge. The second phase is your review of that research: the claims made, the sources the models cite, the evidence quality, and the reasoning offered — before any of it becomes the basis for a decision.\n\nConvergePanel supports both phases in one workflow by laying these out side by side; checking the cited sources stays with you. The Research mode queries multiple models and produces a structured synthesis. The Claim Verification mode checks specific claims against the same panel. The disagreement view and audit trail document what was found, what was contested, and how the final synthesis was reached.",
     workflow: [
       "Define the research question precisely — ambiguous questions produce ambiguous research",
       "Add context, relevant documents, or constraints that should shape model responses",
@@ -27409,7 +27409,7 @@ export const PAGES: PSEOPage[] = [
       { label: "Stress-test the investment thesis", href: "/use-cases/ai-thesis-fragility" },
       { label: "Review the liquidity risk", href: "/use-cases/check-if-ai-ignored-liquidity-risk" },
       { label: "Financial Analysis Validation with AI", href: "/use-cases/financial-analysis-validation-with-ai" },
-      { label: "Investor Update Fact-Check with AI Models", href: "/use-cases/investor-update-fact-check-with-ai-models" },
+      { label: "Investor Update Cross-Check with AI Models", href: "/use-cases/investor-update-fact-check-with-ai-models" },
       { label: "How to identify blind spots in AI answers", href: "/use-cases/how-to-identify-blind-spots-in-ai-answers" },
     ],
     cta: "Find the Missing Downside",
@@ -27612,7 +27612,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "\"We expect underlying growth in the range of 8 to 10 percent, assuming stable currency\" is a conditional range with a stated assumption. \"The company guided to 9 percent growth\" is a single confident number with the condition quietly dropped. An AI summary can produce the second sentence from the first without technically fabricating anything — it just rounded a range to its midpoint and treated an assumption as a given.\n\nThe conversion happens because paraphrasing naturally compresses hedged, conditional language into cleaner, more citable statements. The cost is that the compressed version sounds like a commitment where the original was a conditional estimate — and that difference is exactly what matters if the condition doesn't hold.",
     solution:
-      "ConvergePanel checks the AI's paraphrase against the source wording across five models: was this a range or a midpoint, was it conditional or absolute, did the summary preserve or drop the stated assumptions. Where a model's interpretation adds certainty the original statement didn't have, that's the correction to make before the summary is used.",
+      "ConvergePanel asks five models to compare the AI's paraphrase with the source wording (paste the original statement alongside it; ConvergePanel does not retrieve it): was this a range or a midpoint, was it conditional or absolute, did the summary preserve or drop the stated assumptions. Where a model's interpretation adds certainty the original statement didn't have, that's the correction to make before the summary is used.",
     workflow: [
       "Pull the exact management wording from the transcript or release, not a prior summary of it",
       "Identify whether the statement is guidance, a target, an outlook, or an aspiration",
@@ -27679,7 +27679,7 @@ export const PAGES: PSEOPage[] = [
       { label: "Check whether GAAP and non-GAAP metrics were mixed", href: "/use-cases/check-if-ai-mixed-gaap-and-non-gaap-metrics" },
       { label: "Review the liquidity risk", href: "/use-cases/check-if-ai-ignored-liquidity-risk" },
       { label: "Forecast Narrative Verification with AI", href: "/use-cases/forecast-narrative-verification-with-ai" },
-      { label: "Investor Update Fact-Check with AI Models", href: "/use-cases/investor-update-fact-check-with-ai-models" },
+      { label: "Investor Update Cross-Check with AI Models", href: "/use-cases/investor-update-fact-check-with-ai-models" },
     ],
     cta: "Review the Guidance Interpretation",
     category: "how-to",
@@ -27697,7 +27697,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A revenue growth chart and a cash position are two different stories, and an AI narrative built mostly from the income statement will tell you the first one and skip the second. A company can grow revenue while burning cash faster than it can raise or borrow more of it — and nothing about a growth narrative signals that risk unless someone specifically checks the cash flow statement and the balance sheet against it.\n\nThis is where growth stories quietly turn into liquidity crises: not because the growth wasn't real, but because funding it required assumptions about credit access or working capital that never got named.",
     solution:
-      "ConvergePanel checks an AI-generated narrative against a specific liquidity checklist across five models — cash position, operating cash flow, debt maturities, and covenant headroom — and flags where the narrative's confidence outruns what the cash-flow picture actually supports.",
+      "ConvergePanel asks five models to review an AI-generated narrative against a specific liquidity checklist — cash position, operating cash flow, debt maturities, and covenant headroom — and shows where they flag the narrative's confidence as outrunning what the cash-flow picture actually supports.",
     workflow: [
       "Pull cash balance, operating cash flow, and free cash flow from the source financials",
       "Check the debt maturity schedule for near-term refinancing need",
@@ -27791,7 +27791,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A case report, an observational study, and a randomized controlled trial can all be cited in the same sentence with the same confident tone — and an AI model has no reliable way to signal that one of those three is a far weaker basis for a claim than the others. \"Studies show\" can mean a single case report describing one patient or a meta-analysis of forty trials. The words don't tell you which.\n\nThe mismatch matters most exactly where it's least visible: a rare-but-serious adverse event reported in a single case gets summarized with the same certainty as an effect established across multiple large trials, because both are, technically, \"evidence.\"",
     solution:
-      "ConvergePanel checks an AI-generated clinical summary against the evidence hierarchy across five models — what type of study actually produced the claim, and whether the summary's confidence matches that level. Where models disagree on how strong the underlying evidence is, that's the claim to trace back to its source before repeating it.",
+      "ConvergePanel asks five models to assess an AI-generated clinical summary against the evidence hierarchy — what type of study likely produced the claim, and whether the summary's confidence matches that level. ConvergePanel does not check the underlying study itself. Where models disagree on how strong the underlying evidence is, that's the claim to trace back to its source before repeating it.",
     workflow: [
       "Identify the specific study or source behind each clinical claim in the summary",
       "Classify the evidence type — case report, observational study, RCT, meta-analysis, or guideline",
@@ -27877,7 +27877,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "\"Drug X significantly improved symptoms compared to placebo\" can be a completely accurate sentence and still leave out everything that matters: how large the improvement actually was, which patients it was tested in, and what the dropout and adverse-event rates looked like in the treatment arm. Every individual word can be true while the overall impression the sentence creates is wrong.\n\nAI summaries compress trial results in exactly this way — toward the topline finding and away from the population, effect size, and safety context that determine whether the topline finding actually matters for a given patient or claim.",
     solution:
-      "ConvergePanel checks an AI-generated trial summary against the source data across five models: does the summary preserve the population, the effect size, the confidence interval, and the safety findings — or does it compress them into a cleaner, less qualified statement. Where models disagree on whether a qualification was dropped, that's the exact line to check against the paper.",
+      "ConvergePanel asks five models whether an AI-generated trial summary is faithful to the trial's reported results (it does not check the paper itself): does the summary preserve the population, the effect size, the confidence interval, and the safety findings — or does it compress them into a cleaner, less qualified statement. Where models disagree on whether a qualification was dropped, that's the exact line to check against the paper.",
     workflow: [
       "Identify the trial's study design, population, and sample size from the methods section",
       "Check inclusion and exclusion criteria against how the summary describes the studied population",
@@ -27985,7 +27985,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A preprint is a real paper, often from real researchers, describing real data — and it has not yet been through peer review. An AI model citing \"a recent study found X\" frequently can't distinguish a preprint from a peer-reviewed journal article, because both are indexed, both look like papers, and both get cited the same way in casual summaries.\n\nThe distinction matters because preprints are exactly where methodological problems, overstated conclusions, and results that don't replicate are most likely to still be present — that's what peer review exists to catch, and a preprint by definition hasn't been through it yet.",
     solution:
-      "ConvergePanel checks the cited paper's actual publication status across five models: is this a preprint, a peer-reviewed article, or has the preprint since been superseded by a peer-reviewed version with different conclusions. Where a claim rests on an unreviewed preprint, that's flagged before the claim gets repeated as settled.",
+      "ConvergePanel asks five models about the cited paper's publication status: is this a preprint, a peer-reviewed article, or has the preprint since been superseded by a peer-reviewed version with different conclusions. ConvergePanel does not look the paper up itself, so confirm its status at the journal or preprint server. Where models indicate a claim rests on an unreviewed preprint, that's the claim to confirm before it gets repeated as settled.",
     workflow: [
       "Identify the specific paper behind the claim, by author and title, not just the claim itself",
       "Confirm the publication venue — a preprint server or a peer-reviewed journal",
@@ -28071,7 +28071,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "\"The treatment significantly reduced symptoms\" can be an accurate sentence about a trial where 22% of patients in the treatment arm discontinued due to side effects and one serious adverse event occurred that the control arm didn't see. Nothing in the efficacy sentence is false. It just isn't the whole result — and an AI summary optimizing for a clean, citable takeaway will reliably keep the first half of that picture and drop the second.\n\nThe omission compounds because safety data is structurally harder to summarize than efficacy data. A primary endpoint is one number. Adverse events are a list — categorized by severity, frequency, and arm — that resists collapsing into a single confident sentence. AI models take the path of least resistance: they report the number that summarizes cleanly and treat the list as supporting detail, or drop it entirely.",
     solution:
-      "ConvergePanel checks an AI-generated summary against a specific safety checklist across five models: were adverse events mentioned at all, were serious adverse events distinguished from minor ones, was the discontinuation rate reported, and does the summary's overall tone match what the safety data actually shows. Where models disagree on whether the safety picture was adequately represented, that disagreement is the flag to trace back to the source paper before the summary is used.",
+      "ConvergePanel asks five models to review an AI-generated summary against a specific safety checklist: were adverse events mentioned at all, were serious adverse events distinguished from minor ones, was the discontinuation rate reported, and does the summary's overall tone match what the safety data actually shows. Where models disagree on whether the safety picture was adequately represented, that disagreement is the flag to trace back to the source paper before the summary is used.",
     workflow: [
       "Read the AI summary and note whether adverse events are mentioned at all",
       "Find the trial's actual adverse event table in the source paper or registry, not a secondary summary of it",
@@ -28266,7 +28266,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A valuation model can produce a number to the exact cent while resting on a terminal growth rate that exceeds long-run GDP growth forever, or a discount rate that doesn't reflect the company's actual risk profile. The precision of the output has nothing to do with the soundness of the inputs — and an AI-generated valuation summary rarely surfaces which specific assumption is doing the most work.\n\nThe risk compounds because valuation math is genuinely sensitive to small assumption changes. A one-point shift in terminal growth or discount rate can move a valuation by a large percentage, and that sensitivity is exactly what a clean, confident-sounding output tends to hide.",
     solution:
-      "ConvergePanel checks an AI-generated valuation against a specific assumption checklist across five models — growth, margin, discount rate, terminal value, share count, and currency — and flags where an assumption looks aggressive, internally inconsistent, or unstated. Where models disagree on whether an assumption is reasonable, that's the input to stress-test before trusting the output.",
+      "ConvergePanel asks five models to review an AI-generated valuation against a specific assumption checklist — growth, margin, discount rate, terminal value, share count, and currency — and shows where they flag an assumption as aggressive, internally inconsistent, or unstated. Where models disagree on whether an assumption is reasonable, that's the input to stress-test before trusting the output.",
     workflow: [
       "List every assumption feeding the valuation, not just the final output",
       "Check the discount rate against the company's actual risk profile, not a generic industry average",
@@ -28452,7 +28452,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A trial can hit its secondary endpoint, miss its primary endpoint, and still get summarized as \"the drug worked\" if the summary doesn't distinguish which endpoint actually produced the positive result. A surrogate endpoint — a biomarker change, say — getting reported with the same weight as an actual clinical outcome is a related and equally common compression.\n\nThe endpoint is what the trial was designed and powered to test. Reporting the result without naming the endpoint type strips out the single piece of context that determines how much the result should actually change anyone's confidence.",
     solution:
-      "ConvergePanel checks an AI-generated trial summary against the endpoint structure across five models: was the reported result on the primary endpoint or a secondary one, was it prespecified or found post hoc, and does a surrogate endpoint get presented with the certainty of a hard clinical outcome. Where models disagree on which endpoint a claim is actually based on, that's the detail to trace back to the trial's own methods section.",
+      "ConvergePanel asks five models to assess an AI-generated trial summary against the trial's endpoint structure (it does not read the trial record itself): was the reported result on the primary endpoint or a secondary one, was it prespecified or found post hoc, and does a surrogate endpoint get presented with the certainty of a hard clinical outcome. Where models disagree on which endpoint a claim is actually based on, that's the detail to trace back to the trial's own methods section.",
     workflow: [
       "Identify the trial's prespecified primary endpoint from its registration or methods section",
       "Check whether the AI summary's headline claim is based on the primary endpoint or a secondary one",
@@ -28544,7 +28544,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "\"A compound reduced tumor growth\" in a mouse model is real, published research. \"A compound may help treat cancer\" is a sentence about humans that the mouse study never tested. AI summaries make this leap constantly, because the two sentences share almost all the same words and only one of them is actually supported by the cited study.\n\nThe gap between preclinical and clinical evidence is exactly where dose scaling, species differences, and mechanism translation most often break down — a majority of promising animal findings never replicate in human trials, which is precisely why the distinction has to survive the summary, not just the original paper.",
     solution:
-      "ConvergePanel checks an AI-generated summary against the evidence stage across five models: was this in vitro, animal, or human evidence, and did the summary's language stay within what that stage actually supports. Where a model's phrasing implies clinical relevance a preclinical study can't establish, that's the overstatement to correct before the claim is repeated.",
+      "ConvergePanel asks five models to assess an AI-generated summary against the evidence stage (it does not read the underlying study itself): was this in vitro, animal, or human evidence, and did the summary's language stay within what that stage actually supports. Where a model's phrasing implies clinical relevance a preclinical study can't establish, that's the overstatement to correct before the claim is repeated.",
     workflow: [
       "Identify the exact study type behind the claim — in vitro, animal model, or a specific human trial phase",
       "Check the species and whether the mechanism is known to translate to humans",
@@ -28633,7 +28633,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "An AI-generated literature summary reads as thorough because it cites real papers with real findings — but citing real papers isn't the same as covering the field. A summary built mostly from recent, English-language, positive-result papers can look complete while missing the null-result studies, the foreign-language findings, or the retraction that would change the conclusion.\n\nThe gap is invisible from inside the summary itself. Nothing about a well-organized list of supporting citations signals what's missing from it — the only way to find the gap is to check what wasn't searched.",
     solution:
-      "ConvergePanel checks an AI-generated literature summary against a coverage checklist across five models: what date range, what databases, what languages, and — critically — whether null and contradictory findings were represented alongside the positive ones. Where models disagree on whether coverage looks complete, that's the specific dimension to search directly before trusting the summary's conclusion.",
+      "ConvergePanel asks five models to review an AI-generated literature summary against a coverage checklist: what date range, what databases, what languages, and — critically — whether null and contradictory findings were represented alongside the positive ones. Where models disagree on whether coverage looks complete, that's the specific dimension to search directly before trusting the summary's conclusion.",
     workflow: [
       "Identify the research question the summary is meant to answer",
       "Check the publication date range and databases the summary appears to draw from",
@@ -28736,7 +28736,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "A company's largest \"supplier\" can be owned by the same person who controls the company itself, and nothing about the word \"supplier\" signals that relationship. An AI-generated background summary describes entities and transactions as it finds them named — it doesn't reliably trace who actually sits behind each name, which is exactly where related-party risk lives.\n\nThe risk isn't that the AI states something false. The transaction is real, the counterparty name is real. What's missing is the connective tissue: the shared ownership, the overlapping board seat, the family relationship — the specific thing that turns an ordinary-looking transaction into a related-party one.",
     solution:
-      "ConvergePanel checks a company background summary across five models against a specific relationship checklist — ownership overlap, board overlap, family ties, supplier and customer dependency — and flags where a named counterparty might not be as independent as the summary implies. Where models disagree on whether a relationship looks arm's-length, that's the specific link to trace through public filings.",
+      "ConvergePanel asks five models to review a company background summary against a specific relationship checklist — ownership overlap, board overlap, family ties, supplier and customer dependency — and shows where they flag that a named counterparty might not be as independent as the summary implies. Where models disagree on whether a relationship looks arm's-length, that's the specific link to trace through public filings.",
     workflow: [
       "List every counterparty, supplier, customer, and shareholder named in the research",
       "Check each for shared ownership, directors, or executives with the company itself",
@@ -28820,7 +28820,7 @@ export const PAGES: PSEOPage[] = [
     problem:
       "The name on the storefront, the name on the contract, and the name that actually reports financials to regulators can be three different legal entities stacked inside one corporate structure. An AI summary describing \"the company\" by its trade name can quietly attribute financials, liabilities, or contractual obligations to the wrong entity in that stack — the parent instead of the operating subsidiary, or vice versa.\n\nThis matters precisely because liability and financial exposure attach to a specific legal entity, not to a brand. Getting the entity wrong isn't a cosmetic error — it can mean researching the wrong balance sheet or assuming the wrong party bears a contractual obligation.",
     solution:
-      "ConvergePanel checks a company research summary across five models against the actual corporate structure: which entity is named in filings, which one is the contract counterparty, and which one's financial statements are actually being described. Where models disagree on which entity in the structure a given fact applies to, that's the specific link to verify against a filing.",
+      "ConvergePanel asks five models to assess a company research summary against the corporate structure (it does not read the filings itself): which entity is named in filings, which one is the contract counterparty, and which one's financial statements are actually being described. Where models disagree on which entity in the structure a given fact applies to, that's the specific link to verify against a filing.",
     workflow: [
       "Identify the exact legal entity name, not just the trade name, from a regulatory filing or contract",
       "Map the corporate structure — parent, intermediate holding entities, and operating subsidiaries",
