@@ -91,7 +91,8 @@ async function resolveWorkspaceDisplayName(workspaceId: string): Promise<string>
   return FALLBACK_WORKSPACE_NAME;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "POST");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
@@ -174,7 +175,8 @@ export async function POST(req: NextRequest, { params }: { params: { workspaceId
   );
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "GET");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

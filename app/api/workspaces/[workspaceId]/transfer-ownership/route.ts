@@ -46,7 +46,8 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveRequestIdentity(req);
   if (identity.status !== "authenticated") {
     logIdentityResolutionFailure({ route: "POST /api/workspaces/[workspaceId]/transfer-ownership", method: "POST", failureCategory: identity.reason });

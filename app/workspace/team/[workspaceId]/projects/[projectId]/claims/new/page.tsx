@@ -30,10 +30,11 @@ import TeamClaimComposerShell from "@/components/workspace/claims/TeamClaimCompo
 export const dynamic = "force-dynamic";
 
 export default async function TeamProjectClaimCreatePage({
-  params,
+  params: paramsPromise,
 }: {
-  params: { workspaceId: string; projectId: string };
+  params: Promise<{ workspaceId: string; projectId: string }>;
 }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

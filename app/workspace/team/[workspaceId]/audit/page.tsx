@@ -14,7 +14,8 @@ import { WORKSPACE_GOVERNANCE_SUMMARY_ENABLED, WORKSPACE_REVIEW_INTEGRITY_METRIC
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceAuditLogPage({ params }: { params: { workspaceId: string } }) {
+export default async function WorkspaceAuditLogPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

@@ -27,7 +27,8 @@ import TeamVideoComposerShell from "@/components/workspace/videos/TeamVideoCompo
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamUnfiledVideoCreatePage({ params }: { params: { workspaceId: string } }) {
+export default async function TeamUnfiledVideoCreatePage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

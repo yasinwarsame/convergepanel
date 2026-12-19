@@ -36,7 +36,8 @@ import WorkspaceRunReviewSection from "@/components/workspace/WorkspaceRunReview
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceRunDetailPage({ params }: { params: { runId: string } }) {
+export default async function WorkspaceRunDetailPage({ params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

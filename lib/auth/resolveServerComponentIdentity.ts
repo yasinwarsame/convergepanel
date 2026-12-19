@@ -48,7 +48,8 @@ export interface ServerComponentIdentity {
  * has zero authentication side effects beyond this verification read.
  */
 export async function resolveServerComponentIdentity(): Promise<ServerComponentIdentity | null> {
-  const sessionCookie = cookies().get("__session")?.value;
+  // Next.js 15+: cookies() is async. Position unchanged (outside the try, exactly as before).
+  const sessionCookie = (await cookies()).get("__session")?.value;
   try {
     const result = await verifySessionCookieValue(sessionCookie);
     return result ? { uid: result.uid } : null;

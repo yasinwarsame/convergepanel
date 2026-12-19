@@ -434,7 +434,8 @@ async function executeAndPersistTeamClaimVerification(args: {
   return NextResponse.json(responsePayload, { status: 200 });
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   try {
     // ============================================
     // AUTHENTICATION
@@ -648,7 +649,8 @@ async function getUidForList(req: NextRequest): Promise<string | NextResponse> {
   return NextResponse.json({ ok: false, errorCode: "auth_error", message: "Authentication failed." }, { status: 401 });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUidForList(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

@@ -61,7 +61,8 @@ async function getUid(req: NextRequest, method: "GET" | "PATCH"): Promise<string
   return NextResponse.json({ ok: false, errorCode: "auth_error", message: "Authentication failed." }, { status: 401 });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "GET");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
@@ -125,7 +126,8 @@ export async function GET(req: NextRequest, { params }: { params: { workspaceId:
   }
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "PATCH");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

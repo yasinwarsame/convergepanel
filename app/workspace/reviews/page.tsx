@@ -68,7 +68,8 @@ function firstStringParam(value: string | string[] | undefined): string | null {
   return typeof raw === "string" && raw.length > 0 ? raw : null;
 }
 
-export default async function WorkspaceReviewsPage({ searchParams }: { searchParams: { [key: string]: string | string[] | undefined } }) {
+export default async function WorkspaceReviewsPage({ searchParams: searchParamsPromise }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  const searchParams = await searchParamsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

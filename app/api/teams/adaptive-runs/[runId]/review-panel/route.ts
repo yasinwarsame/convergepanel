@@ -173,7 +173,8 @@ function mapPanelMutationFailure(reason: string) {
   }
 }
 
-export async function GET(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await authorizeAndLoadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { uid, team, role, callerEmail, governanceRecord } = ctx;
@@ -357,7 +358,8 @@ export async function GET(req: NextRequest, { params }: { params: { runId: strin
   });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await authorizeAndLoadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { uid, team, governanceRecord } = ctx;
@@ -447,7 +449,8 @@ export async function PUT(req: NextRequest, { params }: { params: { runId: strin
   });
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await authorizeAndLoadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { uid, team, governanceRecord } = ctx;

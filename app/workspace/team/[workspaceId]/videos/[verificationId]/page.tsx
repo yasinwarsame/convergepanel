@@ -24,7 +24,8 @@ import TeamVideoDetailShell from "@/components/workspace/videos/TeamVideoDetailS
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamUnfiledVideoDetailPage({ params }: { params: { workspaceId: string; verificationId: string } }) {
+export default async function TeamUnfiledVideoDetailPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string; verificationId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

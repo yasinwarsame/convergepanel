@@ -15,7 +15,8 @@ import WorkspaceMembersShell from "@/components/workspace/WorkspaceMembersShell"
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceMembersPage({ params }: { params: { workspaceId: string } }) {
+export default async function WorkspaceMembersPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

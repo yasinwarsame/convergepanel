@@ -14,7 +14,8 @@ import WorkspaceOverviewShell from "@/components/workspace/WorkspaceOverviewShel
 
 export const dynamic = "force-dynamic";
 
-export default async function WorkspaceOverviewPage({ params }: { params: { workspaceId: string } }) {
+export default async function WorkspaceOverviewPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

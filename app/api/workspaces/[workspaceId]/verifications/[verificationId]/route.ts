@@ -80,7 +80,8 @@ function concealed() {
   return NextResponse.json(body, { status });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string; verificationId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; verificationId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

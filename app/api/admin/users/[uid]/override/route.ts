@@ -23,8 +23,9 @@ export const runtime = "nodejs";
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { uid: string } }
+  { params: paramsPromise }: { params: Promise<{ uid: string }> }
 ) {
+  const params = await paramsPromise;
   // SEC-3 / S2-b: SYSTEM_ADMIN (live claim, bearer only), refused BEFORE any read or write.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "POST /api/admin/users/[uid]/override" });
   if (!access.ok) return privilegedDenialResponse(access);
@@ -148,8 +149,9 @@ export async function POST(
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { uid: string } }
+  { params: paramsPromise }: { params: Promise<{ uid: string }> }
 ) {
+  const params = await paramsPromise;
   // SEC-3 / S2-b: SYSTEM_ADMIN (live claim, bearer only), refused BEFORE any read or write.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "DELETE /api/admin/users/[uid]/override" });
   if (!access.ok) return privilegedDenialResponse(access);

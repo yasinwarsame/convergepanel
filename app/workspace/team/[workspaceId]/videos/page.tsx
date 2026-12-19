@@ -23,7 +23,8 @@ import TeamWorkspaceVideosShell from "@/components/workspace/videos/TeamWorkspac
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamWorkspaceVideosPage({ params }: { params: { workspaceId: string } }) {
+export default async function TeamWorkspaceVideosPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

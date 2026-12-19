@@ -77,7 +77,8 @@ async function resolveWorkspaceDisplayName(workspaceId: string): Promise<string>
   return FALLBACK_WORKSPACE_NAME;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string; invitationId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; invitationId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

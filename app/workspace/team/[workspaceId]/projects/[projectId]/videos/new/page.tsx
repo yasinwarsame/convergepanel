@@ -31,10 +31,11 @@ import TeamVideoComposerShell from "@/components/workspace/videos/TeamVideoCompo
 export const dynamic = "force-dynamic";
 
 export default async function TeamProjectVideoCreatePage({
-  params,
+  params: paramsPromise,
 }: {
-  params: { workspaceId: string; projectId: string };
+  params: Promise<{ workspaceId: string; projectId: string }>;
 }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

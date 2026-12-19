@@ -92,7 +92,8 @@ function overrideErrorResponse(reason: OverrideWorkspaceReviewPanelFailureReason
   return authDenialResponse(reason as TeamMutationAuthorizationDenialReason);
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveRequestIdentity(req);
   if (identity.status !== "authenticated") {
     logIdentityResolutionFailure({ route: "/api/workspaces/[workspaceId]/runs/[runId]/review-override", method: "POST", failureCategory: identity.reason });

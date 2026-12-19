@@ -97,7 +97,8 @@ function parseScope(searchParams: URLSearchParams): { ok: true; scope: TeamWorks
   return { ok: false };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, { route: "GET /api/workspaces/[workspaceId]/runs", method: "GET" });
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
@@ -160,7 +161,8 @@ export async function GET(req: NextRequest, { params }: { params: { workspaceId:
 
 const ALLOWED_POST_BODY_KEYS = new Set(["question", "selectedModels", "projectId"]);
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   // Captured first: the adaptive retry budget must include auth, quota,
   // classification and the panel itself (lib/adaptiveSchema/retryBudget.ts).
   const requestBudget = startResearchRequestBudget();

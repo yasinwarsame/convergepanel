@@ -13,7 +13,8 @@ import { handleReportReviewContextGet } from "@/lib/workspaces/reportReviewConte
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await reportReviewCaller(req, "/api/workspaces/[workspaceId]/runs/[runId]/report-review", params.workspaceId);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const body = await readJsonObject(req);
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: { workspaceId
 }
 
 /** Order B, Stage B2 — read-only report-review context (record, previous cycles, assignment, viewer decision ability). */
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   return handleReportReviewContextGet(req, params);
 }

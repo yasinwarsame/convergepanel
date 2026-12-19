@@ -102,7 +102,8 @@ function mutationErrorResponse(reason: PutWorkspaceReviewAssignmentFailureReason
   return authDenialResponse(reason as TeamMutationAuthorizationDenialReason);
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "GET");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
@@ -143,7 +144,8 @@ interface PutBody {
   dueAt?: unknown;
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "PUT");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;
@@ -192,7 +194,8 @@ interface DeleteBody {
   expectedRevision?: unknown;
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req, "DELETE");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

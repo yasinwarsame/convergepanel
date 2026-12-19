@@ -17,8 +17,9 @@ export const runtime = "nodejs";
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { uid: string } }
+  { params: paramsPromise }: { params: Promise<{ uid: string }> }
 ) {
+  const params = await paramsPromise;
   // SEC-3 / S2-b: SYSTEM_ADMIN (live claim, bearer only), refused BEFORE any read or write.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "GET /api/admin/users/[uid]/details" });
   if (!access.ok) return privilegedDenialResponse(access);

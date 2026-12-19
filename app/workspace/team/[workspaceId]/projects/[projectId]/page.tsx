@@ -27,7 +27,8 @@ import { resolveAssigneePresentations } from "@/lib/workspaces/assigneePresentat
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamProjectDetailPage({ params }: { params: { workspaceId: string; projectId: string } }) {
+export default async function TeamProjectDetailPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string; projectId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

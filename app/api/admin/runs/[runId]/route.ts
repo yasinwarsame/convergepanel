@@ -70,8 +70,9 @@ function auditRunType(collection: CollectionName): string {
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { runId: string } }
+  { params: paramsPromise }: { params: Promise<{ runId: string }> }
 ) {
+  const params = await paramsPromise;
   const access = await requirePrivilegedAccess(request, "ADMIN_PORTAL", { route: "GET /api/admin/runs/[runId]" });
   if (!access.ok) return privilegedDenialResponse(access);
   if (!adminDb) return NextResponse.json({ ok: false, error: "Database unavailable" }, { status: 500 });
@@ -118,8 +119,9 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { runId: string } }
+  { params: paramsPromise }: { params: Promise<{ runId: string }> }
 ) {
+  const params = await paramsPromise;
   // Phase FIRST-ADMIN-C4: governance-status mutation on another user's run.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "PATCH /api/admin/runs/[runId]" });
   if (!access.ok) return privilegedDenialResponse(access);
@@ -242,8 +244,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { runId: string } }
+  { params: paramsPromise }: { params: Promise<{ runId: string }> }
 ) {
+  const params = await paramsPromise;
   // Phase FIRST-ADMIN-C4: permanent cross-user deletion.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "DELETE /api/admin/runs/[runId]" });
   if (!access.ok) return privilegedDenialResponse(access);

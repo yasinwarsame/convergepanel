@@ -32,10 +32,11 @@ import TeamClaimDetailShell from "@/components/workspace/projects/TeamClaimDetai
 export const dynamic = "force-dynamic";
 
 export default async function TeamProjectClaimDetailPage({
-  params,
+  params: paramsPromise,
 }: {
-  params: { workspaceId: string; projectId: string; verificationId: string };
+  params: Promise<{ workspaceId: string; projectId: string; verificationId: string }>;
 }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

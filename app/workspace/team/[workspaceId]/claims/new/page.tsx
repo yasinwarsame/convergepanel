@@ -28,12 +28,14 @@ import { parseTeamClaimOriginQuery } from "@/lib/workspaces/teamClaimOriginHando
 export const dynamic = "force-dynamic";
 
 export default async function TeamUnfiledClaimCreatePage({
-  params,
-  searchParams,
+  params: paramsPromise,
+  searchParams: searchParamsPromise,
 }: {
-  params: { workspaceId: string };
-  searchParams?: Record<string, string | string[] | undefined>;
+  params: Promise<{ workspaceId: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  const params = await paramsPromise;
+  const searchParams = await searchParamsPromise;
   // R4-I4 — classify the handoff BEFORE any access work, so a malformed
   // research link can never be quietly downgraded into an unrelated free-text
   // claim form. The source run is deliberately NOT read here: the POST owns

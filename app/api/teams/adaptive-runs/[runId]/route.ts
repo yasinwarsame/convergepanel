@@ -21,7 +21,8 @@ function errorResponse(status: number, code: string, message: string) {
   return NextResponse.json({ ok: false, error: { code, message } }, { status });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getRequestUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

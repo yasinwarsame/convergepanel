@@ -131,7 +131,8 @@ function toManagementDto(identity: SourceIdentityV1, standing: ManagementStandin
   };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const g = await gate(req, "GET", params.workspaceId);
   if (!g.ok) return g.response;
 
@@ -227,7 +228,8 @@ function mutationResponse(result: ApplyStandingResult): NextResponse {
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const g = await gate(req, "POST", params.workspaceId);
   if (!g.ok) return g.response;
 

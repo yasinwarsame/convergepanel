@@ -30,7 +30,8 @@ import TeamResearchComposerShell from "@/components/workspace/projects/TeamResea
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamProjectResearchComposerPage({ params }: { params: { workspaceId: string; projectId: string } }) {
+export default async function TeamProjectResearchComposerPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string; projectId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

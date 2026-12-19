@@ -50,7 +50,8 @@ async function getUid(req: NextRequest): Promise<string | NextResponse> {
   return NextResponse.json({ ok: false, errorCode: "auth_error", message: "Authentication failed." }, { status: 401 });
 }
 
-export async function PATCH(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function PATCH(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

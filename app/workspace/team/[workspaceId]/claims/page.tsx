@@ -23,7 +23,8 @@ import TeamWorkspaceClaimsShell from "@/components/workspace/claims/TeamWorkspac
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamWorkspaceClaimsPage({ params }: { params: { workspaceId: string } }) {
+export default async function TeamWorkspaceClaimsPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

@@ -29,7 +29,8 @@ import { logger } from "@/lib/logger";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveRequestIdentity(req);
   if (identity.status !== "authenticated") {
     logIdentityResolutionFailure({ route: "GET /api/workspaces/[workspaceId]/governance-summary", method: "GET", failureCategory: identity.reason });

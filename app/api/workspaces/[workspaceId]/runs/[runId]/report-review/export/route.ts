@@ -47,7 +47,8 @@ function internal() {
   return NextResponse.json(body, { status });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await reportReviewCaller(req, ROUTE, params.workspaceId, "GET");
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

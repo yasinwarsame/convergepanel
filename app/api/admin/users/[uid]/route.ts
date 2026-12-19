@@ -58,8 +58,9 @@ export const runtime = "nodejs";
  */
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { uid: string } }
+  { params: paramsPromise }: { params: Promise<{ uid: string }> }
 ) {
+  const params = await paramsPromise;
   // SEC-3 / S2-b: SYSTEM_ADMIN (live claim, bearer only), refused BEFORE any read or write.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "PATCH /api/admin/users/[uid]" });
   if (!access.ok) return privilegedDenialResponse(access);
@@ -160,8 +161,9 @@ export async function PATCH(
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { uid: string } }
+  { params: paramsPromise }: { params: Promise<{ uid: string }> }
 ) {
+  const params = await paramsPromise;
   // SEC-3 / S2-b: SYSTEM_ADMIN (live claim, bearer only), refused BEFORE any read or write.
   const access = await requirePrivilegedAccess(request, "SYSTEM_ADMIN", { route: "DELETE /api/admin/users/[uid]" });
   if (!access.ok) return privilegedDenialResponse(access);

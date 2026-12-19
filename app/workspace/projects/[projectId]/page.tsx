@@ -39,7 +39,8 @@ import ProjectDetailShell from "@/components/projects/ProjectDetailShell";
 
 export const dynamic = "force-dynamic";
 
-export default async function ProjectDetailPage({ params }: { params: { projectId: string } }) {
+export default async function ProjectDetailPage({ params: paramsPromise }: { params: Promise<{ projectId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

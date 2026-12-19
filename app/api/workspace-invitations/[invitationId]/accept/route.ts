@@ -72,7 +72,8 @@ function mapAcceptDenial(result: Exclude<AcceptWorkspaceInvitationResult, { stat
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { invitationId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ invitationId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

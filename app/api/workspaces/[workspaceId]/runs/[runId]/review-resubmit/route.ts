@@ -75,7 +75,8 @@ interface ResubmitBody {
   expectedUpdatedAt?: unknown;
 }
 
-export async function POST(req: NextRequest, { params }: { params: { workspaceId: string; runId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

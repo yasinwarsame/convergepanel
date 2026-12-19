@@ -145,7 +145,8 @@ function mapVoteSubmissionFailure(reason: string) {
   }
 }
 
-export async function POST(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await loadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { uid, team, governanceRecord } = ctx;
@@ -223,7 +224,8 @@ export async function POST(req: NextRequest, { params }: { params: { runId: stri
   });
 }
 
-export async function GET(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await loadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { uid, team, callerEmail } = ctx;

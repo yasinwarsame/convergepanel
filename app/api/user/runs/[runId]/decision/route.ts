@@ -63,7 +63,8 @@ async function getUid(req: NextRequest): Promise<string | NextResponse> {
   return errorResponse(401, "auth_error", "Authentication failed.");
 }
 
-export async function POST(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

@@ -73,7 +73,8 @@ function parseProjectFilter(searchParams: URLSearchParams): ProjectFilterParseRe
   return { ok: true, projectFilter: undefined };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { workspaceId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const uidOrRes = await getUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

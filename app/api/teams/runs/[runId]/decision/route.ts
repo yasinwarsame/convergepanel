@@ -37,8 +37,9 @@ class DecisionRefused extends Error {
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: { runId: string } }
+  { params: paramsPromise }: { params: Promise<{ runId: string }> }
 ) {
+  const params = await paramsPromise;
   const uidOrRes = await getRequestUid(req);
   if (uidOrRes instanceof NextResponse) return uidOrRes;
   const uid = uidOrRes;

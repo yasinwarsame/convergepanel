@@ -25,10 +25,11 @@ import PersonalResearchDetailShell from "@/components/workspace/PersonalResearch
 export const dynamic = "force-dynamic";
 
 export default async function PersonalResearchDetailPage({
-  params,
+  params: paramsPromise,
 }: {
-  params: { runId: string };
+  params: Promise<{ runId: string }>;
 }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     // Same concealed treatment every other Personal Workspace-scoped page uses

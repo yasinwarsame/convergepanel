@@ -25,7 +25,8 @@ import { isReportReviewEnabledForWorkspace } from "@/lib/workspaces/reportReview
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamUnfiledResearchDetailPage({ params }: { params: { workspaceId: string; runId: string } }) {
+export default async function TeamUnfiledResearchDetailPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string; runId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

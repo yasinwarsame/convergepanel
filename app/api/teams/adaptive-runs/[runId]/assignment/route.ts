@@ -139,7 +139,8 @@ async function buildAssignmentResponsePayload(team: TeamDocument, assignment: Ad
   };
 }
 
-export async function GET(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function GET(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   const ctx = await authorizeAndLoadContext(req, params.runId);
   if ("errorRes" in ctx) return ctx.errorRes;
   const { team, callerEmail } = ctx;
@@ -283,10 +284,12 @@ async function handleMutation(req: NextRequest, runId: string, mode: "put" | "de
   return NextResponse.json({ ok: true, ...payload, historyStatus, auditStatus });
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function PUT(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   return handleMutation(req, params.runId, "put");
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { runId: string } }) {
+export async function DELETE(req: NextRequest, { params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   return handleMutation(req, params.runId, "delete");
 }

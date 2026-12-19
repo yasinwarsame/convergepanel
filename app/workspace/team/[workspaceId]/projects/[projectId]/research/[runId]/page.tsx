@@ -33,10 +33,11 @@ import { isReportReviewEnabledForWorkspace } from "@/lib/workspaces/reportReview
 export const dynamic = "force-dynamic";
 
 export default async function TeamResearchDetailPage({
-  params,
+  params: paramsPromise,
 }: {
-  params: { workspaceId: string; projectId: string; runId: string };
+  params: Promise<{ workspaceId: string; projectId: string; runId: string }>;
 }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();

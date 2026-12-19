@@ -7,6 +7,7 @@
 
 import AdaptiveReviewDetail from "@/components/teamGovernance/AdaptiveReviewDetail";
 
-export default function TeamReviewDetailPage({ params }: { params: { runId: string } }) {
+export default async function TeamReviewDetailPage({ params: paramsPromise }: { params: Promise<{ runId: string }> }) {
+  const params = await paramsPromise;
   return <AdaptiveReviewDetail runId={params.runId} />;
 }

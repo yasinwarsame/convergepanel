@@ -17,7 +17,8 @@ import { projectAssignmentUiEnabledFor } from "@/lib/workspaces/projectAssignmen
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamProjectsPage({ params }: { params: { workspaceId: string } }) {
+export default async function TeamProjectsPage({ params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
+  const params = await paramsPromise;
   const identity = await resolveServerComponentIdentity();
   if (!identity) {
     notFound();
