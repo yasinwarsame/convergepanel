@@ -249,8 +249,10 @@ describe("build integration", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
 
   it("the build script materializes before next build and re-verifies after it", () => {
+    // NX16 P-1 (owner GO 2026-12-19): the Layer B boundary check now opens (--begin) and closes (--in-build) the same
+    // chain; the worker materialize/verify order around `next build --webpack` is unchanged.
     expect(pkg.scripts.build).toBe(
-      "node scripts/pdfjs-worker/materialize.js && prisma generate && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify"
+      "node scripts/pdfjs-worker/materialize.js && prisma generate && node scripts/security/check-build-boundary.js --begin && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify && node scripts/security/check-build-boundary.js --dist .next --in-build"
     );
   });
 
