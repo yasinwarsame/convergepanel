@@ -124,7 +124,7 @@ maybe("REAL Firestore: Workspace Audit rows, context and export", () => {
     rec = (await db.collection("runs").doc(RUN).get()).data()!.reportReview;
     expect(rec.cycle).toBe(2);
     mockIdentity.uid = OWNER;
-    const res = await exportGet(new NextRequest(`http://localhost/api/workspaces/${W}/runs/${RUN}/report-review/export?format=json`), { params: { workspaceId: W, runId: RUN } });
+    const res = await exportGet(new NextRequest(`http://localhost/api/workspaces/${W}/runs/${RUN}/report-review/export?format=json`), { params: Promise.resolve({ workspaceId: W, runId: RUN }) });
     expect(res.status).toBe(200);
     const doc = await res.json();
     expect(doc.decisionHistory.map((c: { cycle: number; status: string }) => [c.cycle, c.status])).toEqual([

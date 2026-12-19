@@ -95,7 +95,7 @@ async function lifecycle() {
   await putWorkspaceReviewAssignment({ uid: ADMIN, workspaceId: W, runId: RUN, assignedReviewerUserId: REVIEWER, expectedRevision: 2, dueAt: null, now: "2026-11-02T13:01:00.000Z" });
   await decideReportReview({ uid: REVIEWER, workspaceId: W, runId: RUN, decision: { status: "approved_with_conditions", conditions: [`Cite ${XSS}`], comment: "PRIVATE-2" }, expectedCycle: 2, expectedUpdatedAt: rr().updatedAt, now: "2026-11-02T14:00:00.000Z" });
 }
-const get = (format: string, runId = RUN, ws = W) => exportGet(new NextRequest(`http://localhost/api/workspaces/${ws}/runs/${runId}/report-review/export?format=${format}`), { params: { workspaceId: ws, runId } });
+const get = (format: string, runId = RUN, ws = W) => exportGet(new NextRequest(`http://localhost/api/workspaces/${ws}/runs/${runId}/report-review/export?format=${format}`), { params: Promise.resolve({ workspaceId: ws, runId }) });
 
 describe("export content", () => {
   it("JSON: exact saved content, review, full decision history, disclaimer; reviewer identity and comments withheld", async () => {
@@ -290,7 +290,7 @@ describe("builder is pure and never fabricates analysis", () => {
 });
 
 describe("queue: missing index is an identifiable, controlled failure", () => {
-  const qreq = () => queueGet(new NextRequest(`http://localhost/api/workspaces/${W}/review-queue?view=needs_review`), { params: { workspaceId: W } });
+  const qreq = () => queueGet(new NextRequest(`http://localhost/api/workspaces/${W}/review-queue?view=needs_review`), { params: Promise.resolve({ workspaceId: W }) });
   it("index_unavailable → 503 review_queue_index_unavailable (never a partial page)", async () => {
     queueResult.value = { status: "index_unavailable" };
     const res = await qreq();

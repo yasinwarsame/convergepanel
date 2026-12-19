@@ -136,7 +136,7 @@ describe("configuration (pure): default deny, fail closed", () => {
   });
 });
 
-const params = (ws: string, run: string) => ({ params: { workspaceId: ws, runId: run } });
+const params = (ws: string, run: string) => ({ params: Promise.resolve({ workspaceId: ws, runId: run }) });
 const post = (url: string, body: unknown) => new NextRequest(url, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 const base = (ws: string, run: string) => `http://localhost/api/workspaces/${ws}/runs/${run}/report-review`;
 
@@ -302,7 +302,7 @@ describe("UI and API agree", () => {
 describe("owner ruling (Order B): rollback stops NEW report-review operations but never erases audit evidence", () => {
   const auditAs = async (uid: string, ws: string) => {
     identity.uid = uid;
-    const res = await auditGet(new NextRequest(`http://localhost/api/workspaces/${ws}/audit-events`), { params: { workspaceId: ws } });
+    const res = await auditGet(new NextRequest(`http://localhost/api/workspaces/${ws}/audit-events`), { params: Promise.resolve({ workspaceId: ws }) });
     return { status: res.status, body: res.status === 200 ? await res.json() : null };
   };
   async function reviewedInTrial() {

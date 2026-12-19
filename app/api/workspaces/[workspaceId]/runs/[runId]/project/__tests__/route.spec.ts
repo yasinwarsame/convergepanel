@@ -54,7 +54,7 @@ function buildRequest(body?: unknown, workspaceId = WS_ID, runId = RUN_ID): Next
 }
 
 async function callPatch(body?: unknown, workspaceId = WS_ID, runId = RUN_ID) {
-  const res = await PATCH(buildRequest(body, workspaceId, runId), { params: { workspaceId, runId } });
+  const res = await PATCH(buildRequest(body, workspaceId, runId), { params: Promise.resolve({ workspaceId, runId }) });
   const json = await res.json();
   return { res, json };
 }
@@ -141,7 +141,7 @@ describe("strict body validation", () => {
 
   it("invalid JSON body -> 400", async () => {
     const req = new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${RUN_ID}/project`, { method: "PATCH", body: "{not json" });
-    const res = await PATCH(req, { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await PATCH(req, { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(400);
   });
 });

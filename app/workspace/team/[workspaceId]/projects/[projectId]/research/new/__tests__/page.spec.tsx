@@ -3,7 +3,7 @@
  * `GET /workspace/team/{workspaceId}/projects/{projectId}/research/new`
  * server-gate tests. Same technique as the sibling Project detail gate
  * spec: calls the Server Component function directly and asserts real
- * `next/navigation` `notFound()` behavior (digest `"NEXT_NOT_FOUND"`).
+ * `next/navigation` `notFound()` behavior (digest `"NEXT_HTTP_ERROR_FALLBACK;404"`).
  *
  * Extends the Project detail page's containment coverage with the two
  * additional gates this route requires: the `research.create` +
@@ -39,7 +39,7 @@ const PROJECT_ID = "proj-1";
 const UID = "uid-member";
 
 function callPage(projectId: string = PROJECT_ID) {
-  return TeamProjectResearchComposerPage({ params: { workspaceId: WS_ID, projectId } });
+  return TeamProjectResearchComposerPage({ params: Promise.resolve({ workspaceId: WS_ID, projectId }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -50,7 +50,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function grantedTeamAccess(overrides: Partial<{ capabilities: string[] }> = {}) {

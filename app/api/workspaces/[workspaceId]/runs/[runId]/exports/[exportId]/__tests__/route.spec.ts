@@ -150,7 +150,7 @@ beforeEach(() => {
 
 async function download(exportId = EXP, workspaceId = WS, runId = RUN) {
   const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/runs/${runId}/exports/${exportId}`), {
-    params: { workspaceId, runId, exportId },
+    params: Promise.resolve({ workspaceId, runId, exportId }),
   });
   const isJson = (res.headers.get("content-type") ?? "").includes("application/json");
   return { status: res.status, headers: res.headers, json: isJson ? await res.json() : null, bytes: isJson ? null : Buffer.from(await res.arrayBuffer()) };

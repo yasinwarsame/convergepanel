@@ -35,7 +35,7 @@ function buildRequest(): NextRequest {
 }
 
 async function callGet() {
-  const res = await GET(buildRequest(), { params: { workspaceId: WS_ID } });
+  const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }

@@ -51,7 +51,7 @@ const queue: QueueFn = async ({ view, uid, limit, cursor }) => {
   mockIdentity.uid = uid;
   const qs = new URLSearchParams({ view, limit: String(limit) });
   if (cursor) qs.set("cursor", cursor);
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${W}/review-queue?${qs}`), { params: { workspaceId: W } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${W}/review-queue?${qs}`), { params: Promise.resolve({ workspaceId: W }) });
   const body = await res.json();
   if (res.status !== 200) throw new Error(`HTTP ${res.status} ${JSON.stringify(body)}`);
   return body;

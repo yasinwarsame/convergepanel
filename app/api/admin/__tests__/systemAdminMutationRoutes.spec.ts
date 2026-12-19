@@ -160,7 +160,7 @@ const bearer = (url: string, body?: unknown, method = "POST") =>
 // Next 14 passes route params as a plain object, and these handlers destructure `params` directly. A Promise here left
 // `runId` undefined in every handler call. The old Firestore double ignored document ids, which masked that. The
 // deletion barrier refuses an undefined run id, which exposed it.
-const ctx = { params: { runId: "run-1" } } as never;
+const ctx = { params: Promise.resolve({ runId: "run-1" }) } as never;
 
 /** Each case: the call, and every side effect that must not fire. */
 const ROUTES = [

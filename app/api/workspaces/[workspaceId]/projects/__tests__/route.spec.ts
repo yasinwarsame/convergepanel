@@ -55,12 +55,12 @@ function buildRequest(method: "GET" | "POST", path = "", body?: unknown): NextRe
 }
 
 async function callGet(path = "") {
-  const res = await GET(buildRequest("GET", path), { params: { workspaceId: WS_ID } });
+  const res = await GET(buildRequest("GET", path), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }
 async function callPost(body?: unknown) {
-  const res = await POST(buildRequest("POST", "", body), { params: { workspaceId: WS_ID } });
+  const res = await POST(buildRequest("POST", "", body), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }

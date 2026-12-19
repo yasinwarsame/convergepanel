@@ -104,17 +104,17 @@ function buildDeleteRequest(body?: unknown): NextRequest {
 }
 
 async function callGet() {
-  const res = await GET(buildGetRequest(), { params: { runId: RUN_ID } });
+  const res = await GET(buildGetRequest(), { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 
 async function callPut(body: unknown) {
-  const res = await PUT(buildPutRequest(body), { params: { runId: RUN_ID } });
+  const res = await PUT(buildPutRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 
 async function callDelete(body?: unknown) {
-  const res = await DELETE(buildDeleteRequest(body), { params: { runId: RUN_ID } });
+  const res = await DELETE(buildDeleteRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 

@@ -147,7 +147,7 @@ describe("POST /api/workspaces/[workspaceId]/verifications — modelIndependence
     ["a substitute without a recorded provider in two slots", [{ ...substituted("chatgpt"), provider: undefined }, { ...substituted("claude"), provider: undefined }], ["chatgpt", "claude"], "unverified"],
   ])("%s", async (_label, results, models, expected) => {
     mockedRunClaimVerificationPanel.mockResolvedValueOnce(results);
-    const res = await POST(buildPostRequest(buildBody({ models })), { params: { workspaceId: WS_ID } } as never);
+    const res = await POST(buildPostRequest(buildBody({ models })), { params: Promise.resolve({ workspaceId: WS_ID }) } as never);
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.modelIndependence).toBe(expected);

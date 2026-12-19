@@ -61,40 +61,40 @@ beforeEach(() => {
 
 describe("GET /workspaces/{W}/runs", () => {
   it("`?assignee=me` ⇒ the CALLER's uid is substituted; a uid value / duplicate ⇒ 400 and no query", async () => {
-    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?assignee=me`), { params: { workspaceId: WS_ID } });
+    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?assignee=me`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedListWsRuns).toHaveBeenCalledWith(expect.objectContaining({ assigneeUid: UID }));
     for (const q of ["assignee=other-uid", "assignee=", "assignee=me&assignee=me"]) {
       mockedListWsRuns.mockClear();
-      const res = await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?${q}`), { params: { workspaceId: WS_ID } });
+      const res = await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?${q}`), { params: Promise.resolve({ workspaceId: WS_ID }) });
       expect(res.status).toBe(400);
       expect((await res.json()).errorCode).toBe("invalid_assignee_filter");
       expect(mockedListWsRuns).not.toHaveBeenCalled();
     }
   });
   it("no filter ⇒ assigneeUid is undefined (no predicate)", async () => {
-    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs`), { params: { workspaceId: WS_ID } });
+    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedListWsRuns.mock.calls[0][0].assigneeUid).toBeUndefined();
   });
   it("D4 — a Viewer (no research.create) asking `?assignee=me` gets a definitively EMPTY 200 with NO query (positive control: a Member queries)", async () => {
     mockedRunAccess.mockResolvedValue(access(VIEWER_CAPS));
-    const res = await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?assignee=me&scope=unfiled`), { params: { workspaceId: WS_ID } });
+    const res = await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs?assignee=me&scope=unfiled`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(await res.json()).toEqual({ ok: true, items: [], hasMore: false, scope: "unfiled" });
     expect(mockedListWsRuns).not.toHaveBeenCalled();
     // The SAME viewer without the filter still sees the list (assignment never narrows read access).
-    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs`), { params: { workspaceId: WS_ID } });
+    await wsRunsGet(req(`/api/workspaces/${WS_ID}/runs`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedListWsRuns).toHaveBeenCalledTimes(1);
   });
 });
 
 describe("GET /workspaces/{W}/projects/{P}/runs", () => {
   it("substitutes the caller uid; rejects other values; D4 empty view for a Viewer", async () => {
-    await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=me`), { params: { workspaceId: WS_ID, projectId: P_ID } });
+    await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=me`), { params: Promise.resolve({ workspaceId: WS_ID, projectId: P_ID }) });
     expect(mockedListProjectRuns).toHaveBeenCalledWith(expect.objectContaining({ assigneeUid: UID }));
-    const bad = await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=${UID}`), { params: { workspaceId: WS_ID, projectId: P_ID } });
+    const bad = await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=${UID}`), { params: Promise.resolve({ workspaceId: WS_ID, projectId: P_ID }) });
     expect(bad.status).toBe(400);
     mockedListProjectRuns.mockClear();
     mockedRunAccess.mockResolvedValue(access(VIEWER_CAPS));
-    const res = await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=me`), { params: { workspaceId: WS_ID, projectId: P_ID } });
+    const res = await projectRunsGet(req(`/api/workspaces/${WS_ID}/projects/${P_ID}/runs?assignee=me`), { params: Promise.resolve({ workspaceId: WS_ID, projectId: P_ID }) });
     expect(await res.json()).toEqual({ ok: true, items: [], hasMore: false });
     expect(mockedListProjectRuns).not.toHaveBeenCalled();
   });
@@ -110,13 +110,13 @@ describe("GET /workspaces/{W}/projects", () => {
     for (const [caps, expected] of cases) {
       mockedListProjects.mockClear();
       mockedWsAccess.mockResolvedValue(access(caps));
-      await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=me`), { params: { workspaceId: WS_ID } });
+      await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=me`), { params: Promise.resolve({ workspaceId: WS_ID }) });
       expect(mockedListProjects).toHaveBeenCalledWith(expect.objectContaining({ assigneeUid: UID, includeAssignedResearch: expected }));
     }
     // Without the filter the research link is never requested.
     mockedListProjects.mockClear();
     mockedWsAccess.mockResolvedValue(access(MEMBER_CAPS));
-    await projectsGet(req(`/api/workspaces/${WS_ID}/projects`), { params: { workspaceId: WS_ID } });
+    await projectsGet(req(`/api/workspaces/${WS_ID}/projects`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedListProjects).toHaveBeenCalledWith(expect.objectContaining({ assigneeUid: undefined, includeAssignedResearch: false }));
   });
 
@@ -124,11 +124,11 @@ describe("GET /workspaces/{W}/projects", () => {
     mockedWsAccess.mockResolvedValue(access(VIEWER_CAPS));
     mockedListProjects.mockResolvedValue({ status: "ok", items: [{ project: { id: "p1" }, documentUpdateTime: null }], hasMore: false });
     mockedEnrich.mockResolvedValue([{ id: "p1", assignees: [{ uid: UID, displayName: "Me", state: "active" }] }]);
-    const res = await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=me`), { params: { workspaceId: WS_ID } });
+    const res = await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=me`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedListProjects).toHaveBeenCalledWith(expect.objectContaining({ assigneeUid: UID, status: "active" }));
     expect((await res.json()).items[0].assignees[0].displayName).toBe("Me");
     expect(mockedEnrich).toHaveBeenCalledWith(WS_ID, [{ project: { id: "p1" }, documentUpdateTime: null }]);
-    const bad = await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=nope`), { params: { workspaceId: WS_ID } });
+    const bad = await projectsGet(req(`/api/workspaces/${WS_ID}/projects?assignee=nope`), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(bad.status).toBe(400);
   });
 });

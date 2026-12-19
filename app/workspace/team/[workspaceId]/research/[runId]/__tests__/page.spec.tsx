@@ -35,7 +35,7 @@ const WS_ID = "ws-1";
 const RUN_ID = "run-unfiled-1";
 const UID = "uid-member";
 
-const call = () => TeamUnfiledResearchDetailPage({ params: { workspaceId: WS_ID, runId: RUN_ID } });
+const call = () => TeamUnfiledResearchDetailPage({ params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
 
 async function expectRealNotFound(promise: Promise<unknown>) {
   let caught: unknown;
@@ -44,7 +44,7 @@ async function expectRealNotFound(promise: Promise<unknown>) {
   } catch (err) {
     caught = err;
   }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function granted(capabilities = ["workspace.read", "research.read"]) {

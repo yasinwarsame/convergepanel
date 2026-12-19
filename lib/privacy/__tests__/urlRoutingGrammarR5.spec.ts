@@ -214,7 +214,7 @@ describe("team research → Team claim: the real hand-off survives the first loa
       expect(reloaded).toBe(url);
       // The real page classifies the reloaded URL as origin mode with the exact locator pair (never "invalid").
       expect(parseTeamClaimOriginQuery(nextSearchParams(reloaded))).toEqual({ kind: "origin", target: { runId: run, claimId } });
-      const el = (await TeamUnfiledClaimCreatePage({ params: { workspaceId: ws }, searchParams: nextSearchParams(reloaded) })) as unknown as {
+      const el = (await TeamUnfiledClaimCreatePage({ params: Promise.resolve({ workspaceId: ws }), searchParams: Promise.resolve(nextSearchParams(reloaded)) })) as unknown as {
         props: { originTarget: unknown };
       };
       expect(el.props.originTarget).toEqual({ runId: run, claimId });
@@ -693,7 +693,7 @@ describe("R6: originClaimId grammar is exactly the builder's, at every position"
       const goodUrl = teamClaimOriginHandoffHref({ workspaceId: ws, runId: run, claimId: findingsId });
       const reloaded = hardLoad(softNavigate(goodUrl));
       expect(reloaded).toBe(goodUrl);
-      const el = (await TeamUnfiledClaimCreatePage({ params: { workspaceId: ws }, searchParams: nextSearchParams(reloaded) })) as unknown as {
+      const el = (await TeamUnfiledClaimCreatePage({ params: Promise.resolve({ workspaceId: ws }), searchParams: Promise.resolve(nextSearchParams(reloaded)) })) as unknown as {
         props: { originTarget: unknown };
       };
       expect(el.props.originTarget).toEqual({ runId: run, claimId: findingsId });
@@ -715,13 +715,13 @@ describe("R6: originClaimId grammar is exactly the builder's, at every position"
       const t = teamFlows(bad);
       let caught: unknown;
       try {
-        await TeamUnfiledClaimCreatePage({ params: { workspaceId: ws }, searchParams: nextSearchParams(t.reloaded) });
+        await TeamUnfiledClaimCreatePage({ params: Promise.resolve({ workspaceId: ws }), searchParams: Promise.resolve(nextSearchParams(t.reloaded)) });
       } catch (e) {
         caught = e;
       }
-      expect((caught as { digest?: string } | undefined)?.digest).toBe("NEXT_NOT_FOUND");
+      expect((caught as { digest?: string } | undefined)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
       const control = teamFlows(findingsId);
-      const el = (await TeamUnfiledClaimCreatePage({ params: { workspaceId: ws }, searchParams: nextSearchParams(control.reloaded) })) as unknown as {
+      const el = (await TeamUnfiledClaimCreatePage({ params: Promise.resolve({ workspaceId: ws }), searchParams: Promise.resolve(nextSearchParams(control.reloaded)) })) as unknown as {
         props: { originTarget: unknown };
       };
       expect(el.props.originTarget).toEqual({ runId: control.run, claimId: findingsId });

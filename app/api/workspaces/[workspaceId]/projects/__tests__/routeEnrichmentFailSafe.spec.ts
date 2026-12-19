@@ -62,7 +62,7 @@ beforeEach(() => {
 
 it("an already-committed Team Project CREATE is still 201 when enrichment fails afterward; createTeamProject is called exactly once (never repeated)", async () => {
   mockedCreateTeamProject.mockResolvedValue({ status: "created", project: project([]), documentUpdateTime: Timestamp.now() });
-  const res = await createPost(req("POST", `/api/workspaces/${WS_ID}/projects`, { name: "New" }), { params: { workspaceId: WS_ID } });
+  const res = await createPost(req("POST", `/api/workspaces/${WS_ID}/projects`, { name: "New" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
   expect(res.status).toBe(201);
   const body = await res.json();
   expect(body.ok).toBe(true);
@@ -72,7 +72,7 @@ it("an already-committed Team Project CREATE is still 201 when enrichment fails 
 
 it("an already-committed Project-assignee mutation is still 200 changed:true (degraded presentation, never a retryable failure)", async () => {
   mockedUpdateTeamProjectFields.mockResolvedValue({ status: "updated", project: project(), documentUpdateTime: Timestamp.now() });
-  const res = await assigneesPost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/assignees`, { assigneeUids: ["member-1"], expectedUpdateTime: TOKEN }), { params: { workspaceId: WS_ID, projectId: "p1" } });
+  const res = await assigneesPost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/assignees`, { assigneeUids: ["member-1"], expectedUpdateTime: TOKEN }), { params: Promise.resolve({ workspaceId: WS_ID, projectId: "p1" }) });
   expect(res.status).toBe(200);
   const body = await res.json();
   expect(body).toMatchObject({ ok: true, changed: true });
@@ -82,14 +82,14 @@ it("an already-committed Project-assignee mutation is still 200 changed:true (de
 
 it("an already-committed archive is still 200 with degraded assignees", async () => {
   mockedUpdateTeamProjectFields.mockResolvedValue({ status: "updated", project: { ...project(), status: "archived" }, documentUpdateTime: Timestamp.now() });
-  const res = await archivePost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/archive`, { expectedUpdateTime: TOKEN }), { params: { workspaceId: WS_ID, projectId: "p1" } });
+  const res = await archivePost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/archive`, { expectedUpdateTime: TOKEN }), { params: Promise.resolve({ workspaceId: WS_ID, projectId: "p1" }) });
   expect(res.status).toBe(200);
   expect((await res.json()).project.assignees).toEqual(degraded);
 });
 
 it("the Project LIST read does not crash: 200 with every row's assignees degraded to the fallback label + stale", async () => {
   mockedListTeamProjects.mockResolvedValue({ status: "ok", items: [{ project: project(), documentUpdateTime: Timestamp.now() }, { project: { ...project(["member-1", "member-2"]), id: "p2" }, documentUpdateTime: Timestamp.now() }], hasMore: false });
-  const res = await listGet(req("GET", `/api/workspaces/${WS_ID}/projects`), { params: { workspaceId: WS_ID } });
+  const res = await listGet(req("GET", `/api/workspaces/${WS_ID}/projects`), { params: Promise.resolve({ workspaceId: WS_ID }) });
   expect(res.status).toBe(200);
   const body = await res.json();
   expect(body.items[0].assignees).toEqual(degraded);
@@ -101,6 +101,6 @@ it("POSITIVE CONTROL — with the resolver healthy, the same create returns reso
   getAllShouldThrow = false;
   mockNames.mockImplementation(async (_ws: string, uids: string[]) => new Map(uids.map((u) => [u, `Name(${u})`])));
   mockedUpdateTeamProjectFields.mockResolvedValue({ status: "updated", project: project(), documentUpdateTime: Timestamp.now() });
-  const res = await assigneesPost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/assignees`, { assigneeUids: ["member-1"], expectedUpdateTime: TOKEN }), { params: { workspaceId: WS_ID, projectId: "p1" } });
+  const res = await assigneesPost(req("POST", `/api/workspaces/${WS_ID}/projects/p1/assignees`, { assigneeUids: ["member-1"], expectedUpdateTime: TOKEN }), { params: Promise.resolve({ workspaceId: WS_ID, projectId: "p1" }) });
   expect((await res.json()).project.assignees[0].displayName).toBe("Name(member-1)");
 });

@@ -477,7 +477,7 @@ describe("legacy Team review decisions on research reports are never shown as a 
   it("an ID of '.' or '..' is refused as a bad request on the decision route", async () => {
     const { POST } = await import("@/app/api/teams/runs/[runId]/decision/route");
     for (const id of [".", ".."]) {
-      const res = await POST(new NextRequest(`http://localhost/api/teams/runs/x/decision`, { method: "POST", body: JSON.stringify({ action: "rejected", expectedDecidedAt: null }) }), { params: { runId: id } } as never);
+      const res = await POST(new NextRequest(`http://localhost/api/teams/runs/x/decision`, { method: "POST", body: JSON.stringify({ action: "rejected", expectedDecidedAt: null }) }), { params: Promise.resolve({ runId: id }) } as never);
       expect(res.status).toBe(400);
     }
   });

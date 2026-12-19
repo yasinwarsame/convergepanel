@@ -25,7 +25,7 @@ import { GET } from "@/app/api/workspaces/[workspaceId]/governance-summary/route
 import { ROLE_CAPABILITIES } from "@/lib/workspaces/capabilities";
 
 const W = "ws-1";
-const call = () => GET(new NextRequest(`http://localhost/api/workspaces/${W}/governance-summary`), { params: { workspaceId: W } });
+const call = () => GET(new NextRequest(`http://localhost/api/workspaces/${W}/governance-summary`), { params: Promise.resolve({ workspaceId: W }) });
 const grant = (capabilities: readonly string[]) => ({ granted: true, capabilities });
 const SUMMARY = { workspaceId: W, rows: [], totals: [], anomalies: [] };
 

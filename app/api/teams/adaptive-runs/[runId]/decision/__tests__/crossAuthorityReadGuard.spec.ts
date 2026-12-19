@@ -115,7 +115,7 @@ function buildRequest(body: unknown): NextRequest {
 }
 
 async function callRoute(body: unknown) {
-  const response = await POST(buildRequest(body), { params: { runId: RUN_ID } });
+  const response = await POST(buildRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   const json = await response.json();
   return { response, json };
 }
@@ -189,7 +189,7 @@ describe("POST decision — Workspace-bound run is refused before any canonical 
       data: () => ({ governanceRecord: validGovernanceRecord(), userId: "owner-uid", ...(binding as Record<string, unknown>) }),
     });
 
-    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: { runId: RUN_ID } });
+    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: Promise.resolve({ runId: RUN_ID }) });
     const json = await res.json();
 
     // Byte-identical to a genuinely absent run: no Workspace named, no panel
@@ -209,7 +209,7 @@ describe("POST decision — Workspace-bound run is refused before any canonical 
     // the panel's existence.
     mockedGetProjection.mockResolvedValueOnce({ status: "not_found" });
 
-    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: { runId: RUN_ID } });
+    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: Promise.resolve({ runId: RUN_ID }) });
     const json = await res.json();
 
     expect(res.status).toBe(404);
@@ -220,7 +220,7 @@ describe("POST decision — Workspace-bound run is refused before any canonical 
 
   it("CONTROL — a genuinely legacy run still reaches the panel gate", async () => {
     // Without this, a route that refused everything would satisfy the above.
-    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: { runId: RUN_ID } });
+    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: Promise.resolve({ runId: RUN_ID }) });
     expect(mockedGetPanel).toHaveBeenCalled();
     // The open panel legitimately blocks a direct decision for a legacy run.
     expect(res.status).toBe(409);
@@ -229,7 +229,7 @@ describe("POST decision — Workspace-bound run is refused before any canonical 
 
   it("CONTROL — a genuinely legacy run with no panel reaches the assignment check", async () => {
     mockedGetPanel.mockResolvedValue({ status: "absent" });
-    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: { runId: RUN_ID } });
+    const res = await POST(buildRequest({ status: "approved", expectedUpdatedAt: VALID_UPDATED_AT }), { params: Promise.resolve({ runId: RUN_ID }) });
     expect(mockedGetAssignment).toHaveBeenCalled();
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("reviewer_assigned");

@@ -3,7 +3,7 @@
  * server-gate tests. Same technique as
  * `app/workspace/reviews/[runId]/__tests__/page.spec.tsx`: calls the
  * Server Component function directly and asserts real `next/navigation`
- * `notFound()` behavior (digest `"NEXT_NOT_FOUND"`).
+ * `notFound()` behavior (digest `"NEXT_HTTP_ERROR_FALLBACK;404"`).
  */
 
 const mockedResolveServerComponentIdentity = jest.fn();
@@ -27,7 +27,7 @@ const WS_ID = "ws-1";
 const UID = "uid-owner";
 
 function callPage() {
-  return WorkspaceAuditLogPage({ params: { workspaceId: WS_ID } });
+  return WorkspaceAuditLogPage({ params: Promise.resolve({ workspaceId: WS_ID }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -38,7 +38,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 beforeEach(() => {

@@ -187,7 +187,7 @@ function seedMixedHistory() {
   ];
 }
 
-const params = { params: { runId: RUN } } as any;
+const params = { params: Promise.resolve({ runId: RUN }) } as any;
 const callGovernance = async () => {
   const res = await governanceGET(new NextRequest(`http://localhost/api/user/runs/${RUN}/governance`), params);
   return { status: res.status, body: await res.json() };

@@ -20,14 +20,14 @@ import Page from "@/app/workspace/team/[workspaceId]/claims/new/page";
 const CODE = readFileSync(join(__dirname, "..", "page.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 const WS = "ws-1";
 const UID = "uid-member";
-const call = (searchParams?: Record<string, string | string[] | undefined>) => Page({ params: { workspaceId: WS }, searchParams });
+const call = (searchParams?: Record<string, string | string[] | undefined>) => Page({ params: Promise.resolve({ workspaceId: WS }), searchParams: searchParams === undefined ? undefined : Promise.resolve(searchParams) });
 const propsOf = async (searchParams?: Record<string, string | string[] | undefined>) =>
   ((await call(searchParams)) as unknown as { props: Record<string, unknown> }).props;
 
 async function expectNotFound(p: Promise<unknown>) {
   let caught: unknown;
   try { await p; } catch (e) { caught = e; }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 const granted = (capabilities: string[]) => ({ granted: true, workspaceType: "team", workspace: { id: WS, name: "Acme Team" }, membership: { role: "member" }, capabilities });

@@ -3,7 +3,7 @@
  * route gate. Mirrors `app/workspace/__tests__/page.spec.tsx`'s own
  * established pattern: calls the Server Component function directly and
  * asserts real `next/navigation` `notFound()` behavior (digest
- * `"NEXT_NOT_FOUND"`) rather than mocking `notFound` itself.
+ * `"NEXT_HTTP_ERROR_FALLBACK;404"`) rather than mocking `notFound` itself.
  *
  * Phase 9C.1-R1C adds the multi-Workspace matrix: `resolveViewerTeamWorkspaceId`
  * (which silently picked one Workspace) is replaced by
@@ -53,7 +53,7 @@ import WorkspaceReviewQueueShell from "@/components/workspace/WorkspaceReviewQue
 import WorkspaceReviewsChooser from "@/components/workspace/WorkspaceReviewsChooser";
 
 function callPage(searchParams: Record<string, string | string[] | undefined> = {}) {
-  return WorkspaceReviewsPage({ searchParams });
+  return WorkspaceReviewsPage({ searchParams: Promise.resolve(searchParams) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -66,7 +66,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
   expect(caught).toBeDefined();
   expect(typeof caught).toBe("object");
   expect(caught).not.toBeNull();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 const GRANTED_ACCESS = { granted: true, capabilities: ["research.read", "reviews.read", "reviews.manage"], workspace: { name: "Acme Research" } };

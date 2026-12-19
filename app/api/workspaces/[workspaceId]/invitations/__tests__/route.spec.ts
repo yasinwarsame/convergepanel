@@ -53,12 +53,12 @@ function buildRequest(method: "GET" | "POST", body?: unknown): NextRequest {
   return new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations`, { method, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 }
 async function callPost(body?: unknown) {
-  const res = await POST(buildRequest("POST", body), { params: { workspaceId: WS_ID } });
+  const res = await POST(buildRequest("POST", body), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }
 async function callGet() {
-  const res = await GET(buildRequest("GET"), { params: { workspaceId: WS_ID } });
+  const res = await GET(buildRequest("GET"), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }
@@ -103,12 +103,12 @@ describe("POST — auth, rate limit, body", () => {
 
   it("rate limit is checked BEFORE body parsing", async () => {
     mockedCheckRateLimit.mockResolvedValue({ allowed: false, remaining: 0, resetAt: new Date() });
-    const res = await POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations`, { method: "POST", body: "not json {{{" }), { params: { workspaceId: WS_ID } });
+    const res = await POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations`, { method: "POST", body: "not json {{{" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(429);
   });
 
   it("400s on malformed JSON", async () => {
-    const res = await POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations`, { method: "POST", body: "not json {{{" }), { params: { workspaceId: WS_ID } });
+    const res = await POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations`, { method: "POST", body: "not json {{{" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
     expect(mockedCreateWorkspaceInvitation).not.toHaveBeenCalled();
   });

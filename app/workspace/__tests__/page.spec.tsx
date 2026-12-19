@@ -33,9 +33,10 @@ jest.mock("@/components/workspace/WorkspaceShell", () => ({
 import WorkspacePage from "@/app/workspace/page";
 
 // next/navigation's real notFound() throws an Error whose `.digest` is
-// exactly "NEXT_NOT_FOUND" (confirmed directly against this repo's
-// installed Next.js 14.2.33, not assumed from unrelated version
-// documentation) — the actual, real signal Next's rendering pipeline
+// exactly "NEXT_HTTP_ERROR_FALLBACK;404" (confirmed directly against this repo's
+// installed Next.js 16.5.3, not assumed from unrelated version
+// documentation; it was "NEXT_NOT_FOUND" up to Next.js 14 — pinned by
+// lib/__tests__/nextNotFoundDigestContract.spec.ts) — the actual, real signal Next's rendering pipeline
 // checks for, not a string we're inventing for the test. Asserted via a
 // plain try/catch (no jest-extended matcher installed in this repo) so a
 // passing test proves the REAL notFound() was thrown, not just that
@@ -50,7 +51,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
   expect(caught).toBeDefined();
   expect(typeof caught).toBe("object");
   expect(caught).not.toBeNull();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 beforeEach(() => {

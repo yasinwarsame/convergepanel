@@ -34,7 +34,7 @@ import { POST as resubmitPost } from "@/app/api/workspaces/[workspaceId]/runs/[r
 import { REPORT_REVIEW_DISCLAIMER } from "@/lib/governance/reportReview";
 import { REPORT_REVIEW_INELIGIBLE_MESSAGES } from "@/lib/workspaces/reportReviewRouteSupport";
 
-const params = { params: { workspaceId: "w1", runId: "r1" } };
+const params = { params: Promise.resolve({ workspaceId: "w1", runId: "r1" }) };
 const req = (body: unknown, path = "report-review") =>
   new NextRequest(`http://localhost/api/workspaces/w1/runs/r1/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" } });
 const RECORD = { version: 1, kind: "report_review", cycle: 1 };
@@ -179,7 +179,7 @@ describe("Order B review MINOR-1: a non-member cannot tell the activated Workspa
   it("non-member of the activated Workspace: malformed body → the same concealed 404 as any unlisted Workspace (body never read)", async () => {
     memberOf.granted = false;
     const listed = await submitPost(req({ extra: 1 }), params);
-    const unlistedParams = { params: { workspaceId: "w-unlisted", runId: "r1" } };
+    const unlistedParams = { params: Promise.resolve({ workspaceId: "w-unlisted", runId: "r1" }) };
     const unlisted = await submitPost(req({ extra: 1 }), unlistedParams);
     expect([listed.status, unlisted.status]).toEqual([404, 404]);
     expect(await listed.json()).toEqual(await unlisted.json());

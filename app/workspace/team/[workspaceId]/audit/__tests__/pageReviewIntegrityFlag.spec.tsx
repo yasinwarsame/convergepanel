@@ -28,7 +28,7 @@ beforeEach(() => {
 
 it.each([false, true])("flag %s → showReviewIntegrityMetrics === %s (a plain boolean)", async (value) => {
   reviewIntegrityFlag = value;
-  const el = (await WorkspaceAuditLogPage({ params: { workspaceId: "ws-1" } })) as { props: { showReviewIntegrityMetrics: unknown; showGovernanceSummary: unknown } };
+  const el = (await WorkspaceAuditLogPage({ params: Promise.resolve({ workspaceId: "ws-1" }) })) as { props: { showReviewIntegrityMetrics: unknown; showGovernanceSummary: unknown } };
   expect(el.props.showReviewIntegrityMetrics).toBe(value);
   expect(el.props.showGovernanceSummary).toBe(false);
 });
@@ -36,5 +36,5 @@ it.each([false, true])("flag %s → showReviewIntegrityMetrics === %s (a plain b
 it("without audit.read the page is notFound and the shell is never built, flag on or not", async () => {
   reviewIntegrityFlag = true;
   mockedAccess.mockResolvedValue({ ...grantedOwner, capabilities: ["reviews.read"] });
-  await expect(WorkspaceAuditLogPage({ params: { workspaceId: "ws-1" } })).rejects.toMatchObject({ digest: "NEXT_NOT_FOUND" });
+  await expect(WorkspaceAuditLogPage({ params: Promise.resolve({ workspaceId: "ws-1" }) })).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
 });

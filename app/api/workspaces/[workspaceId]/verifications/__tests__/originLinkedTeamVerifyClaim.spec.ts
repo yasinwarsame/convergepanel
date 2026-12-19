@@ -96,7 +96,7 @@ function buildPostRequest(bodyText: string): NextRequest {
 }
 
 async function post(body: Record<string, unknown>) {
-  return POST(buildPostRequest(JSON.stringify(body)), { params: { workspaceId: WS_ID } });
+  return POST(buildPostRequest(JSON.stringify(body)), { params: Promise.resolve({ workspaceId: WS_ID }) });
 }
 
 beforeEach(() => {

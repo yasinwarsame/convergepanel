@@ -35,7 +35,7 @@ function buildRequest(body?: unknown): NextRequest {
   return new NextRequest(`http://localhost/api/workspaces/${WS_ID}/projects/${PROJECT_ID}`, { method: "PATCH", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 }
 async function callRoute(body?: unknown) {
-  const res = await PATCH(buildRequest(body), { params: { workspaceId: WS_ID, projectId: PROJECT_ID } });
+  const res = await PATCH(buildRequest(body), { params: Promise.resolve({ workspaceId: WS_ID, projectId: PROJECT_ID }) });
   const json = await res.json();
   return { res, json };
 }

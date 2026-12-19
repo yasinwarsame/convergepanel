@@ -496,7 +496,7 @@ const { admitRouteEntry: admitRouteEntryPrivate, ...publicHarnessSurface } = (()
     try {
       // §5/§32 — propagation to collaborator mocks that never receive the request. The
       // store is scoped to this async flow, so no other invocation can read or clear it.
-      const res = await invocationStore.run(ctx, async () => GET(req, { params: { workspaceId, runId } }));
+      const res = await invocationStore.run(ctx, async () => GET(req, { params: Promise.resolve({ workspaceId, runId }) }));
       // R17 §3–§7 — evidence comes from CAPTURED PLATFORM INTRINSICS, never from members
       // of the object the route returned. `res.clone()` / `res.text()` / `res.headers`
       // are all shadowable by the subject, and R16 shadowed `clone` to hand the oracle a
@@ -4055,7 +4055,7 @@ describe("R15 — the public harness facade grants no authorization capability",
     // ...and the admission boundary still refuses an unregistered request, which is the
     // property the freeze exists to preserve
     const handler: typeof GET = GET;
-    return expect(handler(buildRequest(), { params: { workspaceId: WS, runId: RUN } })).rejects.toThrow(/E2A-S8E VIOLATION/);
+    return expect(handler(buildRequest(), { params: Promise.resolve({ workspaceId: WS, runId: RUN }) })).rejects.toThrow(/E2A-S8E VIOLATION/);
   });
 
   it("§8/§10/§11 NO public helper returns a live mutable sink or context", () => {
@@ -4181,7 +4181,7 @@ describe("R15 — the public harness facade grants no authorization capability",
 // only because refusing them is the assertion. §7 LAYER C pins this region's size and
 // its exact number of raw call sites, so it cannot be widened to hide a real one.
 describe("R13 — the secured-invocation boundary", () => {
-  const paramsFor = () => ({ params: { workspaceId: WS, runId: RUN } });
+  const paramsFor = () => ({ params: Promise.resolve({ workspaceId: WS, runId: RUN }) });
 
   it("§47 a raw route entry FAILS CLOSED, through every reaching mechanism", async () => {
     const shapes: [string, () => Promise<unknown>][] = [

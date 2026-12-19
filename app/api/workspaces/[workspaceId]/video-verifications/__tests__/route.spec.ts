@@ -186,7 +186,7 @@ beforeEach(() => {
 describe("POST /api/workspaces/[workspaceId]/video-verifications — identity & rate limit", () => {
   it("unauthenticated -> 401, correct telemetry, rate limiter never called", async () => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "missing_credentials" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(401);
     expect(mockedLogIdentityResolutionFailure).toHaveBeenCalledWith(
       expect.objectContaining({ route: "POST /api/workspaces/[workspaceId]/video-verifications", method: "POST", failureCategory: "missing_credentials" })
@@ -196,7 +196,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — identity & 
 
   it("rate-limit denied -> 429, zero downstream work", async () => {
     mockedCheckRateLimit.mockResolvedValueOnce({ allowed: false, remaining: 0, resetAt: new Date() });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(429);
     expect(mockedAuthorizeGate1).not.toHaveBeenCalled();
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
@@ -204,13 +204,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — identity & 
   });
 
   it("rate occurs BEFORE body parsing (malformed JSON still hits rate limiter first)", async () => {
-    const res = await POST(buildPostRequest(undefined, { rawText: "{not json" }), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(undefined, { rawText: "{not json" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedCheckRateLimit).toHaveBeenCalledTimes(1);
     expect(res.status).toBe(400);
   });
 
   it("rate-limit identifier is UID-only, never contains the Workspace id", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const identifier = mockedCheckRateLimit.mock.calls[0][0].identifier as string;
     expect(identifier).toBe(`team-video-verification:${UID}`);
     expect(identifier).not.toContain(WS_ID);
@@ -222,61 +222,61 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — identity & 
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — body contract", () => {
   it("unknown top-level field (workspaceId) -> 400 unexpected_field", async () => {
-    const res = await POST(buildPostRequest(buildBody({ workspaceId: "sneaky" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ workspaceId: "sneaky" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
     expect((await res.json()).errorCode).toBe("unexpected_field");
   });
 
   it("unknown top-level field (verificationId) -> 400 unexpected_field", async () => {
-    const res = await POST(buildPostRequest(buildBody({ verificationId: "vid-sneaky" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ verificationId: "vid-sneaky" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
     expect((await res.json()).errorCode).toBe("unexpected_field");
   });
 
   it("empty body -> 400 invalid_request", async () => {
-    const res = await POST(buildPostRequest(undefined, { rawText: "" }), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(undefined, { rawText: "" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
   });
 
   it("multipart/form-data -> 400 invalid_request", async () => {
-    const res = await POST(buildPostRequest(undefined, { rawText: "--boundary\r\n", contentType: "multipart/form-data; boundary=x" }), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(undefined, { rawText: "--boundary\r\n", contentType: "multipart/form-data; boundary=x" }), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
   });
 
   it("no frames -> 400 no_frames", async () => {
-    const res = await POST(buildPostRequest(buildBody({ frames: [] })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ frames: [] })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe("no_frames");
   });
 
   it("duration > 60 -> 400 invalid_metadata", async () => {
-    const res = await POST(buildPostRequest(buildBody({ metadata: buildMetadata({ duration: 61 }) })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ metadata: buildMetadata({ duration: 61 }) })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
   });
 
   it("fileSize > 50MB -> 400 file_too_large", async () => {
-    const res = await POST(buildPostRequest(buildBody({ metadata: buildMetadata({ fileSize: 51 * 1024 * 1024 }) })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ metadata: buildMetadata({ fileSize: 51 * 1024 * 1024 }) })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe("file_too_large");
   });
 
   it("projectId omitted -> Gate 1 called with projectId: null", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedAuthorizeGate1).toHaveBeenCalledWith(expect.objectContaining({ projectId: null }));
   });
 
   it("projectId explicit null -> Gate 1 called with projectId: null", async () => {
-    await POST(buildPostRequest(buildBody({ projectId: null })), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody({ projectId: null })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedAuthorizeGate1).toHaveBeenCalledWith(expect.objectContaining({ projectId: null }));
   });
 
   it("projectId valid string -> Gate 1 called with that projectId", async () => {
-    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedAuthorizeGate1).toHaveBeenCalledWith(expect.objectContaining({ projectId: "proj-1" }));
   });
 
   it("empty-string projectId -> 400 invalid_request_body", async () => {
-    const res = await POST(buildPostRequest(buildBody({ projectId: "" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ projectId: "" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(400);
   });
 });
@@ -287,7 +287,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — body contra
 describe("POST /api/workspaces/[workspaceId]/video-verifications — rollout", () => {
   it("Phase 10C.1A: disabled -> concealed 404 (not a distinguishable 503), zero Gate 1/dedup/generic/execution", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: false, source: "off" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
     expect((await res.json()).errorCode).toBe("team_workspace_not_found");
     expect(mockedAuthorizeGate1).not.toHaveBeenCalled();
@@ -298,11 +298,11 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — rollout", (
 
   it("F1 parity: not-admitted (Case 1) is byte-identical to Gate 1's own concealed unauthorized denial (Case 2)", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: false, source: "off" });
-    const notAdmittedRes = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const notAdmittedRes = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const notAdmittedJson = await notAdmittedRes.json();
 
     mockedAuthorizeGate1.mockResolvedValueOnce({ status: "unauthorized", reason: "membership_removed" });
-    const admittedButForeignRes = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const admittedButForeignRes = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const admittedButForeignJson = await admittedButForeignRes.json();
 
     expect(notAdmittedRes.status).toBe(admittedButForeignRes.status);
@@ -317,7 +317,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Workspace-s
   it("global/uid-canary both off, Workspace-canary admits this exact URL-bound workspaceId -> proceeds to Gate 1", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: false, source: "off" });
     mockedTeamWorkspacesCanaryWorkspaceIds = WS_ID;
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
     expect(mockedAuthorizeGate1).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: WS_ID }));
   });
@@ -325,7 +325,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Workspace-s
   it("global/uid-canary both off, Workspace-canary configured for a DIFFERENT workspace only -> concealed 404, zero Gate 1/dedup/generic/execution", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: false, source: "off" });
     mockedTeamWorkspacesCanaryWorkspaceIds = "ws-some-other-workspace";
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
     expect((await res.json()).errorCode).toBe("team_workspace_not_found");
     expect(mockedAuthorizeGate1).not.toHaveBeenCalled();
@@ -337,14 +337,14 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Workspace-s
   it("malformed Workspace-canary list does not poison an otherwise-successful global admission", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: true, source: "global" });
     mockedTeamWorkspacesCanaryWorkspaceIds = Array.from({ length: 11 }, (_, i) => `ws-${i}`).join(",");
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
   });
 
   it("malformed Workspace-canary list fails closed on its own axis — global/uid off -> concealed 404, never broadens access", async () => {
     mockedResolveTeamWorkspacesMode.mockReturnValueOnce({ enabled: false, source: "off" });
     mockedTeamWorkspacesCanaryWorkspaceIds = "not a valid id/with a slash";
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
   });
 });
@@ -355,7 +355,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Workspace-s
 describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 1", () => {
   it("denial -> mapped error, zero entitlement/dedup/generic/execution/Gate2", async () => {
     mockedAuthorizeGate1.mockResolvedValueOnce({ status: "unauthorized", reason: "insufficient_capability" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(403);
     expect(mockedGetEffectiveEntitlements).not.toHaveBeenCalled();
     expect(mockedFindDedupCandidate).not.toHaveBeenCalled();
@@ -366,25 +366,25 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 1", ()
 
   it("Phase 10C.1A: team_workspaces_disabled -> concealed 404 (not a distinguishable 503)", async () => {
     mockedAuthorizeGate1.mockResolvedValueOnce({ status: "team_workspaces_disabled" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
     expect((await res.json()).errorCode).toBe("team_workspace_not_found");
   });
 
   it("project_not_found -> 404", async () => {
     mockedAuthorizeGate1.mockResolvedValueOnce({ status: "project_not_found" });
-    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-x" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-x" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
   });
 
   it("project_archived -> 409", async () => {
     mockedAuthorizeGate1.mockResolvedValueOnce({ status: "project_archived" });
-    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-x" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-x" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(409);
   });
 
   it("success -> entitlement/user-record proceeds", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedGetEffectiveEntitlements).toHaveBeenCalledTimes(1);
   });
 });
@@ -395,7 +395,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 1", ()
 describe("POST /api/workspaces/[workspaceId]/video-verifications — requester entitlement & user record", () => {
   it("free plan -> 403 plan_required, zero dedup/generic/execution", async () => {
     mockedGetEffectiveEntitlements.mockResolvedValueOnce({ planId: "free", source: "free", monthlyLimit: 8, maxModelsPerRun: 2 });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("plan_required");
     expect(mockedFindDedupCandidate).not.toHaveBeenCalled();
@@ -404,27 +404,27 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — requester e
 
   it("video monthly limit reached -> 429 video_limit_reached", async () => {
     mockUsersDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ email: "member@example.com", usageMonth: nowMonthLabel(), videoRunsThisMonth: 20 }) });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(429);
     expect((await res.json()).error.code).toBe("video_limit_reached");
   });
 
   it("missing user document -> userEmail '', request proceeds normally (not an error)", async () => {
     mockUsersDocGet.mockResolvedValueOnce({ exists: false, data: () => undefined });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
     expect(mockedSaveGate2).toHaveBeenCalledWith(expect.objectContaining({ userEmail: "" }));
   });
 
   it("null/malformed email -> userEmail '', not an error", async () => {
     mockUsersDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ email: null, usageMonth: nowMonthLabel(), videoRunsThisMonth: 0 }) });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedSaveGate2).toHaveBeenCalledWith(expect.objectContaining({ userEmail: "" }));
   });
 
   it("Workspace owner's email is never substituted — only the requester's own users/{uid}.email is used", async () => {
     mockUsersDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ email: "requester@example.com", usageMonth: nowMonthLabel(), videoRunsThisMonth: 0 }) });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedSaveGate2).toHaveBeenCalledWith(expect.objectContaining({ userEmail: "requester@example.com" }));
   });
 });
@@ -445,7 +445,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: true, workspace: {}, membership: {}, capabilities: ["research.read"] });
 
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body._deduplicated).toBe(true);
@@ -465,7 +465,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
 
   it("MATCHED candidate + malformed row (fails validator) -> FAIL CLOSED, concealed 404, zero downstream work of any kind", async () => {
     mockedFindDedupCandidate.mockResolvedValueOnce({ id: "vid-bad", data: { userId: "x", workspaceId: WS_ID, type: "video_verification" /* missing projectId/timestamp */ } });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(404);
     expect(body.errorCode).toBe("not_found");
@@ -484,7 +484,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: true, workspace: {}, membership: {}, capabilities: ["projects.read"] });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(403);
     expect(body.errorCode).toBe("insufficient_capability");
@@ -502,7 +502,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "membership_removed" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(404);
     expect(body.errorCode).toBe("not_found");
@@ -520,7 +520,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "wrong_workspace_type" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
   });
@@ -531,7 +531,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "owner_integrity_violation" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(404);
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
   });
@@ -542,7 +542,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "team_workspaces_disabled" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(404);
     expect(body.errorCode).toBe("not_found");
@@ -564,13 +564,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
 
     mockedFindDedupCandidate.mockResolvedValueOnce(candidate);
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "team_workspaces_disabled" });
-    const notAdmittedRes = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const notAdmittedRes = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const notAdmittedJson = await notAdmittedRes.json();
     expect(mockedResolveTeamRunWorkspaceAccess).toHaveBeenLastCalledWith({ uid: UID, workspaceId: WS_ID });
 
     mockedFindDedupCandidate.mockResolvedValueOnce(candidate);
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "membership_removed" });
-    const admittedButForeignRes = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const admittedButForeignRes = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const admittedButForeignJson = await admittedButForeignRes.json();
     expect(mockedResolveTeamRunWorkspaceAccess).toHaveBeenLastCalledWith({ uid: UID, workspaceId: WS_ID });
 
@@ -586,7 +586,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "lookup_failed" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(503);
     expect(body.errorCode).toBe("team_workspaces_disabled");
@@ -614,7 +614,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
       mockedGetEffectiveEntitlements.mockResolvedValue({ planId: "full", source: "stripe", monthlyLimit: 150, maxModelsPerRun: 5 });
       mockUsersDocGet.mockResolvedValue({ exists: true, data: () => ({ email: "member@example.com", usageMonth: nowMonthLabel(), videoRunsThisMonth: 0 }) });
       arrange();
-      const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+      const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
       expect([403, 404]).toContain(res.status);
       expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
       expect(mockedSaveGate2).not.toHaveBeenCalled();
@@ -623,7 +623,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
 
   it("dedup query THROW -> 500 internal_error via outer catch, zero generic/execution/Gate2/tokens/counter/governance", async () => {
     mockedFindDedupCandidate.mockRejectedValueOnce(new Error("firestore unavailable"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(500);
     expect(body.errorCode).toBe("internal_error");
@@ -635,13 +635,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
   });
 
   it("dedup miss -> proceeds to generic charge and execution", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedCheckAndIncrementUsage).toHaveBeenCalledTimes(1);
     expect(mockedExecuteVideoVerification).toHaveBeenCalledTimes(1);
   });
 
   it("dedup is called with workspaceId+projectId binding scope", async () => {
-    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedFindDedupCandidate).toHaveBeenCalledWith(expect.objectContaining({ uid: UID, workspaceId: WS_ID, projectId: "proj-1", fileName: "clip.mp4" }));
   });
 });
@@ -651,7 +651,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — dedup", () 
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — generic usage pre-charge", () => {
   it("called with (uid, 2) exactly once, before execution", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedCheckAndIncrementUsage).toHaveBeenCalledTimes(1);
     expect(mockedCheckAndIncrementUsage).toHaveBeenCalledWith(UID, 2);
   });
@@ -662,13 +662,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — generic usa
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: true, workspace: {}, membership: {}, capabilities: ["research.read"] });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedCheckAndIncrementUsage).not.toHaveBeenCalled();
   });
 
   it("MODEL_LIMIT denial -> 403, zero execution/Gate2", async () => {
     mockedCheckAndIncrementUsage.mockResolvedValueOnce({ allowed: false, reason: "MODEL_LIMIT", runsThisMonth: 1, maxRunsPerMonth: 150, maxModelsPerRun: 2, plan: "lite" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(403);
     expect((await res.json()).error.code).toBe("model_limit");
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
@@ -677,7 +677,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — generic usa
 
   it("RUN_LIMIT denial -> 429, zero execution/Gate2", async () => {
     mockedCheckAndIncrementUsage.mockResolvedValueOnce({ allowed: false, reason: "RUN_LIMIT", runsThisMonth: 150, maxRunsPerMonth: 150, maxModelsPerRun: 5, plan: "full", resetsAt: new Date() });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(429);
     expect((await res.json()).error.code).toBe("run_limit_reached");
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
@@ -685,7 +685,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — generic usa
 
   it("THROW -> 500 internal_error via outer catch (Team-only safety improvement over Personal's uncaught quirk), zero execution/Gate2/tokens/counter/governance", async () => {
     mockedCheckAndIncrementUsage.mockRejectedValueOnce(new Error("transient firestore error"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(500);
     expect(body.errorCode).toBe("internal_error");
@@ -701,7 +701,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — generic usa
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — execution", () => {
   it("executeVideoVerification called with frames/metadata/metadataAnalysis/allWarnings — same shared service", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedExecuteVideoVerification).toHaveBeenCalledTimes(1);
     const [frames, metadata, metadataAnalysis, warnings] = mockedExecuteVideoVerification.mock.calls[0];
     expect(Array.isArray(frames)).toBe(true);
@@ -714,7 +714,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — execution",
     mockedExecuteVideoVerification.mockResolvedValueOnce(
       executionResult({ aggregateVerdict: "insufficient", consensusScore: 0, supportRatio: 0, modelResults: executionResult().modelResults.map((m: any) => ({ ...m, status: "error" })), totalTokens: 0 })
     );
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.verdict).toBe("insufficient");
@@ -727,7 +727,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — execution",
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", () => {
   it("success -> governance called, video counter runs, response includes workspaceId/projectId, no Team internals leaked", async () => {
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.ok).toBe(true);
@@ -750,7 +750,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", ()
   });
 
   it("saveTeamVideoVerification is called with resolved userEmail as an explicit input, workspaceId, projectId, and computed fields — never a route-generated verificationId", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const args = mockedSaveGate2.mock.calls[0][0];
     expect(args.uid).toBe(UID);
     expect(args.userEmail).toBe("member@example.com");
@@ -763,7 +763,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", ()
 
   it("unauthorized denial after execution -> generic usage remains consumed, no artifact, no governance, no video counter, no Personal fallback", async () => {
     mockedSaveGate2.mockResolvedValueOnce({ status: "unauthorized", reason: "membership_removed" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedCheckAndIncrementUsage).toHaveBeenCalledTimes(1); // consumed, no refund
     expect(mockedExecuteVideoVerification).toHaveBeenCalledTimes(1); // providers ran
     expect(mockedEvaluateAndStoreGovernance).not.toHaveBeenCalled();
@@ -775,7 +775,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", ()
 
   it("project_archived after execution -> 409, no artifact, no governance, no counter", async () => {
     mockedSaveGate2.mockResolvedValueOnce({ status: "project_archived" });
-    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(409);
     expect(mockedEvaluateAndStoreGovernance).not.toHaveBeenCalled();
     expect(mockRunTransaction).not.toHaveBeenCalled();
@@ -783,7 +783,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", ()
 
   it("transaction_failed -> 500 internal_error, generic usage remains consumed, tokens still attempted", async () => {
     mockedSaveGate2.mockResolvedValueOnce({ status: "transaction_failed" });
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(500);
     expect(mockedCheckAndIncrementUsage).toHaveBeenCalledTimes(1);
     expect(mockedIncrementUserTokenUsage).toHaveBeenCalledTimes(1);
@@ -796,20 +796,20 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — Gate 2", ()
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — token accounting", () => {
   it("called exactly once with the real aggregate totalTokens, BEFORE branching on Gate 2's result", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedIncrementUserTokenUsage).toHaveBeenCalledTimes(1);
     expect(mockedIncrementUserTokenUsage).toHaveBeenCalledWith(UID, 300);
   });
 
   it("still attempted on Gate-2 denial (membership revoked)", async () => {
     mockedSaveGate2.mockResolvedValueOnce({ status: "unauthorized", reason: "membership_removed" });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedIncrementUserTokenUsage).toHaveBeenCalledTimes(1);
   });
 
   it("still attempted on Gate-2 project_archived", async () => {
     mockedSaveGate2.mockResolvedValueOnce({ status: "project_archived" });
-    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody({ projectId: "proj-1" })), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedIncrementUserTokenUsage).toHaveBeenCalledTimes(1);
   });
 
@@ -819,13 +819,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — token accou
       data: { userId: "creator-uid", workspaceId: WS_ID, projectId: null, type: "video_verification", timestamp: Timestamp.now() },
     });
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: true, workspace: {}, membership: {}, capabilities: ["research.read"] });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockedIncrementUserTokenUsage).not.toHaveBeenCalled();
   });
 
   it("token helper throw -> best-effort, does not alter Gate-2 status or block success response", async () => {
     mockedIncrementUserTokenUsage.mockRejectedValueOnce(new Error("token boom"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
   });
 });
@@ -836,7 +836,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — token accou
 describe("POST /api/workspaces/[workspaceId]/video-verifications — governance", () => {
   it("failure -> logs, writes failed_governance_audits fallback, response still succeeds, video counter still runs", async () => {
     mockedEvaluateAndStoreGovernance.mockRejectedValueOnce(new Error("governance down"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
     expect(mockLoggerError).toHaveBeenCalled();
     expect(mockFailedGovernanceAdd).toHaveBeenCalledTimes(1);
@@ -846,7 +846,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — governance"
   it("fallback audit write ALSO failing is swallowed — response still succeeds", async () => {
     mockedEvaluateAndStoreGovernance.mockRejectedValueOnce(new Error("governance down"));
     mockFailedGovernanceAdd.mockRejectedValueOnce(new Error("audit write down too"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
   });
 
@@ -862,13 +862,13 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — governance"
 // ============================================================
 describe("POST /api/workspaces/[workspaceId]/video-verifications — video counter", () => {
   it("only runs after Gate 2 created", async () => {
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(mockRunTransaction).toHaveBeenCalledTimes(1);
   });
 
   it("month-rollover branch resets to usageMonth=now, videoRunsThisMonth=1", async () => {
     mockTxnGet.mockResolvedValueOnce({ data: () => ({ usageMonth: "2000-01" }) });
-    await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const [, data] = mockTxnSet.mock.calls[0];
     expect(data.usageMonth).toBe(nowMonthLabel());
     expect(data.videoRunsThisMonth).toBe(1);
@@ -876,7 +876,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — video count
 
   it("counter transaction failure -> logged, response still succeeds", async () => {
     mockRunTransaction.mockRejectedValueOnce(new Error("counter boom"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(200);
     expect(mockLoggerError).toHaveBeenCalled();
   });
@@ -888,7 +888,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — video count
 describe("POST /api/workspaces/[workspaceId]/video-verifications — outer safe catch", () => {
   it("unexpected exception from getEffectiveEntitlements -> 500 internal_error, no leaked detail", async () => {
     mockedGetEffectiveEntitlements.mockRejectedValueOnce(new Error("entitlements service down, secret-detail-xyz"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     const body = await res.json();
     expect(res.status).toBe(500);
     expect(body.errorCode).toBe("internal_error");
@@ -897,7 +897,7 @@ describe("POST /api/workspaces/[workspaceId]/video-verifications — outer safe 
 
   it("unexpected exception from the users/{uid} read -> 500 internal_error", async () => {
     mockUsersDocGet.mockRejectedValueOnce(new Error("firestore read failed"));
-    const res = await POST(buildPostRequest(buildBody()), { params: { workspaceId: WS_ID } });
+    const res = await POST(buildPostRequest(buildBody()), { params: Promise.resolve({ workspaceId: WS_ID }) });
     expect(res.status).toBe(500);
     expect(mockedExecuteVideoVerification).not.toHaveBeenCalled();
   });

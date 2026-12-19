@@ -280,7 +280,7 @@ async function observe(c: RouteCase, flag: boolean): Promise<Observation> {
   const res =
     v.route === "P1"
       ? await p1Get(new NextRequest(`http://localhost/api/user/runs/${RUN_ID}`, { headers }), { params: Promise.resolve({ runId: RUN_ID }) })
-      : await w1Get(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${RUN_ID}${v.query ?? ""}`, { headers }), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+      : await w1Get(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${RUN_ID}${v.query ?? ""}`, { headers }), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
   const raw = await res.text();
   const { text, modelResults } = holdOutModelResults(raw);
   const DISPLAY = "adaptiveDisplayResults:v1";

@@ -71,7 +71,7 @@ function fakeHistorySnap(docs: Array<{ id: string; data: Record<string, unknown>
 
 async function callRoute() {
   const req = new NextRequest(`http://localhost/api/teams/adaptive-runs/${RUN_ID}/history`);
-  const res = await GET(req, { params: { runId: RUN_ID } });
+  const res = await GET(req, { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 

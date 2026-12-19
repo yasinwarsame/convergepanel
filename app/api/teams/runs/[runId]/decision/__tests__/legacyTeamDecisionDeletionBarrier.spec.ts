@@ -24,7 +24,7 @@ import { NextRequest } from "next/server";
 import { POST } from "@/app/api/teams/runs/[runId]/decision/route";
 
 const post = (teamRunId: string) =>
-  POST(new NextRequest(`http://localhost/api/teams/runs/${teamRunId}/decision`, { method: "POST", body: JSON.stringify({ action: "approved", notes: "SECRET reviewer notes", expectedDecidedAt: null }) }), { params: { runId: teamRunId } } as never);
+  POST(new NextRequest(`http://localhost/api/teams/runs/${teamRunId}/decision`, { method: "POST", body: JSON.stringify({ action: "approved", notes: "SECRET reviewer notes", expectedDecidedAt: null }) }), { params: Promise.resolve({ runId: teamRunId }) } as never);
 
 beforeEach(() => {
   db.docs.clear();

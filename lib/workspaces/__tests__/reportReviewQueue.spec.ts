@@ -36,7 +36,7 @@ async function call(view: string, uid: string, limit: number, cursor: string | n
   identity.uid = uid;
   const qs = new URLSearchParams({ view, limit: String(limit) });
   if (cursor) qs.set("cursor", cursor);
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/review-queue?${qs}`), { params: { workspaceId } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/review-queue?${qs}`), { params: Promise.resolve({ workspaceId }) });
   return { status: res.status, body: await res.json() };
 }
 const queue: QueueFn = async ({ view, uid, limit, cursor }) => {

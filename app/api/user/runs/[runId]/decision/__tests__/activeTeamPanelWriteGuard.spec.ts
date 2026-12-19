@@ -203,7 +203,7 @@ const submit = async () => {
     body: JSON.stringify({ status: "approved", expectedUpdatedAt: UPDATED_AT }),
     headers: { "content-type": "application/json" },
   });
-  const res = await POST(req, { params: { runId: RUN } } as any);
+  const res = await POST(req, { params: Promise.resolve({ runId: RUN }) } as any);
   return { status: res.status, body: await res.json() };
 };
 const canonicalStatus = () => runDocs.get(RUN)?.governanceRecord?.humanReview?.status;

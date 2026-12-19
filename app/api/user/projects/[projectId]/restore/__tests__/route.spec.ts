@@ -75,7 +75,7 @@ function buildRequest(body?: unknown): NextRequest {
 }
 
 async function callRestore(body?: unknown, projectId = PROJECT_ID) {
-  const res = await POST(buildRequest(body), { params: { projectId } });
+  const res = await POST(buildRequest(body), { params: Promise.resolve({ projectId }) });
   const json = await res.json();
   return { res, json };
 }

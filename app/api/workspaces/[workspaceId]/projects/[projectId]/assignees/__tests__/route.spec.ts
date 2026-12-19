@@ -30,7 +30,7 @@ const project = { id: PROJECT_ID, workspaceId: WS_ID, name: "P", status: "active
 
 function call(body?: unknown, rawText?: string) {
   const init = rawText !== undefined ? { method: "POST", body: rawText } : { method: "POST", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
-  return POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/projects/${PROJECT_ID}/assignees`, init), { params: { workspaceId: WS_ID, projectId: PROJECT_ID } });
+  return POST(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/projects/${PROJECT_ID}/assignees`, init), { params: Promise.resolve({ workspaceId: WS_ID, projectId: PROJECT_ID }) });
 }
 async function json(res: Response) {
   return { status: res.status, body: await res.json() };

@@ -31,7 +31,7 @@ type Body = Record<string, unknown>;
 async function post(teamRunId: string, body: Body, uid = "admin-a") {
   const res = await POST(
     new NextRequest(`http://localhost/api/teams/runs/${teamRunId}/decision`, { method: "POST", headers: { "x-test-uid": uid }, body: JSON.stringify(body) }),
-    { params: { runId: teamRunId } } as never
+    { params: Promise.resolve({ runId: teamRunId }) } as never
   );
   return { status: res.status, json: (await res.json()) as any };
 }

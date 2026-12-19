@@ -66,7 +66,7 @@ function buildRequest(body?: unknown, runId = RUN_ID): NextRequest {
 }
 
 async function callPatch(body?: unknown, runId = RUN_ID) {
-  const res = await PATCH(buildRequest(body, runId), { params: { runId } });
+  const res = await PATCH(buildRequest(body, runId), { params: Promise.resolve({ runId }) });
   const json = await res.json();
   return { res, json };
 }
@@ -204,7 +204,7 @@ describe("strict body validation", () => {
 
   it("invalid JSON body -> 400", async () => {
     const req = new NextRequest(`http://localhost/api/user/runs/${RUN_ID}/project`, { method: "PATCH", body: "{not json" });
-    const res = await PATCH(req, { params: { runId: RUN_ID } });
+    const res = await PATCH(req, { params: Promise.resolve({ runId: RUN_ID }) });
     expect(res.status).toBe(400);
   });
 });

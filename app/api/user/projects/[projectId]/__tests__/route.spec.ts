@@ -74,7 +74,7 @@ function buildRequest(body?: unknown): NextRequest {
 }
 
 async function callPatch(body?: unknown, projectId = PROJECT_ID) {
-  const res = await PATCH(buildRequest(body), { params: { projectId } });
+  const res = await PATCH(buildRequest(body), { params: Promise.resolve({ projectId }) });
   const json = await res.json();
   return { res, json };
 }

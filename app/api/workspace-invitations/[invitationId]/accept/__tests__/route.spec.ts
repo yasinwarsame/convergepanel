@@ -29,7 +29,7 @@ function buildRequest(body?: unknown): NextRequest {
   return new NextRequest(`http://localhost/api/workspace-invitations/${INV_ID}/accept`, { method: "POST", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 }
 async function callRoute(body?: unknown) {
-  const res = await POST(buildRequest(body), { params: { invitationId: INV_ID } });
+  const res = await POST(buildRequest(body), { params: Promise.resolve({ invitationId: INV_ID }) });
   const json = await res.json();
   return { res, json };
 }
@@ -49,7 +49,7 @@ it("401s when unauthenticated", async () => {
 });
 
 it("400s on empty/malformed body", async () => {
-  const res = await POST(new NextRequest(`http://localhost/x`, { method: "POST", body: "{{{" }), { params: { invitationId: INV_ID } });
+  const res = await POST(new NextRequest(`http://localhost/x`, { method: "POST", body: "{{{" }), { params: Promise.resolve({ invitationId: INV_ID }) });
   expect(res.status).toBe(400);
   expect(mockedAcceptWorkspaceInvitation).not.toHaveBeenCalled();
 });

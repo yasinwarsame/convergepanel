@@ -66,7 +66,7 @@ async function callUser(headers: Record<string, string> = {}) {
   return { status: res.status, text: await res.text() };
 }
 async function callTeam(headers: Record<string, string> = {}) {
-  const res = await teamGet(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${RUN_ID}`, { headers }), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+  const res = await teamGet(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${RUN_ID}`, { headers }), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
   return { status: res.status, text: await res.text() };
 }
 function withoutTeam(text: string): { stripped: string; team: unknown } {

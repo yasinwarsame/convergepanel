@@ -119,7 +119,7 @@ async function listV1(): Promise<{ items: Array<{ kind: string; teamRunId: strin
   return res.json();
 }
 async function detailCode(runId: string): Promise<{ status: number; code: string | undefined }> {
-  const res = await detailGET(new NextRequest(`http://localhost/api/teams/adaptive-runs/${runId}`), { params: { runId } });
+  const res = await detailGET(new NextRequest(`http://localhost/api/teams/adaptive-runs/${runId}`), { params: Promise.resolve({ runId }) });
   const body = await res.json();
   return { status: res.status, code: body?.error?.code };
 }

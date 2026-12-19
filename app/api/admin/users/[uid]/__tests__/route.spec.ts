@@ -62,7 +62,7 @@ beforeEach(() => {
 describe("PATCH /api/admin/users/[uid] — Team-owner disable guard", () => {
   it("blocks disabling a Team Workspace Owner with 409, and performs zero disablement", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "owns_team_workspace", workspaceIds: ["ws-team-1"] });
-    const res = await PATCH(makeRequest({ isDisabled: true }), { params: { uid: UID } });
+    const res = await PATCH(makeRequest({ isDisabled: true }), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.errorCode).toBe("team_workspace_owner");
@@ -72,7 +72,7 @@ describe("PATCH /api/admin/users/[uid] — Team-owner disable guard", () => {
 
   it("FAILS CLOSED with 503 when the ownership lookup fails — adminAuth.updateUser(disabled:true) is never called, users/{uid} is never mutated", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "lookup_failed" });
-    const res = await PATCH(makeRequest({ isDisabled: true }), { params: { uid: UID } });
+    const res = await PATCH(makeRequest({ isDisabled: true }), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(503);
     const body = await res.json();
     expect(body.errorCode).toBe("team_workspace_ownership_check_failed");
@@ -82,7 +82,7 @@ describe("PATCH /api/admin/users/[uid] — Team-owner disable guard", () => {
 
   it("allows re-enabling (isDisabled: false) a Team Workspace Owner — never consults the guard, even on a lookup failure", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "owns_team_workspace", workspaceIds: ["ws-team-1"] });
-    const res = await PATCH(makeRequest({ isDisabled: false }), { params: { uid: UID } });
+    const res = await PATCH(makeRequest({ isDisabled: false }), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(200);
     expect(mockCheckTeamWorkspaceOwnershipForUid).not.toHaveBeenCalled();
     expect(mockUpdateUser).toHaveBeenCalledWith(UID, { disabled: false });
@@ -90,14 +90,14 @@ describe("PATCH /api/admin/users/[uid] — Team-owner disable guard", () => {
 
   it("allows disabling an ordinary Team member (non-owner) unaffected", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "clear" });
-    const res = await PATCH(makeRequest({ isDisabled: true }), { params: { uid: UID } });
+    const res = await PATCH(makeRequest({ isDisabled: true }), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(200);
     expect(mockUpdateUser).toHaveBeenCalledWith(UID, { disabled: true });
   });
 
   it("allows disabling a uid that owns only a Personal Workspace — guard never fires for Personal-only ownership", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "clear" });
-    const res = await PATCH(makeRequest({ isDisabled: true }), { params: { uid: UID } });
+    const res = await PATCH(makeRequest({ isDisabled: true }), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(200);
   });
 });
@@ -109,7 +109,7 @@ describe("DELETE /api/admin/users/[uid] — Team-owner delete guard", () => {
 
   it("blocks deleting a Team Workspace Owner with 409, and performs zero deletion", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "owns_team_workspace", workspaceIds: ["ws-team-1"] });
-    const res = await DELETE(makeDeleteRequest(), { params: { uid: UID } });
+    const res = await DELETE(makeDeleteRequest(), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.errorCode).toBe("team_workspace_owner");
@@ -119,7 +119,7 @@ describe("DELETE /api/admin/users/[uid] — Team-owner delete guard", () => {
 
   it("FAILS CLOSED with 503 when the ownership lookup fails — adminAuth.deleteUser is never called, users/{uid} is never deleted", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "lookup_failed" });
-    const res = await DELETE(makeDeleteRequest(), { params: { uid: UID } });
+    const res = await DELETE(makeDeleteRequest(), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(503);
     const body = await res.json();
     expect(body.errorCode).toBe("team_workspace_ownership_check_failed");
@@ -129,7 +129,7 @@ describe("DELETE /api/admin/users/[uid] — Team-owner delete guard", () => {
 
   it("allows deleting an ordinary Team member (non-owner) — existing behavior unchanged", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "clear" });
-    const res = await DELETE(makeDeleteRequest(), { params: { uid: UID } });
+    const res = await DELETE(makeDeleteRequest(), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(200);
     expect(mockDeleteUser).toHaveBeenCalledWith(UID);
     expect(mockUsersDocDelete).toHaveBeenCalled();
@@ -137,13 +137,13 @@ describe("DELETE /api/admin/users/[uid] — Team-owner delete guard", () => {
 
   it("allows deleting a uid that owns only a Personal Workspace", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "clear" });
-    const res = await DELETE(makeDeleteRequest(), { params: { uid: UID } });
+    const res = await DELETE(makeDeleteRequest(), { params: Promise.resolve({ uid: UID }) });
     expect(res.status).toBe(200);
   });
 
   it("never cascades Team resource deletion — no Team-scoped collection is touched by this route", async () => {
     mockCheckTeamWorkspaceOwnershipForUid.mockResolvedValue({ kind: "clear" });
-    await DELETE(makeDeleteRequest(), { params: { uid: UID } });
+    await DELETE(makeDeleteRequest(), { params: Promise.resolve({ uid: UID }) });
     // Only the users/{uid} doc and the Auth user are touched — asserted
     // by the mock surface itself exposing no other write path.
     expect(mockUsersDocDelete).toHaveBeenCalledTimes(1);

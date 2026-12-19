@@ -73,7 +73,7 @@ function buildRequest(body?: unknown, raw?: string, workspaceId = WS_ID, project
 async function callPost(body?: unknown, opts: { raw?: string; workspaceId?: string; projectId?: string } = {}) {
   const workspaceId = opts.workspaceId ?? WS_ID;
   const projectId = opts.projectId ?? PROJECT_ID;
-  const res = await POST(buildRequest(body, opts.raw, workspaceId, projectId), { params: { workspaceId, projectId } });
+  const res = await POST(buildRequest(body, opts.raw, workspaceId, projectId), { params: Promise.resolve({ workspaceId, projectId }) });
   const json = await res.json();
   return { res, json };
 }

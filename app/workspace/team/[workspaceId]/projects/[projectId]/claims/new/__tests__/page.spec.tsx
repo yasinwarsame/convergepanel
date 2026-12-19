@@ -27,13 +27,13 @@ const CODE = readFileSync(join(__dirname, "..", "page.tsx"), "utf8").replace(/\/
 const WS = "ws-1";
 const P = "proj-1";
 const UID = "uid-member";
-const call = () => Page({ params: { workspaceId: WS, projectId: P } });
+const call = () => Page({ params: Promise.resolve({ workspaceId: WS, projectId: P }) });
 const propsOf = async () => ((await call()) as unknown as { props: Record<string, unknown> }).props;
 
 async function expectNotFound(p: Promise<unknown>) {
   let caught: unknown;
   try { await p; } catch (e) { caught = e; }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 const granted = (capabilities: string[]) => ({ granted: true, workspaceType: "team", workspace: { id: WS, name: "Acme Team" }, membership: { role: "member" }, capabilities });

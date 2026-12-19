@@ -56,7 +56,7 @@ const grant = (role: "owner" | "admin" | "member" | "reviewer" | "viewer" = "mem
 
 async function detail(verificationId = VID, query = "", uid = "reader-b") {
   mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "authenticated", uid, source: "session_cookie" });
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/verifications/x${query}`), { params: { workspaceId: TEAM_W, verificationId } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/verifications/x${query}`), { params: Promise.resolve({ workspaceId: TEAM_W, verificationId }) });
   return { status: res.status, body: await res.json() };
 }
 function store(...docs: ReturnType<typeof teamClaimDoc>[]) {
@@ -78,12 +78,12 @@ beforeEach(() => {
 describe("identity and authorization", () => {
   it("missing credentials -> 401 unauthorized (GET telemetry); other failures -> 401 auth_error; no read", async () => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "missing_credentials" });
-    let res = await GET(new NextRequest("http://localhost/x"), { params: { workspaceId: TEAM_W, verificationId: VID } });
+    let res = await GET(new NextRequest("http://localhost/x"), { params: Promise.resolve({ workspaceId: TEAM_W, verificationId: VID }) });
     expect(await res.json()).toEqual({ ok: false, errorCode: "unauthorized", message: "Please sign in." });
     expect(mockedLogIdentityResolutionFailure).toHaveBeenCalledWith({ route: "GET /api/workspaces/[workspaceId]/verifications/[verificationId]", method: "GET", failureCategory: "missing_credentials" });
     for (const reason of ["invalid_bearer_token", "revoked_session", "credential_mismatch"]) {
       mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason });
-      res = await GET(new NextRequest("http://localhost/x"), { params: { workspaceId: TEAM_W, verificationId: VID } });
+      res = await GET(new NextRequest("http://localhost/x"), { params: Promise.resolve({ workspaceId: TEAM_W, verificationId: VID }) });
       expect(res.status).toBe(401);
       expect((await res.json()).errorCode).toBe("auth_error");
     }

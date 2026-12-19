@@ -41,7 +41,7 @@ function buildRequest(body?: unknown): NextRequest {
 }
 
 async function callRoute(body?: unknown) {
-  const res = await POST(buildRequest(body), { params: { workspaceId: WS_ID } });
+  const res = await POST(buildRequest(body), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }

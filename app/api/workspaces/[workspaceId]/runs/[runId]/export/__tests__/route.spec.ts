@@ -153,7 +153,7 @@ const grant = (role: "owner" | "admin" | "member" | "reviewer" | "viewer") => ({
 const submit = async (body: unknown = { format: "pdf" }, workspaceId = WS, runId = RUN) => {
   const res = await POST(
     new NextRequest(`http://localhost/api/workspaces/${workspaceId}/runs/${runId}/export`, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
-    { params: { workspaceId, runId } }
+    { params: Promise.resolve({ workspaceId, runId }) }
   );
   const type = res.headers.get("Content-Type") ?? "";
   return { status: res.status, headers: res.headers, json: type.includes("application/json") ? await res.json() : null, bytes: type.includes("application/json") ? null : Buffer.from(await res.arrayBuffer()) };
@@ -406,7 +406,7 @@ describe("E1 — admission, capability and binding are three independent gates",
     const req = new NextRequest(`http://localhost/api/workspaces/${WS}/runs/${RUN}/export`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
     Object.defineProperty(req, "json", { value: json });
 
-    const res = await POST(req, { params: { workspaceId: WS, runId: RUN } });
+    const res = await POST(req, { params: Promise.resolve({ workspaceId: WS, runId: RUN }) });
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ ok: false, errorCode: "team_workspace_not_found", message: "This Team Workspace could not be found." });
     expect(json).not.toHaveBeenCalled();
@@ -420,7 +420,7 @@ describe("E1 — admission, capability and binding are three independent gates",
     const disabled = await submit({ format: "docx" });
     const malformed = await POST(
       new NextRequest(`http://localhost/api/workspaces/${WS}/runs/${RUN}/export`, { method: "POST", body: "not json", headers: { "Content-Type": "application/json" } }),
-      { params: { workspaceId: WS, runId: RUN } }
+      { params: Promise.resolve({ workspaceId: WS, runId: RUN }) }
     );
 
     expect(enabled.status).toBe(404);
@@ -446,7 +446,7 @@ describe("E1 — admission, capability and binding are three independent gates",
     const req = new NextRequest(`http://localhost/api/workspaces/${WS}/runs/${RUN}/export`, { method: "POST", body: "{}", headers: { "Content-Type": "application/json" } });
     Object.defineProperty(req, "json", { value: json });
 
-    const res = await POST(req, { params: { workspaceId: WS, runId: RUN } });
+    const res = await POST(req, { params: Promise.resolve({ workspaceId: WS, runId: RUN }) });
     expect(res.status).toBe(403);
     expect(json).not.toHaveBeenCalled();
     expectNoRunRead();
@@ -587,7 +587,7 @@ describe("E1 — format contract", () => {
   it("a malformed body is rejected before any export work", async () => {
     const res = await POST(
       new NextRequest(`http://localhost/api/workspaces/${WS}/runs/${RUN}/export`, { method: "POST", body: "not json", headers: { "Content-Type": "application/json" } }),
-      { params: { workspaceId: WS, runId: RUN } }
+      { params: Promise.resolve({ workspaceId: WS, runId: RUN }) }
     );
     expect(res.status).toBe(400);
     noSideEffects();

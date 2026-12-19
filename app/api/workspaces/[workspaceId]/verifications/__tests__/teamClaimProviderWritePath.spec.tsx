@@ -114,7 +114,7 @@ describe("Team claim write path → created document → Team read surfaces", ()
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ claim: "The Eiffel Tower was completed in 1889.", models: ["chatgpt", "claude", "grok"] }),
       }),
-      { params: { workspaceId: WS_ID } } as never
+      { params: Promise.resolve({ workspaceId: WS_ID }) } as never
     );
     const body = await res.json();
     expect(res.status).toBe(200);
@@ -129,7 +129,7 @@ describe("Team claim write path → created document → Team read surfaces", ()
     for (const r of rows) if (r.status !== "ok") expect("provider" in r).toBe(false);
     expect(doc.workspaceId).toBe(WS_ID);
 
-    const detailRes = await GET_DETAIL(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/verifications/${id}`), { params: { workspaceId: WS_ID, verificationId: id } });
+    const detailRes = await GET_DETAIL(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/verifications/${id}`), { params: Promise.resolve({ workspaceId: WS_ID, verificationId: id }) });
     expect(detailRes.status).toBe(200);
     const detail = await detailRes.json();
     const payload = detail.payload ?? detail.verification ?? detail;

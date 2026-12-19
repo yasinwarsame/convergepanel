@@ -98,7 +98,7 @@ async function reviewedRun() {
   if (!d.ok) throw new Error("decide");
 }
 const exportJson = async (cycle?: number, ws = W) => {
-  const res = await exportGet(new NextRequest(`http://localhost/api/workspaces/${ws}/runs/${RUN}/report-review/export?format=json${cycle ? `&cycle=${cycle}` : ""}`), { params: { workspaceId: ws, runId: RUN } });
+  const res = await exportGet(new NextRequest(`http://localhost/api/workspaces/${ws}/runs/${RUN}/report-review/export?format=json${cycle ? `&cycle=${cycle}` : ""}`), { params: Promise.resolve({ workspaceId: ws, runId: RUN }) });
   return { status: res.status, body: res.status === 200 ? await res.json() : null };
 };
 
@@ -309,7 +309,7 @@ describe("S1 deletion: every supported path removes the research and every deriv
     recreate();
     expect((await findResearchDeletionOrphans()).orphanRunIds).toEqual([RUN]);
     if (!db.read(`runs/${RUN}`)) {
-      const res = await adminDelete(new NextRequest(`http://localhost/api/admin/runs/${RUN}?collection=runs`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: { runId: RUN } } as never);
+      const res = await adminDelete(new NextRequest(`http://localhost/api/admin/runs/${RUN}?collection=runs`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ runId: RUN }) } as never);
       expect(res.status).toBe(200);
     } else {
       expect((await deleteResearchRun({ runId: RUN, actorUid: "uid-sysadmin", reason: "admin_delete" })).status).toBe("deleted");
@@ -390,7 +390,7 @@ describe("S1 deletion: every supported path removes the research and every deriv
 });
 
 describe("admin DELETE route resumes an unfinished deletion by runId (review S1-M-1)", () => {
-  const del = (runId: string) => adminDelete(new NextRequest(`http://localhost/api/admin/runs/${runId}?collection=runs`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: { runId } } as never);
+  const del = (runId: string) => adminDelete(new NextRequest(`http://localhost/api/admin/runs/${runId}?collection=runs`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ runId }) } as never);
   it("run document already gone + unfinished job → resumed and verified; no job → 404 as before", async () => {
     await reviewedRun();
     db.hooks = { failWrite: (w) => { if (w.kind === "delete" && w.path === `runs/${RUN}`) db.seed(`teamRuns/late_${RUN}`, { runId: RUN }); } };
@@ -459,7 +459,7 @@ describe("resume is research-only", () => {
   it("a missing document in another collection never triggers the research-deletion resume", async () => {
     db.docs.delete(`runs/${RUN}`);
     db.seed(`runDeletionJobs/${RUN}`, { runId: RUN, state: "failed" }); // an unfinished RESEARCH deletion with this id exists
-    const res = await adminDelete(new NextRequest(`http://localhost/api/admin/runs/${RUN}?collection=verifications`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: { runId: RUN } } as never);
+    const res = await adminDelete(new NextRequest(`http://localhost/api/admin/runs/${RUN}?collection=verifications`, { method: "DELETE", body: JSON.stringify({ confirm: true }), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ runId: RUN }) } as never);
     expect(res.status).toBe(404);
     expect(db.read(`runDeletionJobs/${RUN}`)).toMatchObject({ state: "failed" }); // untouched: not resumed through another collection
   });

@@ -124,7 +124,7 @@ function buildRequest(body: unknown): NextRequest {
 }
 
 async function callOverride(body: unknown) {
-  const res = await POST(buildRequest(body), { params: { runId: RUN_ID } });
+  const res = await POST(buildRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   const json = await res.json();
   return { res, json };
 }

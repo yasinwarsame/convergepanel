@@ -122,7 +122,7 @@ function seedRun(binding: Record<string, unknown> = {}) {
 }
 
 const req = () => new NextRequest(`http://localhost/api/teams/adaptive-runs/${RUN_ID}`);
-const params = { params: { runId: RUN_ID } };
+const params = { params: Promise.resolve({ runId: RUN_ID }) };
 
 /** Canonical review reads performed through adminDb (the history route's path). */
 function canonicalReviewPathsRead(): string[] {

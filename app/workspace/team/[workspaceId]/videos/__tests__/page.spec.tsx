@@ -32,7 +32,7 @@ const CODE = readFileSync(join(__dirname, "..", "page.tsx"), "utf8")
 const WS_ID = "ws-1";
 const UID = "uid-member";
 
-const call = () => TeamWorkspaceVideosPage({ params: { workspaceId: WS_ID } });
+const call = () => TeamWorkspaceVideosPage({ params: Promise.resolve({ workspaceId: WS_ID }) });
 
 async function shellPropsOf(): Promise<Record<string, unknown>> {
   const el = (await call()) as unknown as { props: Record<string, unknown> };
@@ -46,7 +46,7 @@ async function expectRealNotFound(promise: Promise<unknown>) {
   } catch (err) {
     caught = err;
   }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function granted(capabilities = ["workspace.read", "research.read"]) {

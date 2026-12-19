@@ -85,7 +85,7 @@ function installRouteFetch() {
     const req = new NextRequest(`http://localhost${url}`, { method: init?.method, headers, body: init?.body as string });
     const m = /^\/api\/workspace-invitations\/([^/]+)\/accept$/.exec(url);
     if (!m) throw new Error(`unexpected request ${url}`);
-    const res = await POST(req, { params: { invitationId: decodeURIComponent(m[1]) } });
+    const res = await POST(req, { params: Promise.resolve({ invitationId: decodeURIComponent(m[1]) }) });
     if (holdResponse) await holdResponse;
     routeCalls.push({ url, authorization: headers.get("authorization"), cookie: headers.get("cookie"), status: res.status });
     return res;
@@ -326,7 +326,7 @@ describe("C1 scope pins", () => {
       headers: { cookie: "__session=sess:uid-a", "content-type": "application/json" },
       body: JSON.stringify({ token: SENTINEL }),
     });
-    const res = await POST(req, { params: { invitationId: INVITATION_ID } });
+    const res = await POST(req, { params: Promise.resolve({ invitationId: INVITATION_ID }) });
     expect(res.status).toBe(200);
     expect(mockedAccept).toHaveBeenCalledWith(expect.objectContaining({ uid: "uid-a" }));
   });

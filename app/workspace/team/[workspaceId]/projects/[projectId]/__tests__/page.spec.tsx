@@ -2,7 +2,7 @@
  * Team Projects UI, Phase 12A.2 — GET /workspace/team/{workspaceId}/projects/{projectId}
  * server-gate tests. Same technique as the sibling gate specs: calls the
  * Server Component function directly and asserts real `next/navigation`
- * `notFound()` behavior (digest `"NEXT_NOT_FOUND"`).
+ * `notFound()` behavior (digest `"NEXT_HTTP_ERROR_FALLBACK;404"`).
  */
 
 const mockedResolveServerComponentIdentity = jest.fn();
@@ -39,7 +39,7 @@ const PROJECT_ID = "proj-1";
 const UID = "uid-owner";
 
 function callPage(projectId: string = PROJECT_ID) {
-  return TeamProjectDetailPage({ params: { workspaceId: WS_ID, projectId } });
+  return TeamProjectDetailPage({ params: Promise.resolve({ workspaceId: WS_ID, projectId }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -50,7 +50,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function grantedTeamAccess(overrides: Partial<{ capabilities: string[] }> = {}) {

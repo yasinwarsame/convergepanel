@@ -11,7 +11,7 @@
  * and every run state now live in `TeamResearchDetailShell.spec.tsx`.
  *
  * Every Phase 12A.4 / 11B gate invariant is kept here: real `notFound()`
- * (digest "NEXT_NOT_FOUND") for every denial, a generic byte-identical throw
+ * (digest "NEXT_HTTP_ERROR_FALLBACK;404") for every denial, a generic byte-identical throw
  * for transient infra failures, and nothing rendered (so no Workspace/Project
  * name) on any denied path.
  */
@@ -65,7 +65,7 @@ const UID = "uid-member";
 const TRANSIENT = "Something went wrong while loading this page. Please try again.";
 
 function callPage(overrides: Partial<{ workspaceId: string; projectId: string; runId: string }> = {}) {
-  return TeamResearchDetailPage({ params: { workspaceId: WS_ID, projectId: PROJECT_ID, runId: RUN_ID, ...overrides } });
+  return TeamResearchDetailPage({ params: Promise.resolve({ workspaceId: WS_ID, projectId: PROJECT_ID, runId: RUN_ID, ...overrides }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -76,7 +76,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function grantedTeamAccess(overrides: Partial<{ capabilities: string[] }> = {}) {

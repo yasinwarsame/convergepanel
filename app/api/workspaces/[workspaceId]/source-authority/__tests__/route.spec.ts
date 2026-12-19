@@ -57,9 +57,9 @@ const ts = (s: number) => new Timestamp(s, 0);
 const roles = Object.keys(ROLE_CAPABILITIES) as Array<keyof typeof ROLE_CAPABILITIES>;
 const grant = (role: keyof typeof ROLE_CAPABILITIES) => ({ granted: true, capabilities: ROLE_CAPABILITIES[role] });
 
-const get = (query: string) => GET(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority${query}`), { params: { workspaceId: W } });
+const get = (query: string) => GET(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority${query}`), { params: Promise.resolve({ workspaceId: W }) });
 const post = (body: unknown, raw?: string) =>
-  POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST", body: raw ?? JSON.stringify(body), headers: { "content-type": "application/json" } }), { params: { workspaceId: W } });
+  POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST", body: raw ?? JSON.stringify(body), headers: { "content-type": "application/json" } }), { params: Promise.resolve({ workspaceId: W }) });
 const accept = { url: URL_A, operation: "accept", reasonCode: "primary_document", expectedRevision: null };
 const cur = (id: SourceIdentityV1) => `workspaces/${W}/sourceAuthority/${id.idHash}`;
 function seedCurrent(id: SourceIdentityV1, fields: Record<string, unknown> = {}) {
@@ -322,7 +322,7 @@ describe("Slice 2a.1 (P4) — the POST body is read through a byte-bounded strea
     return { stream, state };
   }
   const streamPost = (stream: ReadableStream<Uint8Array>, headers: Record<string, string> = {}) =>
-    POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST", body: stream, headers: { "content-type": "application/json", ...headers }, duplex: "half" } as RequestInit & { duplex: "half" }), { params: { workspaceId: W } });
+    POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST", body: stream, headers: { "content-type": "application/json", ...headers }, duplex: "half" } as RequestInit & { duplex: "half" }), { params: Promise.resolve({ workspaceId: W }) });
   /** A valid accept body padded (with a JSON-legal whitespace run) to exactly `bytes` UTF-8 bytes. */
   const paddedAccept = (bytes: number) => {
     const base = JSON.stringify(accept);
@@ -405,7 +405,7 @@ describe("Slice 2a.1 (P4) — the POST body is read through a byte-bounded strea
   it("malformed JSON under the limit and an empty body are rejected normally", async () => {
     expect((await post(undefined, "{not json")).status).toBe(400);
     expect((await streamPost(trackedStream([]).stream)).status).toBe(400);
-    const empty = await POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST" }), { params: { workspaceId: W } });
+    const empty = await POST(new NextRequest(`http://localhost/api/workspaces/${W}/source-authority`, { method: "POST" }), { params: Promise.resolve({ workspaceId: W }) });
     expect(empty.status).toBe(400);
     expect(applySpy).not.toHaveBeenCalled();
   });

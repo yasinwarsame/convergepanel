@@ -46,7 +46,7 @@ function seed(...docs: ReturnType<typeof teamVideoDoc>[]) {
 
 async function get(query = "", verificationId = VID, uid = "reader-b", workspaceId = TEAM_W) {
   mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "authenticated", uid, source: "session_cookie" });
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/video-verifications/${encodeURIComponent(verificationId)}${query}`), { params: { workspaceId, verificationId } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/video-verifications/${encodeURIComponent(verificationId)}${query}`), { params: Promise.resolve({ workspaceId, verificationId }) });
   return { status: res.status, body: await res.json() };
 }
 
@@ -61,7 +61,7 @@ beforeEach(() => {
 describe("identity", () => {
   it("missing credentials -> 401 unauthorized, no access lookup, no read", async () => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "missing_credentials" });
-    const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/video-verifications/${VID}`), { params: { workspaceId: TEAM_W, verificationId: VID } });
+    const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/video-verifications/${VID}`), { params: Promise.resolve({ workspaceId: TEAM_W, verificationId: VID }) });
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ ok: false, errorCode: "unauthorized", message: "Please sign in." });
     expect(mockedAccess).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ describe("identity", () => {
 
   it.each(["invalid_bearer_token", "revoked_session", "credential_mismatch", "expired_session"])("auth resolver failure %s -> 401 auth_error", async (reason) => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason });
-    const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/video-verifications/${VID}`), { params: { workspaceId: TEAM_W, verificationId: VID } });
+    const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/video-verifications/${VID}`), { params: Promise.resolve({ workspaceId: TEAM_W, verificationId: VID }) });
     expect(res.status).toBe(401);
     expect((await res.json()).errorCode).toBe("auth_error");
     expect(mockedAccess).not.toHaveBeenCalled();

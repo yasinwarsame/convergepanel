@@ -119,7 +119,7 @@ function seedValidProjection() {
 
 async function fetchDetail() {
   const req = new NextRequest(`http://localhost/api/teams/adaptive-runs/${RUN_ID}`);
-  const res = await getDetail(req, { params: { runId: RUN_ID } });
+  const res = await getDetail(req, { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 
@@ -129,13 +129,13 @@ async function postDecisionRequest(body: unknown) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const res = await postDecision(req, { params: { runId: RUN_ID } });
+  const res = await postDecision(req, { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 
 async function fetchHistory() {
   const req = new NextRequest(`http://localhost/api/teams/adaptive-runs/${RUN_ID}/history`);
-  const res = await getHistory(req, { params: { runId: RUN_ID } });
+  const res = await getHistory(req, { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 

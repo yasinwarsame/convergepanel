@@ -56,7 +56,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function validWorkspace(overrides: Record<string, unknown> = {}) {
@@ -81,7 +81,7 @@ beforeEach(() => {
   mockedResolveProjectForOwner.mockResolvedValue(foundProject());
 });
 
-const PARAMS = { params: { projectId: "proj-1" } };
+const PARAMS = { params: Promise.resolve({ projectId: "proj-1" }) };
 
 describe("GET /workspace/projects/{projectId} — inherits the identical rollout gate matrix", () => {
   it("unauthenticated -> real notFound(), no Workspace/Project lookup", async () => {
@@ -127,7 +127,7 @@ describe("GET /workspace/projects/{projectId} — Project resolution outcomes", 
     }
   );
 
-  it("SECURITY: every concealed outcome produces the identical NEXT_NOT_FOUND digest, never a distinguishable error", async () => {
+  it("SECURITY: every concealed outcome produces the identical NEXT_HTTP_ERROR_FALLBACK;404 digest, never a distinguishable error", async () => {
     const reasons = ["invalid_project_id", "not_found", "malformed", "workspace_mismatch", "workspaces_disabled", "workspace_missing", "workspace_invalid", "unsupported_workspace"];
     for (const status of reasons) {
       mockedResolveProjectForOwner.mockResolvedValue({ status });
@@ -137,7 +137,7 @@ describe("GET /workspace/projects/{projectId} — Project resolution outcomes", 
       } catch (err) {
         caught = err;
       }
-      expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+      expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
     }
   });
 
@@ -164,13 +164,13 @@ describe("GET /workspace/projects/{projectId} — Project resolution outcomes", 
     mockedResolveServerComponentIdentity.mockResolvedValue({ uid: "owner-2" });
     mockedResolveProjectForOwner.mockResolvedValue(foundProject());
     const ProjectDetailPageAny = ProjectDetailPage as unknown as (props: Record<string, unknown>) => Promise<unknown>;
-    await ProjectDetailPageAny({ params: { projectId: "proj-1" }, uid: "owner-1" });
+    await ProjectDetailPageAny({ params: Promise.resolve({ projectId: "proj-1" }), uid: "owner-1" });
     expect(mockedResolveProjectForOwner).toHaveBeenCalledWith("owner-2", "proj-1");
   });
 
   it("uses the projectId route param, unmodified, as the second resolveProjectForOwner argument", async () => {
     mockedResolveProjectForOwner.mockResolvedValue(foundProject());
-    await ProjectDetailPage({ params: { projectId: "some-other-id" } });
+    await ProjectDetailPage({ params: Promise.resolve({ projectId: "some-other-id" }) });
     expect(mockedResolveProjectForOwner).toHaveBeenCalledWith("owner-1", "some-other-id");
   });
 });
@@ -191,7 +191,7 @@ describe("GET /workspace/projects/{projectId} — infrastructure failure is dist
       caught = err;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as any)?.digest).not.toBe("NEXT_NOT_FOUND");
+    expect((caught as any)?.digest).not.toBe("NEXT_HTTP_ERROR_FALLBACK;404");
   });
 });
 

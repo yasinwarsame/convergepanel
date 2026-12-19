@@ -167,7 +167,9 @@ function renderWithGeometry(opts: {
   const nav = makeNavMock(opts.nav);
   const itemScrollIntoView = jest.fn();
 
-  const createNodeMock = (element: { type: unknown; props: Record<string, unknown> }) => {
+  // React 19 types: createNodeMock receives a ReactElement whose props are `unknown`.
+  const createNodeMock = (reactElement: { type: unknown; props: unknown }) => {
+    const element = reactElement as { type: unknown; props: Record<string, unknown> };
     if (element.type === "nav") return nav.mock;
     if (element.type === "span" && element.props["aria-current"] === "page") {
       const label = String(element.props.children);

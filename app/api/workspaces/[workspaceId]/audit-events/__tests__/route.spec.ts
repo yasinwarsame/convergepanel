@@ -35,7 +35,7 @@ function buildRequest(query = ""): NextRequest {
   return new NextRequest(`http://localhost/api/workspaces/${WS_ID}/audit-events${query}`, { method: "GET" });
 }
 async function callRoute(query = "") {
-  const res = await GET(buildRequest(query), { params: { workspaceId: WS_ID } });
+  const res = await GET(buildRequest(query), { params: Promise.resolve({ workspaceId: WS_ID }) });
   const json = await res.json();
   return { res, json };
 }

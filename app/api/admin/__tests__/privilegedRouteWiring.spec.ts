@@ -130,8 +130,8 @@ const h = (mod: Record<string, unknown>, m: string) => mod[m] as Handler;
 const wrote = (op: string, pathPrefix: string) => dbWrites().some((e) => e.op === op && e.path.startsWith(pathPrefix));
 const read = (pathPrefix: string) => dbLog.some((e) => (e.op === "get" || e.op === "query.get") && e.path.startsWith(pathPrefix));
 const seedDoc = (path: string, data: Record<string, unknown>) => void dbStore.set(path, data);
-const runCtx = { params: { runId: "v-1" } };
-const userCtx = { params: { uid: TARGET } };
+const runCtx = { params: Promise.resolve({ runId: "v-1" }) };
+const userCtx = { params: Promise.resolve({ uid: TARGET }) };
 
 const CASES: Case[] = [
   {

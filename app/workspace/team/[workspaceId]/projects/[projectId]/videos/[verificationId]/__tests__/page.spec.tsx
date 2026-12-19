@@ -34,7 +34,7 @@ const P = "proj-1";
 const V = "vid-1";
 const UID = "uid-member";
 
-const call = () => TeamProjectVideoDetailPage({ params: { workspaceId: WS_ID, projectId: P, verificationId: V } });
+const call = () => TeamProjectVideoDetailPage({ params: Promise.resolve({ workspaceId: WS_ID, projectId: P, verificationId: V }) });
 async function shellPropsOf(): Promise<Record<string, unknown>> {
   const el = (await call()) as unknown as { props: Record<string, unknown> };
   return el.props;
@@ -46,7 +46,7 @@ async function expectRealNotFound(promise: Promise<unknown>) {
   } catch (err) {
     caught = err;
   }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 function granted(capabilities = ["workspace.read", "research.read"]) {
   return { granted: true, workspaceType: "team", workspace: { id: WS_ID, name: "Acme Team" }, membership: { role: "viewer" }, capabilities };

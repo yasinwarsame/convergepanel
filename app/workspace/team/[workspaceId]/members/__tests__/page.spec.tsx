@@ -3,7 +3,7 @@
  * server-gate tests. Same technique as
  * `app/workspace/team/[workspaceId]/audit/__tests__/page.spec.tsx`: calls
  * the Server Component function directly and asserts real
- * `next/navigation` `notFound()` behavior (digest `"NEXT_NOT_FOUND"`).
+ * `next/navigation` `notFound()` behavior (digest `"NEXT_HTTP_ERROR_FALLBACK;404"`).
  *
  * Added alongside the transient-vs-genuine-denial fix (see
  * `app/workspace/team/[workspaceId]/members/page.tsx`'s gate): this page
@@ -31,7 +31,7 @@ const WS_ID = "ws-1";
 const UID = "uid-owner";
 
 function callPage() {
-  return WorkspaceMembersPage({ params: { workspaceId: WS_ID } });
+  return WorkspaceMembersPage({ params: Promise.resolve({ workspaceId: WS_ID }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -42,7 +42,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 beforeEach(() => {

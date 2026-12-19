@@ -87,7 +87,7 @@ function grant(capabilities: string[] = ["workspace.read", "research.read"]) {
   return { granted: true, workspace: { id: WS_ID, type: "team" }, membership: { role: "member" }, capabilities };
 }
 function get(runId = RUN_ID, query = "", headers: Record<string, string> = {}) {
-  return GET(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}${query}`, { method: "GET", headers }), { params: { workspaceId: WS_ID, runId } });
+  return GET(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}${query}`, { method: "GET", headers }), { params: Promise.resolve({ workspaceId: WS_ID, runId }) });
 }
 async function json(res: Response) {
   return { status: res.status, body: await res.json() };

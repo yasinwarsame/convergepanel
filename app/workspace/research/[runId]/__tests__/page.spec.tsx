@@ -18,7 +18,7 @@ jest.mock("@/lib/auth/resolveServerComponentIdentity", () => ({
   resolveServerComponentIdentity: (...a: unknown[]) => mockedResolveServerComponentIdentity(...a),
 }));
 
-const notFoundError = Object.assign(new Error("NEXT_NOT_FOUND"), { digest: "NEXT_NOT_FOUND" });
+const notFoundError = Object.assign(new Error("NEXT_HTTP_ERROR_FALLBACK;404"), { digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
 jest.mock("next/navigation", () => ({
   notFound: () => {
     throw notFoundError;
@@ -45,7 +45,7 @@ const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 const UID = "uid-owner";
 
 async function render(runId: string) {
-  const element = await PersonalResearchDetailPage({ params: { runId } });
+  const element = await PersonalResearchDetailPage({ params: Promise.resolve({ runId }) });
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = TestRenderer.create(element as never);
@@ -56,12 +56,12 @@ async function render(runId: string) {
 async function expectNotFound(runId: string) {
   let caught: unknown;
   try {
-    await PersonalResearchDetailPage({ params: { runId } });
+    await PersonalResearchDetailPage({ params: Promise.resolve({ runId }) });
   } catch (e) {
     caught = e;
   }
   expect(caught).toBeDefined();
-  expect((caught as { digest?: string }).digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string }).digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 beforeEach(() => {

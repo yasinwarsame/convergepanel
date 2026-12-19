@@ -210,7 +210,7 @@ async function route(url: string, init: { method?: string }): Promise<Response> 
     m = /^\/api\/user\/runs\/([^/]+)\/governance$/.exec(u.pathname);
     if (m) return p2Get(new NextRequest(`http://localhost${u.pathname}`, { headers }), { params: Promise.resolve({ runId: decodeURIComponent(m[1]) }) });
     m = /^\/api\/workspaces\/([^/]+)\/runs\/([^/]+)$/.exec(u.pathname);
-    if (m) return w1Get(new NextRequest(`http://localhost${u.pathname}${u.search}`, { headers }), { params: { workspaceId: decodeURIComponent(m[1]), runId: decodeURIComponent(m[2]) } });
+    if (m) return w1Get(new NextRequest(`http://localhost${u.pathname}${u.search}`, { headers }), { params: Promise.resolve({ workspaceId: decodeURIComponent(m[1]), runId: decodeURIComponent(m[2]) }) });
   }
   // Every other request (export history, review history, …) is answered identically in both flag states.
   return new Response(JSON.stringify({ ok: false, errorCode: "not_found", message: "Not found." }), { status: 404, headers: { "content-type": "application/json" } });

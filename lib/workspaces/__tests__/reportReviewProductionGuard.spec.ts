@@ -90,7 +90,7 @@ function genericRun(id: string, ws: string) {
   });
 }
 const rr = (id = RUN) => db.read(`runs/${id}`)!.reportReview as ReportReviewRecordV1 | undefined;
-const params = (ws: string, run: string) => ({ params: { workspaceId: ws, runId: run } });
+const params = (ws: string, run: string) => ({ params: Promise.resolve({ workspaceId: ws, runId: run }) });
 const base = (ws: string, run: string) => `http://localhost/api/workspaces/${ws}/runs/${run}/report-review`;
 const post = (url: string, body: unknown, headers: Record<string, string> = {}) => new NextRequest(url, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } });
 const submit = (uid: string, ws = W, runId = RUN) => submitReportReview({ uid, workspaceId: ws, runId, purpose: { code: "internal_review" }, now: "2026-11-04T11:00:00.000Z" });

@@ -115,7 +115,7 @@ function buildRequest(body: unknown): NextRequest {
 }
 
 async function callRoute(body: unknown) {
-  const response = await POST(buildRequest(body), { params: { runId: RUN_ID } });
+  const response = await POST(buildRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   const json = await response.json();
   return { response, json };
 }
@@ -262,7 +262,7 @@ describe("POST /api/teams/adaptive-runs/[runId]/decision", () => {
         headers: { "Content-Type": "application/json" },
         body: "not json",
       });
-      const response = await POST(req, { params: { runId: RUN_ID } });
+      const response = await POST(req, { params: Promise.resolve({ runId: RUN_ID }) });
       expect(response.status).toBe(400);
     });
   });

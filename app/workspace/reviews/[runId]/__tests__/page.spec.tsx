@@ -3,7 +3,7 @@
  * route gate + content tests. Same technique as
  * `app/workspace/reviews/__tests__/page.spec.tsx`: calls the Server
  * Component function directly and asserts real `next/navigation`
- * `notFound()` behavior (digest `"NEXT_NOT_FOUND"`).
+ * `notFound()` behavior (digest `"NEXT_HTTP_ERROR_FALLBACK;404"`).
  *
  * Phase 9C.4: the page no longer 404s merely because Approval Workflow
  * admission failed — `getWorkspaceRunDetail()` is now ALWAYS called (with
@@ -38,7 +38,7 @@ jest.mock("@/lib/workspaces/workspaceRunDetail", () => ({
 import WorkspaceRunDetailPage from "@/app/workspace/reviews/[runId]/page";
 
 function callPage(runId = "run-1") {
-  return WorkspaceRunDetailPage({ params: { runId } });
+  return WorkspaceRunDetailPage({ params: Promise.resolve({ runId }) });
 }
 
 async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
@@ -49,7 +49,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
     caught = err;
   }
   expect(caught).toBeDefined();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 const VALID_DETAIL = {

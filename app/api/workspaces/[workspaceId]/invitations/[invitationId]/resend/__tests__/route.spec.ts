@@ -48,7 +48,7 @@ function buildRequest(body?: unknown): NextRequest {
   return new NextRequest(`http://localhost/api/workspaces/${WS_ID}/invitations/${INV_ID}/resend`, { method: "POST", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 }
 async function callRoute(body?: unknown) {
-  const res = await POST(buildRequest(body), { params: { workspaceId: WS_ID, invitationId: INV_ID } });
+  const res = await POST(buildRequest(body), { params: Promise.resolve({ workspaceId: WS_ID, invitationId: INV_ID }) });
   const json = await res.json();
   return { res, json };
 }
@@ -96,7 +96,7 @@ it("shares the same rate-limit identifier convention as create (team-workspace-i
 });
 
 it("400s on malformed JSON body", async () => {
-  const res = await POST(new NextRequest(`http://localhost/x`, { method: "POST", body: "{{{" }), { params: { workspaceId: WS_ID, invitationId: INV_ID } });
+  const res = await POST(new NextRequest(`http://localhost/x`, { method: "POST", body: "{{{" }), { params: Promise.resolve({ workspaceId: WS_ID, invitationId: INV_ID }) });
   expect(res.status).toBe(400);
 });
 

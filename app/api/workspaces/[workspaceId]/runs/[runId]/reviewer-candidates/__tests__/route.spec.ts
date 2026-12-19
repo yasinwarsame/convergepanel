@@ -59,14 +59,14 @@ beforeEach(() => {
 describe("admission — normal only, no drain", () => {
   it("missing credentials -> 401, zero downstream calls", async () => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "missing_credentials" });
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(401);
     expect(mockedResolveTeamRunWorkspaceAccess).not.toHaveBeenCalled();
   });
 
   it("Approval Workflow disabled -> concealed 404, zero Team Workspace access call, zero service call (no drain access)", async () => {
     approvalWorkflowEnabled = false;
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(404);
     expect(mockedResolveTeamRunWorkspaceAccess).not.toHaveBeenCalled();
     expect(mockedGetReviewerCandidates).not.toHaveBeenCalled();
@@ -74,20 +74,20 @@ describe("admission — normal only, no drain", () => {
 
   it("Team Workspace access denied -> concealed 404", async () => {
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce({ granted: false, reason: "membership_not_found" });
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(404);
   });
 
   it("missing research.read -> 403", async () => {
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce(grantedAccess({ capabilities: ["reviews.manage"] }));
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(403);
     expect(mockedGetReviewerCandidates).not.toHaveBeenCalled();
   });
 
   it("missing reviews.manage (e.g. an ordinary Member/Reviewer): 403 — this route is manager-only", async () => {
     mockedResolveTeamRunWorkspaceAccess.mockResolvedValueOnce(grantedAccess({ capabilities: ["research.read", "reviews.read", "reviews.submit"] }));
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(403);
   });
 });
@@ -95,7 +95,7 @@ describe("admission — normal only, no drain", () => {
 describe("result mapping", () => {
   it("ok -> 200 with reviewers", async () => {
     mockedGetReviewerCandidates.mockResolvedValueOnce({ status: "ok", reviewers: [{ uid: "u1", displayName: "Alice" }] });
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.reviewers).toEqual([{ uid: "u1", displayName: "Alice" }]);
@@ -103,13 +103,13 @@ describe("result mapping", () => {
 
   it("run_not_found -> concealed 404", async () => {
     mockedGetReviewerCandidates.mockResolvedValueOnce({ status: "run_not_found" });
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBe(404);
   });
 
   it("query_failed -> 500-family internal error", async () => {
     mockedGetReviewerCandidates.mockResolvedValueOnce({ status: "query_failed" });
-    const res = await GET(buildRequest(), { params: { workspaceId: WS_ID, runId: RUN_ID } });
+    const res = await GET(buildRequest(), { params: Promise.resolve({ workspaceId: WS_ID, runId: RUN_ID }) });
     expect(res.status).toBeGreaterThanOrEqual(500);
   });
 });

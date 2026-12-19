@@ -33,7 +33,7 @@ const PROJECT_NOT_FOUND = { status: 404, body: { ok: false, errorCode: "project_
 
 async function get(query = "", projectId = P, uid = "reader-b") {
   mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "authenticated", uid, source: "session_cookie" });
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${projectId}/verifications${query}`), { params: { workspaceId: TEAM_W, projectId } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${projectId}/verifications${query}`), { params: Promise.resolve({ workspaceId: TEAM_W, projectId }) });
   return { status: res.status, body: await res.json() };
 }
 const ids = (body: any) => body.items.map((i: any) => i.verificationId);
@@ -48,12 +48,12 @@ beforeEach(() => {
 describe("identity and Workspace authorization", () => {
   it("missing credentials -> 401 unauthorized (GET telemetry); invalid bearer -> 401 auth_error; neither reads anything", async () => {
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "missing_credentials" });
-    let res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${P}/verifications`), { params: { workspaceId: TEAM_W, projectId: P } });
+    let res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${P}/verifications`), { params: Promise.resolve({ workspaceId: TEAM_W, projectId: P }) });
     expect(res.status).toBe(401);
     expect((await res.json()).errorCode).toBe("unauthorized");
     expect(mockedLogIdentityResolutionFailure).toHaveBeenCalledWith({ route: "GET /api/workspaces/[workspaceId]/projects/[projectId]/verifications", method: "GET", failureCategory: "missing_credentials" });
     mockedResolveRequestIdentity.mockResolvedValueOnce({ status: "unauthenticated", reason: "invalid_bearer_token" });
-    res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${P}/verifications`), { params: { workspaceId: TEAM_W, projectId: P } });
+    res = await GET(new NextRequest(`http://localhost/api/workspaces/${TEAM_W}/projects/${P}/verifications`), { params: Promise.resolve({ workspaceId: TEAM_W, projectId: P }) });
     expect((await res.json()).errorCode).toBe("auth_error");
     expect(mockedAccess).not.toHaveBeenCalled();
     expect(mockState.docGets).toEqual([]);

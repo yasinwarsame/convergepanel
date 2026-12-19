@@ -2,6 +2,7 @@
  * Reviewer attribution follows the content: an earlier human decision is never presented as covering content that changed
  * after it, and a decision recorded before content binding existed is labelled as not bound to a report version.
  */
+import type { JSX } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 jest.mock("@/hooks/useUserPlan", () => ({ useUserPlan: () => ({ plan: "pro", governanceAssignedReviewerEmail: null }) }));

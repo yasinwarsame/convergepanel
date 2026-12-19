@@ -171,7 +171,7 @@ beforeEach(() => {
 
 async function listAs(uid: string, query = "assignee=me", workspaceId = W) {
   mockedIdentity.mockResolvedValue({ status: "authenticated", uid, source: "session_cookie" });
-  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/projects?${query}`, { method: "GET" }), { params: { workspaceId } });
+  const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/projects?${query}`, { method: "GET" }), { params: Promise.resolve({ workspaceId }) });
   const body = await res.json();
   return { status: res.status, body, ids: Array.isArray(body.items) ? body.items.map((i: { id: string }) => i.id) : null };
 }

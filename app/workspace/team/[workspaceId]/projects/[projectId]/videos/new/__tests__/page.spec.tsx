@@ -39,7 +39,7 @@ const WS_ID = "ws-1";
 const PROJ_ID = "proj-1";
 const UID = "uid-member";
 
-const call = () => TeamProjectVideoCreatePage({ params: { workspaceId: WS_ID, projectId: PROJ_ID } });
+const call = () => TeamProjectVideoCreatePage({ params: Promise.resolve({ workspaceId: WS_ID, projectId: PROJ_ID }) });
 
 async function shellPropsOf(): Promise<Record<string, unknown>> {
   const el = (await call()) as unknown as { props: Record<string, unknown> };
@@ -53,7 +53,7 @@ async function expectRealNotFound(promise: Promise<unknown>) {
   } catch (err) {
     caught = err;
   }
-  expect((caught as { digest?: string })?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as { digest?: string })?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function granted(capabilities = ["workspace.read", "research.read", "research.create", "research.organize"]) {

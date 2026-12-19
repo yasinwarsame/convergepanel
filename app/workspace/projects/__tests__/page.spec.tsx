@@ -53,7 +53,7 @@ async function expectRealNotFound(promise: Promise<unknown>): Promise<void> {
   expect(caught).toBeDefined();
   expect(typeof caught).toBe("object");
   expect(caught).not.toBeNull();
-  expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+  expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
 }
 
 function validWorkspace(overrides: Record<string, unknown> = {}) {
@@ -150,7 +150,7 @@ describe("GET /workspace/projects — rollout gate matrix", () => {
     // contract test) — the real page accepts no props at all; this proves
     // that even if it did, no such value could ever change eligibility.
     const ProjectsPageAny = ProjectsPage as unknown as (props: Record<string, unknown>) => Promise<unknown>;
-    await expectRealNotFound(ProjectsPageAny({ searchParams: { uid: "owner-1" }, uid: "owner-1", params: { uid: "owner-1" } }));
+    await expectRealNotFound(ProjectsPageAny({ searchParams: { uid: "owner-1" }, uid: "owner-1", params: Promise.resolve({ uid: "owner-1" }) }));
   });
 });
 
@@ -202,7 +202,7 @@ describe("GET /workspace/projects — Phase 7B.1 canonical Personal Workspace pr
     await expectRealNotFound(ProjectsPage());
   });
 
-  it("SECURITY: none of the Workspace failure reasons are distinguishable in the thrown error — every one produces the identical NEXT_NOT_FOUND digest, never a different error shape", async () => {
+  it("SECURITY: none of the Workspace failure reasons are distinguishable in the thrown error — every one produces the identical NEXT_HTTP_ERROR_FALLBACK;404 digest, never a different error shape", async () => {
     const reasons = ["not_found", "malformed", "wrong_owner", "wrong_type", "lookup_failed", "workspaces_disabled"];
     for (const status of reasons) {
       mockedResolvePersonalWorkspaceForOwner.mockResolvedValue({ status });
@@ -212,7 +212,7 @@ describe("GET /workspace/projects — Phase 7B.1 canonical Personal Workspace pr
       } catch (err) {
         caught = err;
       }
-      expect((caught as any)?.digest).toBe("NEXT_NOT_FOUND");
+      expect((caught as any)?.digest).toBe("NEXT_HTTP_ERROR_FALLBACK;404");
     }
   });
 

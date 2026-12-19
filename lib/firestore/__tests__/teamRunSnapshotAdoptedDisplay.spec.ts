@@ -173,7 +173,7 @@ async function snapshot(uid = OWNER, workspaceId = WS, projectId = PROJECT, sour
       body: JSON.stringify({ source: { sourceType: "personal_research", runId: sourceRunId } }),
       headers: { "content-type": "application/json" },
     }),
-    { params: { workspaceId, projectId } }
+    { params: Promise.resolve({ workspaceId, projectId }) }
   );
   return { status: res.status, body: (await res.json()) as any };
 }
@@ -188,7 +188,7 @@ function snapshotRunId(): string {
 let directReads: string[] = [];
 async function teamRead(uid: string, runId: string, workspaceId = WS) {
   mockedIdentity.mockResolvedValue({ status: "authenticated", uid, source: "session_cookie" });
-  const res = await TEAM_RUN_GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/runs/${runId}`, { method: "GET" }), { params: { workspaceId, runId } });
+  const res = await TEAM_RUN_GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/runs/${runId}`, { method: "GET" }), { params: Promise.resolve({ workspaceId, runId }) });
   return { status: res.status, text: await res.text() };
 }
 async function readPayload(runId: string) {

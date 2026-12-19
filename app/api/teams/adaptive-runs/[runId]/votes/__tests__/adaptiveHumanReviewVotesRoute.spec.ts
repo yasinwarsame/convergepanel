@@ -136,11 +136,11 @@ function buildGetRequest(): NextRequest {
 }
 
 async function callPost(body: unknown) {
-  const res = await POST(buildPostRequest(body), { params: { runId: RUN_ID } });
+  const res = await POST(buildPostRequest(body), { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 async function callGet() {
-  const res = await GET(buildGetRequest(), { params: { runId: RUN_ID } });
+  const res = await GET(buildGetRequest(), { params: Promise.resolve({ runId: RUN_ID }) });
   return { res, json: await res.json() };
 }
 

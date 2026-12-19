@@ -30,7 +30,7 @@ function buildRequest(rawBody?: string): NextRequest {
   return new NextRequest(`http://localhost/api/workspaces/${WS_ID}/members/${TARGET_UID}/change-role`, { method: "POST", ...(rawBody !== undefined ? { body: rawBody } : {}) });
 }
 async function callRoute(rawBody?: string) {
-  const res = await POST(buildRequest(rawBody), { params: { workspaceId: WS_ID, uid: TARGET_UID } });
+  const res = await POST(buildRequest(rawBody), { params: Promise.resolve({ workspaceId: WS_ID, uid: TARGET_UID }) });
   const json = await res.json();
   return { res, json };
 }

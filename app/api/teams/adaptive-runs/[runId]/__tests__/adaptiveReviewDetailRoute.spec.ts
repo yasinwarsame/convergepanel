@@ -85,7 +85,7 @@ function buildRequest(): NextRequest {
 }
 
 async function callRoute() {
-  const res = await GET(buildRequest(), { params: { runId: RUN_ID } });
+  const res = await GET(buildRequest(), { params: Promise.resolve({ runId: RUN_ID }) });
   const json = await res.json();
   return { res, json };
 }

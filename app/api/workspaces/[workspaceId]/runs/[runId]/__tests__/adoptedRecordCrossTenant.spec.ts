@@ -123,7 +123,7 @@ function runInB() {
 async function read(uid: string, workspaceId: string) {
   mockedResolveRequestIdentity.mockResolvedValue({ status: "authenticated", uid, source: "session_cookie" });
   const res = await GET(new NextRequest(`http://localhost/api/workspaces/${workspaceId}/runs/${FIXTURE_RUN_ID}`, { method: "GET" }), {
-    params: { workspaceId, runId: FIXTURE_RUN_ID },
+    params: Promise.resolve({ workspaceId, runId: FIXTURE_RUN_ID }),
   });
   const text = await res.text();
   return { status: res.status, text };

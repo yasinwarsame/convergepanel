@@ -54,7 +54,7 @@ import { GET } from "@/app/api/workspaces/[workspaceId]/review-integrity-metrics
 import { ROLE_CAPABILITIES } from "@/lib/workspaces/capabilities";
 
 const W = "ws-1";
-const call = () => GET(new NextRequest(`http://localhost/api/workspaces/${W}/review-integrity-metrics`), { params: { workspaceId: W } });
+const call = () => GET(new NextRequest(`http://localhost/api/workspaces/${W}/review-integrity-metrics`), { params: Promise.resolve({ workspaceId: W }) });
 const grant = (capabilities: readonly string[]) => ({ granted: true, capabilities });
 const roles = Object.keys(ROLE_CAPABILITIES) as Array<keyof typeof ROLE_CAPABILITIES>;
 

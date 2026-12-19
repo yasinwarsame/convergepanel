@@ -54,10 +54,10 @@ const VALID_BODY = { assigneeUid: "member-1", expectedAssigneeUid: null };
 
 function patch(body?: unknown, runId = RUN_ID, rawText?: string) {
   const init = rawText !== undefined ? { method: "PATCH", body: rawText } : { method: "PATCH", ...(body !== undefined ? { body: JSON.stringify(body) } : {}) };
-  return PATCH(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}/assignee`, init), { params: { workspaceId: WS_ID, runId } });
+  return PATCH(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}/assignee`, init), { params: Promise.resolve({ workspaceId: WS_ID, runId }) });
 }
 function get(runId = RUN_ID) {
-  return GET(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}/assignee`, { method: "GET" }), { params: { workspaceId: WS_ID, runId } });
+  return GET(new NextRequest(`http://localhost/api/workspaces/${WS_ID}/runs/${encodeURIComponent(runId)}/assignee`, { method: "GET" }), { params: Promise.resolve({ workspaceId: WS_ID, runId }) });
 }
 async function json(res: Response) {
   return { status: res.status, body: await res.json() };
