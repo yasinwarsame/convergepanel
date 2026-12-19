@@ -59,12 +59,17 @@ export async function buildEntryBundle(): Promise<string> {
       target: "es2020",
       logLevel: "silent",
       tsconfig: join(ROOT, "tsconfig.json"),
+      // Same `process` the Next client build provides (webpack ProvidePlugin → Next's polyfill); see the shim.
+      inject: [join(ROOT, "__tests__/helpers/nextProcessProvideShim.ts")],
       define: {
         "process.env.NODE_ENV": '"production"',
         "process.env.NEXT_PUBLIC_POSTHOG_KEY": '"phc_synthetic_r4_harness"',
         "process.env.NEXT_PUBLIC_POSTHOG_HOST": '"https://us.i.posthog.com"',
         "process.env.NEXT_PUBLIC_SENTRY_DSN": '"https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/1"',
         "process.env": "{}",
+        // webpack 5 web-target defaults (node.global, node.__dirname "warn-mock"), which Next's client build keeps.
+        global: "globalThis",
+        __dirname: '"/"',
       },
       plugins: [
         {
