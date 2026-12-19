@@ -8,7 +8,7 @@
  * `null` (the default) means the historical presentation: a surface outside the provider renders exactly as before.
  */
 
-import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createContext, createElement, useContext, type JSX, type ReactNode } from "react";
 import type { RunModelProvenanceFacts } from "@/lib/panel/runModelIdentity";
 import { isPositionMarked } from "@/lib/adaptiveSchema/positionPresentation";
 import { RunModelProvenanceContext } from "./RunModelProvenanceContext";

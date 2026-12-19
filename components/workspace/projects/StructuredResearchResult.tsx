@@ -39,7 +39,7 @@
  * layout above, so no stored value is ever hidden or relabelled by guesswork.
  */
 
-import type { ReactNode } from "react";
+import type { JSX, ReactNode } from "react";
 import { CONFIDENCE_LABELS, EVIDENCE_TYPE_LABELS, STANCE_LABELS, claimLabel } from "@/lib/research/claimDisplayLabels";
 
 /**

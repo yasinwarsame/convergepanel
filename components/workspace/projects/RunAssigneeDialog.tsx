@@ -67,7 +67,7 @@ export function RunAssigneeDialog({
 }: {
   workspaceId: string;
   run: { id: string; question: string };
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   assignment: Pick<UseTeamRunAssigneeResult, "isRunBusy" | "loadRunAssignee" | "setRunAssignee">;
   onSaved: () => void;

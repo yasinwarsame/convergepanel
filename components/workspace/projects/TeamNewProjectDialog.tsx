@@ -25,7 +25,7 @@ export function TeamNewProjectDialog({
   lifecycle,
   onCreated,
 }: {
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: Pick<UseTeamProjectLifecycleResult, "isCreating" | "createProject">;
   /** Phase 12A.2 Section M — receives the authoritative created Project (from the create response, never inferred from the typed name) so the caller can navigate directly into it. */

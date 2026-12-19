@@ -26,7 +26,7 @@ export function RemoveFromProjectDialog({
 }: {
   run: ProjectRunSummary;
   sourceProjectId: string;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   association: UseRunProjectAssociationResult;
   onRemoved: () => void;

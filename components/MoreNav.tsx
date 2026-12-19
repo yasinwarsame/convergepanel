@@ -48,7 +48,7 @@ export default function MoreNav({
   items: readonly MoreNavItem[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  triggerRef: React.RefObject<HTMLButtonElement>;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   // Never render an empty disclosure — a trigger that opens onto nothing is a
   // dead control. TopNav also gates on this, but the component refuses too.

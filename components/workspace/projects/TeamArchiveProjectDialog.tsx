@@ -36,7 +36,7 @@ export function TeamArchiveProjectDialog({
   onStaleOrGone,
 }: {
   project: TeamProjectSummary;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: Pick<UseTeamProjectLifecycleResult, "isProjectBusy" | "archiveProject">;
   onArchived: () => void;

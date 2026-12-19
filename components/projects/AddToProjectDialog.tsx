@@ -54,7 +54,7 @@ export function AddToProjectDialog({
   onStaleUnfiled,
 }: {
   run: ProjectRunSummary;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   association: UseRunProjectAssociationResult;
   onAssigned: (projectName: string) => void;

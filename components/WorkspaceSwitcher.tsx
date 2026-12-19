@@ -143,7 +143,7 @@ export default function WorkspaceSwitcher({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onRetry: () => void;
-  triggerRef: React.RefObject<HTMLButtonElement>;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
 }) {
   const router = useRouter();
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);

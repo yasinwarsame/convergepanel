@@ -45,7 +45,7 @@ export function ProjectAssigneesDialog({
 }: {
   workspaceId: string;
   project: TeamProjectSummary;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: Pick<UseTeamProjectLifecycleResult, "isProjectBusy" | "setAssignees">;
   onSaved: (project: TeamProjectSummary) => void;

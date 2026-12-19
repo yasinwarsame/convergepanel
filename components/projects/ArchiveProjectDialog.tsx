@@ -23,7 +23,7 @@ export function ArchiveProjectDialog({
   onStaleConflict,
 }: {
   project: ProjectSummary;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: UseProjectLifecycleResult;
   onArchived: () => void;

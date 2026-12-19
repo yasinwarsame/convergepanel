@@ -147,7 +147,7 @@ export function AddToTeamProjectDialog({
   onCreated,
 }: {
   sourceRunId: string;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   snapshot: UseTeamResearchSnapshotResult;
   /** Called for BOTH a fresh creation and an idempotent `already_exists` — either way the destination now exists. */

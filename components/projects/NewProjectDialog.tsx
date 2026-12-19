@@ -21,7 +21,7 @@ export function NewProjectDialog({
   lifecycle,
   onCreated,
 }: {
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: UseProjectLifecycleResult;
   onCreated: () => void;

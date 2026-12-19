@@ -62,7 +62,7 @@ export function MoveToProjectDialog({
 }: {
   run: ProjectRunSummary;
   sourceProjectId: string;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   association: UseRunProjectAssociationResult;
   onMoved: (projectName: string) => void;

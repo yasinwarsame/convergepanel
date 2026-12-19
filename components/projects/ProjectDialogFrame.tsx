@@ -44,9 +44,9 @@ export function ProjectDialogFrame({
   children,
 }: {
   title: string;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
-  initialFocusRef?: RefObject<HTMLElement>;
+  initialFocusRef?: RefObject<HTMLElement | null>;
   children: (args: { titleId: string; requestClose: () => void }) => ReactNode;
 }) {
   const titleId = useId();

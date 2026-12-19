@@ -26,7 +26,7 @@ export function RenameProjectDialog({
   onStaleConflict,
 }: {
   project: ProjectSummary;
-  triggerRef: RefObject<HTMLElement>;
+  triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   lifecycle: UseProjectLifecycleResult;
   onRenamed: (updated: ProjectSummary) => void;
