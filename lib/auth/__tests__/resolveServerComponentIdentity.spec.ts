@@ -7,8 +7,10 @@
  */
 
 let cookieValue: string | undefined;
+// Next.js 15+/16 contract: cookies() returns a Promise of the cookie store (a plain Promise here, so a
+// Next-14-style synchronous `cookies().get(...)` has no `get` and fails these tests).
 jest.mock("next/headers", () => ({
-  cookies: () => ({
+  cookies: async () => ({
     get: (name: string) => (name === "__session" && cookieValue !== undefined ? { value: cookieValue } : undefined),
   }),
 }));
