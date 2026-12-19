@@ -162,10 +162,10 @@ export async function GET(req: NextRequest, { params: paramsPromise }: { params:
 const ALLOWED_POST_BODY_KEYS = new Set(["question", "selectedModels", "projectId"]);
 
 export async function POST(req: NextRequest, { params: paramsPromise }: { params: Promise<{ workspaceId: string }> }) {
-  const params = await paramsPromise;
   // Captured first: the adaptive retry budget must include auth, quota,
   // classification and the panel itself (lib/adaptiveSchema/retryBudget.ts).
   const requestBudget = startResearchRequestBudget();
+  const params = await paramsPromise;
   // Top-level try/catch mirrors /api/run-panel's own outer catch — this
   // route ALWAYS returns JSON, never throws.
   try {
