@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "node scripts/pdfjs-worker/materialize.js && next dev --webpack",
-    "build": "node scripts/pdfjs-worker/materialize.js && prisma generate && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify",
+    "build": "node scripts/pdfjs-worker/materialize.js && prisma generate && node scripts/security/check-build-boundary.js --begin && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify && node scripts/security/check-build-boundary.js --dist .next --in-build",
     "start": "next start",
     "lint": "eslint app components lib",
     "test": "jest",

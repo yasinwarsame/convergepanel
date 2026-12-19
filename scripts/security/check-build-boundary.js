@@ -18,14 +18,17 @@
  *      a string literal unique to the claim tool (uniqueness re-verified
  *      against the source tree on every run).
  *
- * Usage: CP_BUILD_BOUNDARY_NONCE=<nonce used for the build> node scripts/security/check-build-boundary.js [--dist .next]
+ * Usage (CI gate):   CP_BUILD_BOUNDARY_NONCE=<nonce used for the build> node scripts/security/check-build-boundary.js [--dist .next]
+ * Usage (build script, P-1; also every Vercel build that runs `npm run build`):
+ *   node scripts/security/check-build-boundary.js --begin            (before `next build`: fresh random build nonce)
+ *   node scripts/security/check-build-boundary.js --dist .next --in-build   (after: consumes it; every manifest must carry it)
  * Exit 0 only when every check passes; 1 otherwise (with every reason printed).
  */
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { forbiddenSet, isForbidden, FORBIDDEN_FILES } = require("../../lib/security/buildBoundary");
+const { forbiddenSet, isForbidden, FORBIDDEN_FILES, beginBuildNonce, consumeBuildNonce } = require("../../lib/security/buildBoundary");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 
@@ -122,7 +125,11 @@ function checkBuildBoundary(opts) {
   const set = forbiddenSet(root);
   const summary = { manifests: 0, compilers: {}, resources: 0, externals: 0, nftFiles: 0, nftEntries: 0, chunksScanned: 0 };
 
-  if (!nonce) fail("no nonce: set CP_BUILD_BOUNDARY_NONCE to the value the build ran with (a missing nonce cannot prove the evidence is from this build)");
+  // `opts.buildNonce` present (even null) = in-build mode: the per-build file nonce is the freshness proof and the
+  // environment nonce is checked only when one is set. Absent = CI gate mode: the environment nonce is required.
+  const buildMode = Object.prototype.hasOwnProperty.call(opts, "buildNonce");
+  if (buildMode && !opts.buildNonce) fail("no build nonce: the build did not start with `check-build-boundary.js --begin`, or its record was missing, malformed, stale or already consumed");
+  if (!buildMode && !nonce) fail("no nonce: set CP_BUILD_BOUNDARY_NONCE to the value the build ran with (a missing nonce cannot prove the evidence is from this build)");
   if (!fs.existsSync(path.join(dist, "BUILD_ID"))) fail(`no production build at ${dist} (BUILD_ID missing): a skipped or failed build can never pass`);
 
   // 1-2. Manifests.
@@ -143,7 +150,8 @@ function checkBuildBoundary(opts) {
       fail(`manifest ${f} has an unexpected shape`);
       continue;
     }
-    if (m.nonce !== nonce) fail(`manifest ${f} carries nonce ${JSON.stringify(m.nonce)}, expected ${JSON.stringify(nonce)} (stale or foreign evidence)`);
+    if ((!buildMode || nonce) && m.nonce !== nonce) fail(`manifest ${f} carries nonce ${JSON.stringify(m.nonce)}, expected ${JSON.stringify(nonce)} (stale or foreign evidence)`);
+    if (buildMode && m.buildNonce !== opts.buildNonce) fail(`manifest ${f} carries build nonce ${JSON.stringify(m.buildNonce)}, expected this build's (stale or foreign evidence)`);
     const c = (byCompiler[m.compiler] = byCompiler[m.compiler] || { top: 0, child: 0, resources: new Set() });
     if (m.child) c.child++;
     else c.top++;
@@ -241,9 +249,16 @@ function checkBuildBoundary(opts) {
 }
 
 if (require.main === module) {
+  if (process.argv.includes("--begin")) {
+    const n = beginBuildNonce(ROOT);
+    console.log(`CP_BUILD_BOUNDARY_BEGIN build nonce ${n.slice(0, 8)}…`);
+    process.exit(0);
+  }
   const i = process.argv.indexOf("--dist");
   const dist = i > 0 ? process.argv[i + 1] : ".next";
-  const r = checkBuildBoundary({ dist, nonce: process.env.CP_BUILD_BOUNDARY_NONCE || null });
+  const opts = { dist, nonce: process.env.CP_BUILD_BOUNDARY_NONCE || null };
+  if (process.argv.includes("--in-build")) opts.buildNonce = (consumeBuildNonce(ROOT) || {}).nonce || null;
+  const r = checkBuildBoundary(opts);
   console.log(JSON.stringify(r.summary));
   if (!r.ok) {
     for (const f of r.failures) console.error(`CP_BUILD_BOUNDARY_CHECK_FAILED: ${f}`);

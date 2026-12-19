@@ -8,9 +8,11 @@ require("./lib/firebase/productionBuildConfigGuard").assertProductionBuildConfig
 // PR #295 build boundary: the SYSTEM_ADMIN claim tool must never be resolved, bundled or traced by deployed code.
 // Enforced inside webpack's own resolver on every compiler (lib/security/buildBoundary.js); the post-build
 // checker scripts/security/check-build-boundary.js independently verifies the manifests, traces and chunks.
-const { withBuildBoundary, assertWebpackBundler } = require("./lib/security/buildBoundary");
+const { withBuildBoundary, assertWebpackBundler, assertBoundaryBuildStarted } = require("./lib/security/buildBoundary");
 // Next.js 16 defaults to Turbopack, which ignores the webpack() hook below. Refuse any non-webpack bundler.
 assertWebpackBundler(process.env);
+// P-1: a Vercel build must start through `npm run build`, whose last step runs the Layer B checker on the output.
+assertBoundaryBuildStarted(process.env, __dirname);
 
 const nextConfig = {
   reactStrictMode: true,
