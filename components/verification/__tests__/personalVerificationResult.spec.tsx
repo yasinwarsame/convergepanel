@@ -25,6 +25,7 @@ jest.mock("@/lib/verification/generateMemo", () => ({
 
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { consoleErrorsExceptRendererDeprecation } from "@/lib/__tests__/reactTestRendererCommitted";
 import ClaimVerificationResult from "@/components/ClaimVerificationResult";
 import VideoVerificationResult from "@/components/VideoVerificationResult";
 import { GovernanceBadge } from "@/components/GovernanceBadge";
@@ -136,7 +137,7 @@ describe.each(CASES)("Personal $kind result", ({ collection, component, fixture,
       late.resolve(ok({ governanceStatus: "blocked" }));
     });
     await flush();
-    expect(console.error).not.toHaveBeenCalled();
+    expect(consoleErrorsExceptRendererDeprecation()).toEqual([]); // NX16: only the React 19 renderer deprecation notice is excluded
   });
 
   it("no signed-in user, or auth not ready, or no verificationId -> no governance read", async () => {

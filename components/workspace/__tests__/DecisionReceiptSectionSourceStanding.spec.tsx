@@ -8,6 +8,7 @@
  */
 import { createElement } from "react";
 import TestRenderer from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import { Timestamp } from "firebase-admin/firestore";
 import DecisionReceiptSection, {
   PUBLISHER_CLASS_DISCLAIMER_MESSAGE,
@@ -37,7 +38,7 @@ const receipt = (sources: unknown[], over: Record<string, unknown> = {}) => ({
   humanReviewNeeded: true,
   ...over,
 });
-const render = (sources: unknown[], over: Record<string, unknown> = {}) => TestRenderer.create(createElement(DecisionReceiptSection, { receipt: receipt(sources, over), reviewOverview: "Overview." }));
+const render = (sources: unknown[], over: Record<string, unknown> = {}) => createCommitted(createElement(DecisionReceiptSection, { receipt: receipt(sources, over), reviewOverview: "Overview." }));
 const byTestId = (r: TestRenderer.ReactTestRenderer, id: string) => r.root.findAll((n) => typeof n.type === "string" && n.props["data-testid"] === id);
 const textOf = (n: TestRenderer.ReactTestInstance | string): string => (typeof n === "string" ? n : n.children.map(textOf).join(""));
 const links = (r: TestRenderer.ReactTestRenderer) => r.root.findAll((n) => n.type === "a").map((a) => ({ href: a.props.href, text: textOf(a), target: a.props.target, rel: a.props.rel }));
@@ -390,7 +391,7 @@ describe("flag-off zero change (no `standing` on the wire)", () => {
   const mk = (pub: boolean) => urls.map((u) => ({ url: u, hostname: new URL(u).hostname, ...(pub ? { publisher: classifySourcePublisher(u) } : {}) }));
   const sha = (s: string) => require("crypto").createHash("sha256").update(s).digest("hex");
   const renderJson = (s: unknown[]) =>
-    JSON.stringify(TestRenderer.create(createElement(DecisionReceiptSection, { receipt: { conclusion: "Overall risk is moderate.", basis: ["b"], assumptions: [], uncertainties: [], limitations: [], sources: s, sourceBacked: true, humanReviewNeeded: true }, reviewOverview: "Overview." })).toJSON());
+    JSON.stringify(createCommitted(createElement(DecisionReceiptSection, { receipt: { conclusion: "Overall risk is moderate.", basis: ["b"], assumptions: [], uncertainties: [], limitations: [], sources: s, sourceBacked: true, humanReviewNeeded: true }, reviewOverview: "Overview." })).toJSON());
 
   it("plain links: byte-identical to the baseline render", () => {
     expect(sha(renderJson(mk(false)))).toBe(BASELINE_PLAIN_SHA256);

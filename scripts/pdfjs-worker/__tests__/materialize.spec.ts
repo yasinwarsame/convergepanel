@@ -250,7 +250,7 @@ describe("build integration", () => {
 
   it("the build script materializes before next build and re-verifies after it", () => {
     expect(pkg.scripts.build).toBe(
-      "node scripts/pdfjs-worker/materialize.js && prisma generate && next build && node scripts/pdfjs-worker/materialize.js --verify"
+      "node scripts/pdfjs-worker/materialize.js && prisma generate && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify"
     );
   });
 
@@ -261,7 +261,7 @@ describe("build integration", () => {
   });
 
   it("the dev script materializes the worker before next dev", () => {
-    expect(pkg.scripts.dev).toBe("node scripts/pdfjs-worker/materialize.js && next dev");
+    expect(pkg.scripts.dev).toBe("node scripts/pdfjs-worker/materialize.js && next dev --webpack");
   });
 
   it("the generated worker is gitignored, never committed", () => {

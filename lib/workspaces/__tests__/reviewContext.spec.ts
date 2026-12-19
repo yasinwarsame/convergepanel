@@ -1193,7 +1193,8 @@ describe("Slice 2b — real getReviewContext output rendered by the real Decisio
     mockSourceAuthorityMetadataEnabled = flag;
     const result = await call(REVIEWER_UID, "reviewer", true);
     if (result.status !== "ok") throw new Error("expected ok");
-    const r = TestRenderer.create(createElement(DRS, { receipt: result.context.decisionReceipt, reviewOverview: "" }));
+    const { createCommitted } = jest.requireActual("@/lib/__tests__/reactTestRendererCommitted");
+    const r = createCommitted(createElement(DRS, { receipt: result.context.decisionReceipt, reviewOverview: "" }));
     const rows = r.root.findAll((n: any) => n.type === "li" && n.findAll((c: any) => c.type === "a").length === 1).map((li: any) => li.children.filter((c: any) => typeof c !== "string").map(textOf));
     const hrefs = r.root.findAll((n: any) => n.type === "a").map((a: any) => a.props.href);
     return { r, rows, hrefs, json: JSON.stringify(r.toJSON()) };

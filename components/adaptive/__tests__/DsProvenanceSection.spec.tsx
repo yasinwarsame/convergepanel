@@ -5,6 +5,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import DsProvenanceSection from "@/components/adaptive/DsProvenanceSection";
 import type { DsProvenanceDisplay } from "@/lib/research/dsProvenanceClientView";
 
@@ -79,10 +80,10 @@ describe("escaping and links", () => {
     expect(html).toContain("javascript:alert(1)");
   });
   it("a model-written instruction stays a list item under Sources and changes nothing else", () => {
-    const tree = TestRenderer.create(createElement(DsProvenanceSection, { display: FULL })).toJSON() as Node;
+    const tree = createCommitted(createElement(DsProvenanceSection, { display: FULL })).toJSON() as Node;
     const items = all(tree, (n) => n.type === "li").map((li) => texts(li).join(""));
     expect(items).toEqual([...HOSTILE, ...FULL.conditions]);
-    expect(texts(tree).filter((t) => t.trim() && !items.includes(t))).toEqual(texts(TestRenderer.create(createElement(DsProvenanceSection, { display: { ...FULL, sources: { kind: "listed", items: ["x"] }, conditions: ["y"] } })).toJSON() as Node).filter((t) => t.trim() && t !== "x" && t !== "y"));
+    expect(texts(tree).filter((t) => t.trim() && !items.includes(t))).toEqual(texts(createCommitted(createElement(DsProvenanceSection, { display: { ...FULL, sources: { kind: "listed", items: ["x"] }, conditions: ["y"] } })).toJSON() as Node).filter((t) => t.trim() && t !== "x" && t !== "y"));
   });
 });
 
@@ -94,7 +95,7 @@ describe("approved strings only", () => {
     ["P2", { ...FULL, surface: "P2", sources: null, strength: false, counts: null, reviewNeeded: null, conditions: [] }],
     ["flagged, pending", { ...FULL, reviewNeeded: "flagged", reviewRecorded: false, reviewedAt: null, conditions: [] }],
   ] as [string, DsProvenanceDisplay][])("%s", (_l, display) => {
-    const tree = TestRenderer.create(createElement(DsProvenanceSection, { display })).toJSON() as Node;
+    const tree = createCommitted(createElement(DsProvenanceSection, { display })).toJSON() as Node;
     const data = new Set([...(display.sources?.kind === "listed" ? display.sources.items : []), ...display.conditions, display.counts, display.reviewedAt]);
     const shown = texts(tree).map((t) => t.trim()).filter((t) => t && t !== "+" && t !== "−" && !data.has(t));
     expect(shown.filter((t) => !APPROVED.has(t))).toEqual([]);
@@ -123,7 +124,7 @@ describe("accessible, collapsed-by-default toggle", () => {
     expect([button().props["aria-expanded"], region().props.hidden]).toEqual([false, true]);
   });
   it("the visible name is the approved heading; the expand glyph is hidden from assistive technology", () => {
-    const tree = TestRenderer.create(createElement(DsProvenanceSection, { display: FULL }));
+    const tree = createCommitted(createElement(DsProvenanceSection, { display: FULL }));
     const spans = tree.root.findByType("button").findAllByType("span");
     expect(spans.map((s) => [s.props.children, s.props["aria-hidden"]])).toEqual([["Provenance and review details", undefined], ["+", "true"]]);
   });

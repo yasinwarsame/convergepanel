@@ -17,6 +17,7 @@ jest.mock("@/hooks/useUserPlan", () => ({ useUserPlan: () => ({ plan: "pro", gov
 
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import { createHash } from "crypto";
 import ClaimVerificationResult from "@/components/ClaimVerificationResult";
 import VideoVerificationResult from "@/components/VideoVerificationResult";
@@ -57,9 +58,9 @@ describe("presentation rule: a cached copy never presents a current approval", (
     expect(governanceStatusPresentation("approved", "verified")!.label).toBe("Approved"); // server-confirmed unchanged
   });
   it("History chip: a cached claim/video approval shows the cached label", () => {
-    const cached = TestRenderer.create(createElement(GovernanceChip, { status: "approved", singleVersionRecord: true, statusCached: true }));
+    const cached = createCommitted(createElement(GovernanceChip, { status: "approved", singleVersionRecord: true, statusCached: true }));
     expect(text(cached)).toContain("Approved (cached)");
-    const live = TestRenderer.create(createElement(GovernanceChip, { status: "approved", singleVersionRecord: true }));
+    const live = createCommitted(createElement(GovernanceChip, { status: "approved", singleVersionRecord: true }));
     expect(text(live)).toContain('"Approved"');
   });
 });

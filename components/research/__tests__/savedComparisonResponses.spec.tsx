@@ -45,6 +45,7 @@ jest.mock("@/lib/firebase/admin", () => ({
 
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import { renderToStaticMarkup } from "react-dom/server";
 import { callClaude } from "@/lib/connectors/claude";
 import { callChatGPT } from "@/lib/connectors/chatgpt";
@@ -306,7 +307,7 @@ describe("ORDER A — Claude's invalid first answer, its retry, and what is save
   it("live render of the same run shows Claude's ADOPTED retry (the live results), with the comparison table", async () => {
     claude.mockResolvedValueOnce({ modelId: "claude", status: "ok", rawText: JSON.stringify(CLAUDE_RETRY), latencyMs: 5 });
     const { live } = await executeAndSave(panel(CLAUDE_PROSE_WRAPPED));
-    const r = TestRenderer.create(createElement(ModelResponsesSection, { schema, results: live.adaptiveResults }));
+    const r = createCommitted(createElement(ModelResponsesSection, { schema, results: live.adaptiveResults }));
     const claudeCard = card(r, "structured-model-response", "claude");
     expect(claudeCard).toHaveLength(1);
     expect(tableText(claudeCard[0].findByType("table")).slice(2)).toEqual(["Carbon Taxes | ClaudeRetry high (Better)", "Regulatory Standards | ClaudeRetry moderate (Worse)"]);
@@ -365,7 +366,7 @@ describe("ORDER C — ChatGPT's eight cells as a table, live and reopened, Perso
 
   it("live: the same table from the live result", async () => {
     const { live } = await healthy();
-    const r = TestRenderer.create(createElement(ModelResponsesSection, { schema, results: live.adaptiveResults }));
+    const r = createCommitted(createElement(ModelResponsesSection, { schema, results: live.adaptiveResults }));
     expect(tableText(card(r, "structured-model-response", "chatgpt")[0].findByType("table"))).toEqual(EXPECTED_CHATGPT_TABLE);
   });
 });

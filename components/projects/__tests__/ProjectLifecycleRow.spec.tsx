@@ -7,6 +7,7 @@
 
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 
 // Phase 7E-B — `next/link`'s real implementation sets up prefetch-on-
 // visibility effects that touch browser-only globals (`self`,
@@ -114,7 +115,7 @@ describe("ProjectLifecycleRow — Restore has no confirmation dialog, dispatches
     const restoreProject = jest.fn<Promise<ProjectMutationResult>, [ProjectSummary]>(async () => ({ status: "error", errorCode: "internal_error" }));
     const lifecycle = fakeLifecycle({ restoreProject });
     const { refreshSections } = setup(ARCHIVED_PROJECT, "archived", lifecycle);
-    const renderer = TestRenderer.create(createElement(ProjectLifecycleRow, { project: ARCHIVED_PROJECT, variant: "archived", lifecycle, onRenamed: jest.fn(), refreshSections }));
+    const renderer = createCommitted(createElement(ProjectLifecycleRow, { project: ARCHIVED_PROJECT, variant: "archived", lifecycle, onRenamed: jest.fn(), refreshSections }));
     const restoreButton = renderer.root.findAllByType("button").find((b) => b.props.children === "Restore")!;
     await act(async () => {
       await restoreButton.props.onClick();

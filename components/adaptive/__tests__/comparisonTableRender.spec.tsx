@@ -6,6 +6,7 @@
 jest.mock("@/components/AuthProvider", () => ({ useAuth: () => ({ user: { uid: "u1" }, authReady: true }) }));
 import { createElement } from "react";
 import TestRenderer from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import { renderToStaticMarkup } from "react-dom/server";
 import ModelResponsesSection from "@/components/adaptive/ModelResponsesSection";
 import { getResultSchema } from "@/lib/adaptiveSchema/schemaRegistry";
@@ -17,7 +18,7 @@ const result = (cells: unknown[]): AdaptiveModelResult => ({ modelId: "chatgpt",
 
 describe("comparison table", () => {
   it("a repeated position shows every entry; an empty position says so; unpaired cells are listed", () => {
-    const r = TestRenderer.create(
+    const r = createCommitted(
       createElement(ModelResponsesSection, {
         schema,
         results: [

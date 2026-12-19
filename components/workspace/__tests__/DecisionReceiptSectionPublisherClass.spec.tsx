@@ -6,6 +6,7 @@
  */
 import { createElement } from "react";
 import TestRenderer from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import DecisionReceiptSection, { PUBLISHER_CLASS_DISCLAIMER_MESSAGE, PUBLISHER_CLASS_LABELS, SOURCES_DISCLAIMER_MESSAGE } from "@/components/workspace/DecisionReceiptSection";
 import { classifySourcePublisher } from "@/lib/sourceAuthority/classifySourcePublisher";
 
@@ -23,7 +24,7 @@ const receipt = (sources: unknown[]) => ({
   sourceBacked: true,
   humanReviewNeeded: true,
 });
-const render = (sources: unknown[]) => TestRenderer.create(createElement(DecisionReceiptSection, { receipt: receipt(sources), reviewOverview: "Overview." }));
+const render = (sources: unknown[]) => createCommitted(createElement(DecisionReceiptSection, { receipt: receipt(sources), reviewOverview: "Overview." }));
 const byTestId = (r: TestRenderer.ReactTestRenderer, id: string) => r.root.findAll((n) => typeof n.type === "string" && n.props["data-testid"] === id);
 const textOf = (n: TestRenderer.ReactTestInstance | string): string => (typeof n === "string" ? n : n.children.map(textOf).join(""));
 const links = (r: TestRenderer.ReactTestRenderer) => r.root.findAll((n) => n.type === "a").map((a) => ({ href: a.props.href, text: textOf(a), target: a.props.target, rel: a.props.rel }));

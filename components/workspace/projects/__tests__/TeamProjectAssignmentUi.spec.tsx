@@ -12,6 +12,7 @@
 
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 
 jest.mock("next/link", () => {
   const MockLink = ({ href, children, className }: { href: string; children: React.ReactNode; className?: string }) => require("react").createElement("a", { href, className }, children);
@@ -172,7 +173,7 @@ describe("TeamProjectDetailShell", () => {
     const rowLink = r.root.findAllByType("a").find((a) => a.props.href === "/workspace/team/ws-1/projects/p1/research/run-1")!;
     const assigneeLine = rowLink.findAll((n) => n.props?.["data-testid"] === "team-run-row-assignee");
     expect(assigneeLine).toHaveLength(1);
-    const lineText = JSON.stringify(TestRenderer.create(createElement("span", null, ...assigneeLine[0].props.children)).toJSON());
+    const lineText = JSON.stringify(createCommitted(createElement("span", null, ...assigneeLine[0].props.children)).toJSON());
     expect(lineText).toContain("Assigned to ");
     expect(lineText).toContain("Bao");
     expect(lineText).toContain("(no longer eligible)");
@@ -204,7 +205,7 @@ describe("TeamProjectDetailShell", () => {
     mockedUseTeamProjectRuns.mockReturnValue(listResult({ items: [run({ question: `What is the TAM? ${legacy} ${legacy}` })] }));
     const r = await mount({ assignmentUiEnabled: true, canAssignResearch: true });
     const rowLink = r.root.findAllByType("a").find((a) => a.props.href === "/workspace/team/ws-1/projects/p1/research/run-1")!;
-    expect(JSON.stringify(TestRenderer.create(createElement("div", null, rowLink.props.children)).toJSON())).toContain('"What is the TAM?"');
+    expect(JSON.stringify(createCommitted(createElement("div", null, rowLink.props.children)).toJSON())).toContain('"What is the TAM?"');
     await act(async () => {
       buttons(r, "Assign")[0].props.onClick();
     });

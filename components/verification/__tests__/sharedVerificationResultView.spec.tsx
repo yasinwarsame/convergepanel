@@ -27,6 +27,7 @@ import { createElement, type ReactNode } from "react";
 import * as fs from "fs";
 import * as path from "path";
 import TestRenderer, { act } from "react-test-renderer";
+import { consoleErrorsExceptRendererDeprecation } from "@/lib/__tests__/reactTestRendererCommitted";
 import ClaimVerificationResultView, { buildClaimVerdictClipboardText, ClaimVerificationAuditTrailDetails } from "@/components/verification/ClaimVerificationResultView";
 import VideoVerificationResultView, { buildVideoVerdictClipboardText, VideoVerificationAuditTrailDetails } from "@/components/verification/VideoVerificationResultView";
 import { GovernanceBadge } from "@/components/GovernanceBadge";
@@ -76,7 +77,7 @@ function expectZeroSideEffects() {
   expect(mockedGenerateMemo).not.toHaveBeenCalled();
   expect(mockedDownloadTextFile).not.toHaveBeenCalled();
   expect(clipboardWrites).toEqual([]);
-  expect(console.error).not.toHaveBeenCalled();
+  expect(consoleErrorsExceptRendererDeprecation()).toEqual([]); // NX16: only the React 19 renderer deprecation notice is excluded
 }
 
 const PERSONAL_CONTROLS = ["Copy verdict", "Export memo", "View audit trail", "Hide audit trail", "Copy as JSON", "Download .json", "Verify another"];

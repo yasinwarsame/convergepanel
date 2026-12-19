@@ -231,11 +231,22 @@ describe("cooldown applies after EVERY completed attempt", () => {
 describe("cooldown timer lifecycle", () => {
   it("THE FIX: the 1 Hz interval stops once the cooldown expires", async () => {
     jest.useFakeTimers();
+    // React 19 (NX16): React's scheduler keeps its own fake timer pending after the commit, so the global
+    // jest.getTimerCount() no longer isolates the component (main: 0 after expiry; React 19: 1, React's).
+    // The component's own interval is observed directly instead: every 1 Hz interval it starts must be
+    // cleared once the cooldown expires, and the pending count drops by exactly the interval.
+    const setIntervalSpy = jest.spyOn(global, "setInterval");
+    const clearIntervalSpy = jest.spyOn(global, "clearInterval");
     const r = await renderAsync();
     await act(async () => { await button(r).props.onClick(); });
-    expect(jest.getTimerCount()).toBeGreaterThan(0);
+    const oneHz = setIntervalSpy.mock.calls.map((c, i) => ({ ms: c[1], id: setIntervalSpy.mock.results[i].value })).filter((x) => x.ms === 1000);
+    expect(oneHz).toHaveLength(1);
+    const pendingWhileCounting = jest.getTimerCount();
+    expect(pendingWhileCounting).toBeGreaterThan(0);
+    expect(clearIntervalSpy.mock.calls.map((c) => c[0])).not.toContain(oneHz[0].id);
     await act(async () => { jest.advanceTimersByTime(62_000); });
-    expect(jest.getTimerCount()).toBe(0);
+    expect(clearIntervalSpy.mock.calls.map((c) => c[0])).toContain(oneHz[0].id);
+    expect(jest.getTimerCount()).toBeLessThan(pendingWhileCounting);
     expect(button(r).props.disabled).toBe(false);
   });
 });

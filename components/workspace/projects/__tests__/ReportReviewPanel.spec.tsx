@@ -6,6 +6,7 @@
  */
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -218,7 +219,7 @@ describe("submitted", () => {
 });
 
 describe("Audit Log row and queue row", () => {
-  const mountEl = (el: ReturnType<typeof createElement>) => TestRenderer.create(el);
+  const mountEl = (el: ReturnType<typeof createElement>) => createCommitted(el);
   it("a decision row carries the disclaimer; other rows do not need it; a missing question is never invented", () => {
     const decided = mountEl(createElement(ReportReviewAuditEntry, { event: { eventType: "workspace_report_review_decided", occurredAt: "2026-11-02T12:00:00.000Z", actor: { displayName: "Rae" }, research: { question: null }, cycle: 1, status: "rejected", purpose: "other" } }));
     expect(text(decided)).toContain("Untitled research");
@@ -296,7 +297,7 @@ describe("Audit Log client accepts report-review rows (one unrecognised row woul
     const row = { ...rows[1], closedReason };
     mockedAuthedFetch.mockResolvedValueOnce(response(200, { ok: true, events: [row], hasMore: false }));
     expect((await fetchWorkspaceAuditEvents({ user: null, authReady: true, workspaceId: WS })).status).toBe("ok");
-    const r = TestRenderer.create(createElement(ReportReviewAuditEntry, { event: row as never }));
+    const r = createCommitted(createElement(ReportReviewAuditEntry, { event: row as never }));
     expect(text(r)).toContain(closedReason === "decided" ? "was archived and cycle 2 started" : "closed without a decision");
   });
 

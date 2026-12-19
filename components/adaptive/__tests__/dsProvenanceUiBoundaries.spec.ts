@@ -13,6 +13,7 @@ import { createHash } from "crypto";
 import { readFileSync } from "fs";
 import { join } from "path";
 import * as DisplayText from "@/lib/adaptiveSchema/dsProvenanceDisplayText";
+import { reverseNx16AsyncParams } from "@/lib/__tests__/nx16AsyncParamsReversal";
 
 const ROOT = process.cwd();
 const gitBlob = (data: Buffer) => createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${data.length}\0`), data])).digest("hex");
@@ -175,9 +176,32 @@ const CHANGED_BY_290_INC1_READABLE_GATE_OPTION: Record<string, string> = {
   "components/adaptive/ReviewGovernanceSection.tsx": "b24b794f44be315c2faf079d5cc2b175331ea638",
 };
 
+/**
+ * NX16 (Next.js 16 migration, owner-authorized Phase 0b 2026-12-19): the ONLY change to these frozen route files is
+ * the mechanical async-params rewrite (`{ params: paramsPromise }: { params: Promise<X> }` + `const params = await
+ * paramsPromise;`). Their UNCHANGED_AT_9ECA1E3 pin is KEPT and checked against the source with that rewrite reversed
+ * (lib/__tests__/nx16AsyncParamsReversal.ts), so any other edit still fails; the new content is pinned here.
+ *   app/api/workspaces/[workspaceId]/runs/[runId]/route.ts:         52494ec8ed140f58496da54bc6c01cfafa34689b → 619dbc0fc463f7334fd09f7a3a55f4be393d6528
+ *   app/api/workspaces/[workspaceId]/runs/[runId]/exports/route.ts: 3308ae1ae7585abd83e13004392d70964b1fd699 → 0052ccc19c426d114c803648104ba43d01d84b3b
+ */
+const CHANGED_BY_NX16_ASYNC_PARAMS: Record<string, string> = {
+  "app/api/workspaces/[workspaceId]/runs/[runId]/route.ts": "619dbc0fc463f7334fd09f7a3a55f4be393d6528",
+  "app/api/workspaces/[workspaceId]/runs/[runId]/exports/route.ts": "0052ccc19c426d114c803648104ba43d01d84b3b",
+};
+
 describe("forbidden layers are unchanged from main 9eca1e3", () => {
   it.each(Object.entries(UNCHANGED_AT_9ECA1E3))("%s", (path, blob) => {
-    expect(gitBlob(readFileSync(join(ROOT, path)))).toBe(blob);
+    const bytes = readFileSync(join(ROOT, path));
+    const asAtPin = path in CHANGED_BY_NX16_ASYNC_PARAMS ? Buffer.from(reverseNx16AsyncParams(bytes.toString("utf8")), "utf8") : bytes;
+    expect(gitBlob(asAtPin)).toBe(blob);
+  });
+
+  it.each(Object.entries(CHANGED_BY_NX16_ASYNC_PARAMS))("%s (NX16 async params only, pinned to its new content)", (path, blob) => {
+    const bytes = readFileSync(join(ROOT, path));
+    expect(gitBlob(bytes)).toBe(blob);
+    expect(Object.keys(UNCHANGED_AT_9ECA1E3)).toContain(path);
+    // Non-vacuous: the reversal really changes the file (so the 9eca1e3 pin above is checked on reversed bytes).
+    expect(reverseNx16AsyncParams(bytes.toString("utf8"))).not.toBe(bytes.toString("utf8"));
   });
 
   it.each(Object.entries(CHANGED_BY_290_INC1_READABLE_GATE_OPTION))("%s (changed by #290 Inc 1, pinned to its new content)", (path, blob) => {

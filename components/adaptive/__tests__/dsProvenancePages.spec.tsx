@@ -232,6 +232,10 @@ function serialize(node: Node | string | null): string {
   if (node === null) return "";
   if (typeof node === "string") return JSON.stringify(node);
   const attrs = Object.keys(node.props ?? {})
+    // NX16 (React 19): react-test-renderer now lists `ref` among a host element's props (`ref=null` from lucide
+    // icons, `ref={"current":null}` from WorkspaceNav). React DOM never renders `ref` as an attribute, and React 18
+    // never exposed it here, so it is excluded to keep comparing exactly what the 9eca1e3 baseline hashed.
+    .filter((k) => k !== "ref")
     .filter((k) => typeof node.props[k] !== "function" && node.props[k] !== undefined)
     .sort()
     .map((k) => `${k}=${JSON.stringify(node.props[k])}`)

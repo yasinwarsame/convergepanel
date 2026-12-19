@@ -9,6 +9,7 @@
 
 import { createElement } from "react";
 import TestRenderer from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import DecisionReceiptSection, { DECISION_RECEIPT_UNAVAILABLE_MESSAGE, NO_SOURCES_MESSAGE, SOURCES_DISCLAIMER_MESSAGE } from "@/components/workspace/DecisionReceiptSection";
 
 const VALID_RECEIPT = {
@@ -26,7 +27,7 @@ const VALID_RECEIPT = {
 };
 
 function render(receipt: unknown, reviewOverview: string) {
-  return TestRenderer.create(createElement(DecisionReceiptSection, { receipt, reviewOverview }));
+  return createCommitted(createElement(DecisionReceiptSection, { receipt, reviewOverview }));
 }
 
 describe("DecisionReceiptSection", () => {

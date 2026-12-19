@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { CpBuildBoundaryPlugin, isForbidden, forbiddenSet, FORBIDDEN_FILES, VIOLATION } = require("../buildBoundary");
+const { CpBuildBoundaryPlugin, isForbidden, forbiddenSet, FORBIDDEN_FILES, VIOLATION, assertWebpackBundler, NON_WEBPACK_BUNDLER_ENV } = require("../buildBoundary");
 const { checkBuildBoundary, classifyResourceless, TOOL_LITERALS } = require("../../../scripts/security/check-build-boundary");
 
 const REPO = join(__dirname, "..", "..", "..");
@@ -262,5 +262,64 @@ describe("the required Quality Gate runs the real build and the boundary gate on
     const cfg = readFileSync(join(REPO, "next.config.js"), "utf8");
     expect(cfg).toMatch(/require\("\.\/lib\/security\/buildBoundary"\)/);
     expect(cfg).toMatch(/webpack: \(config, ctx\) => withBuildBoundary\(config, ctx\)/);
+  });
+});
+
+/**
+ * NX16 (Next.js 16): Turbopack is the default bundler and never calls next.config.js `webpack()`, so Layer A
+ * would silently not run (PR #336's Preview built that way). The bundler guard makes every non-webpack build
+ * fail at config load; package.json builds pass `--webpack` explicitly.
+ */
+describe("bundler guard (Next.js 16: webpack only)", () => {
+  it("the guarded variables are exactly the ones Next 16 uses to select Turbopack or Rspack", () => {
+    expect([...NON_WEBPACK_BUNDLER_ENV].sort()).toEqual(["IS_TURBOPACK_TEST", "NEXT_RSPACK", "NEXT_TEST_USE_RSPACK", "TURBOPACK"]);
+    // Pin against the installed framework's own selector: every variable it reads to pick a bundler is guarded.
+    const bundlerSrc = readFileSync(join(REPO, "node_modules/next/dist/lib/bundler.js"), "utf8");
+    const read = [...new Set([...bundlerSrc.matchAll(/process\.env\.([A-Z_]+)/g)].map((m) => m[1]))].sort();
+    expect(read).toEqual(["IS_TURBOPACK_TEST", "IS_WEBPACK_TEST", "NEXT_RSPACK", "NEXT_TEST_USE_RSPACK", "TURBOPACK"]);
+  });
+
+  it.each([
+    ["TURBOPACK", "auto"],
+    ["TURBOPACK", "1"],
+    ["IS_TURBOPACK_TEST", "1"],
+    ["NEXT_RSPACK", "1"],
+    ["NEXT_TEST_USE_RSPACK", "true"],
+  ])("NEGATIVE: %s=%s fails closed with the boundary violation code", (k: string, v: string) => {
+    expect(() => assertWebpackBundler({ [k]: v })).toThrow(new RegExp(`^${VIOLATION}: a non-webpack bundler was selected \\(${k}=${v}\\)`));
+  });
+
+  it("POSITIVE: a webpack build environment passes (no bundler variable, or an empty one)", () => {
+    expect(() => assertWebpackBundler({})).not.toThrow();
+    expect(() => assertWebpackBundler({ TURBOPACK: "", NODE_ENV: "production", IS_WEBPACK_TEST: "1" })).not.toThrow();
+  });
+
+  it("next.config.js runs the guard at load, before any config is exported", () => {
+    const cfg = readFileSync(join(REPO, "next.config.js"), "utf8");
+    const guard = cfg.indexOf("assertWebpackBundler(process.env);");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(cfg.indexOf("const nextConfig = {"));
+    expect(guard).toBeLessThan(cfg.indexOf("module.exports"));
+  });
+
+  it("loading the real next.config.js under Turbopack throws; under webpack it loads", () => {
+    const load = (env: Record<string, string | undefined>) => {
+      const saved = { ...process.env };
+      Object.assign(process.env, env);
+      try {
+        jest.isolateModules(() => require("../../../next.config.js"));
+      } finally {
+        for (const k of Object.keys(env)) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
+      }
+    };
+    expect(() => load({ TURBOPACK: "auto" })).toThrow(VIOLATION);
+    expect(() => load({})).not.toThrow();
+  });
+
+  it("the production and development scripts select webpack explicitly", () => {
+    const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
+    expect(pkg.scripts.build).toMatch(/(^|&& )next build --webpack( |$)/);
+    expect(pkg.scripts.dev).toMatch(/(^|&& )next dev --webpack( |$)/);
+    expect(pkg.scripts.build).not.toMatch(/--turbo/);
   });
 });

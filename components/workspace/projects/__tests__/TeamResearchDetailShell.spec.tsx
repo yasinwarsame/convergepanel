@@ -557,7 +557,14 @@ describe("Team chrome (§N/§AA)", () => {
     // constant (narrow-viewport containment + inset focus ring). Every href,
     // label, order, element type and aria-current below is unchanged, which is
     // what this capture exists to protect.
-    expect(JSON.stringify(children.slice(0, 3))).toBe(PRE_R3_COMPLETE_ORDINARY_CHROME);
+    // NX16 (React 19): react-test-renderer now lists `ref` among host-element props (WorkspaceNav's nav and active
+    // tab carry `ref={"current":null}`). React DOM never renders `ref`, and the pre-R3 capture predates React 19, so
+    // exactly that key is dropped before comparing; every other prop, element, text and order is compared verbatim.
+    const withoutRef = (_key: string, value: unknown) =>
+      value && typeof value === "object" && !Array.isArray(value) && "ref" in (value as Record<string, unknown>) && "className" in (value as Record<string, unknown>)
+        ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([k]) => k !== "ref"))
+        : value;
+    expect(JSON.stringify(children.slice(0, 3), withoutRef)).toBe(PRE_R3_COMPLETE_ORDINARY_CHROME);
   });
 
   it("Unfiled address, ready: Workspace-level breadcrumb (no Projects segment) and Overview as the current nav tab; no Audit without the hint", async () => {

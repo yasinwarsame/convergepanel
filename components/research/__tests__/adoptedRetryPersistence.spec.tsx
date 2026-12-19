@@ -66,6 +66,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { createElement } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 import { callClaude } from "@/lib/connectors/claude";
 import { callChatGPT } from "@/lib/connectors/chatgpt";
 import { callGrok } from "@/lib/connectors/grok";
@@ -333,7 +334,7 @@ describe("the saved record of what the report used", () => {
     expect(stored[RECORD].bySlot.chatgpt).toMatchObject({ availability: "available", origin: "original_accepted", retryOutcome: null, slotIndex: 0, executedStatus: "ok" });
     const before = db.writeLog.length;
     const reopened = await renderPersonal(stored);
-    const liveR = TestRenderer.create(createElement(ModelResponsesSection, { schema, results: live }));
+    const liveR = createCommitted(createElement(ModelResponsesSection, { schema, results: live }));
     for (const m of ["chatgpt", "claude"]) {
       const a = card(liveR, "structured-model-response", m)[0];
       const b = card(reopened, "structured-model-response", m)[0];
@@ -375,7 +376,7 @@ describe("the saved record of what the report used", () => {
       expect(counts(r)).toEqual([["2 models requested · 2 answered", "2 structured responses shown"]]);
     }
     // Live and reopened show the same Claude content.
-    const liveR = TestRenderer.create(createElement(ModelResponsesSection, { schema, results: live }));
+    const liveR = createCommitted(createElement(ModelResponsesSection, { schema, results: live }));
     const reopened = await renderPersonal(stored);
     expect(structuredContent(card(reopened, "structured-model-response", "claude")[0])).toEqual(structuredContent(card(liveR, "structured-model-response", "claude")[0]));
     expectNoProviderOrWrite(before);
@@ -398,7 +399,7 @@ describe("the saved record of what the report used", () => {
     expect(tableText(c.findByType("table")).slice(2)).toEqual(["Carbon Taxes | GrokFirst high (Better)", "Regulatory Standards | GrokFirst moderate (Worse)"]);
     expect(text(c)).toContain("GrokRetry: carbon pricing leads on cost-effectiveness.");
     expect(text(byTestId(c, "original-response")[0].findByType("pre"))).toBe(GROK_PARTIAL);
-    const liveR = TestRenderer.create(createElement(ModelResponsesSection, { schema, results: live }));
+    const liveR = createCommitted(createElement(ModelResponsesSection, { schema, results: live }));
     expect(structuredContent(c)).toEqual(structuredContent(card(liveR, "structured-model-response", "grok")[0]));
   });
 

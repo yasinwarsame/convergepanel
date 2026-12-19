@@ -8,6 +8,7 @@
 
 import { createElement } from "react";
 import TestRenderer from "react-test-renderer";
+import { createCommitted } from "@/lib/__tests__/reactTestRendererCommitted";
 
 jest.mock("next/link", () => ({
   __esModule: true,
@@ -39,7 +40,7 @@ function item(over: Partial<TeamClaimListItem> = {}): TeamClaimListItem {
 const filed = (over: Partial<TeamClaimListItem> = {}) => item({ projectId: P, project: { id: P, name: "Launch Plan", status: "active" }, ...over });
 
 function render(props: { item: TeamClaimListItem; showProject?: boolean }) {
-  return TestRenderer.create(createElement(TeamClaimListRow, { workspaceId: W, item: props.item, showProject: props.showProject ?? true }));
+  return createCommitted(createElement(TeamClaimListRow, { workspaceId: W, item: props.item, showProject: props.showProject ?? true }));
 }
 const text = (r: TestRenderer.ReactTestRenderer) => JSON.stringify(r.toJSON());
 const href = (r: TestRenderer.ReactTestRenderer) => r.root.findAll((n) => n.type === "a")[0].props.href as string;

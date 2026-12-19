@@ -10,12 +10,26 @@ import { readFileSync } from "fs";
 import path from "path";
 import { dsOutput, dsStates, GOVERNANCE_VARIANTS } from "./dsExportFixtures";
 import { buildExportSnapshot } from "@/lib/adaptiveSchema/exportSnapshot";
+import { reverseNx16AsyncParams } from "@/lib/__tests__/nx16AsyncParamsReversal";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const sha = (file: string) => createHash("sha256").update(readFileSync(path.join(ROOT, file))).digest("hex");
 
 /** Content sha256 at 0249a4e5: export routes, JSON export, render dispatchers, persistence, audit, receipt builder,
  * matcher, consensus/grounding calculations, status labels, Firestore rules, env/flags, provenance adapters. */
+/**
+ * NX16 (Next.js 16 migration, owner-authorized Phase 0b 2026-12-19): the ONLY change to these route files is the
+ * mechanical async-params rewrite. Their UNCHANGED pin below is KEPT and verified on the reversed source
+ * (lib/__tests__/nx16AsyncParamsReversal.ts); the new content is pinned here.
+ *   …/runs/[runId]/export/route.ts:              71893e7656ab0537… → e8c93190bb6a6ec8…
+ *   …/runs/[runId]/exports/[exportId]/route.ts:  921dbc8c9eb47495… → 68953f8451667441…
+ *   …/runs/[runId]/exports/route.ts:             b154a3baba388617… → 8110e349fe20a301…
+ */
+const CHANGED_BY_NX16_ASYNC_PARAMS: Record<string, string> = {
+  "app/api/workspaces/[workspaceId]/runs/[runId]/export/route.ts": "e8c93190bb6a6ec8f19e7aa57f9b46cdc1e6d8d8d18ac4c633a4704cb1422ab4",
+  "app/api/workspaces/[workspaceId]/runs/[runId]/exports/[exportId]/route.ts": "68953f8451667441823cf45fe097cd56d0d3df22222db07c6fd7e21d770fc15a",
+  "app/api/workspaces/[workspaceId]/runs/[runId]/exports/route.ts": "8110e349fe20a301354bcf124ced548d86e0e169dc833a1c1c9656c170c2308b",
+};
 const UNCHANGED: [string, string][] = [
   // REVIEW-BINDING-REPIN app/api/user/runs/[runId]/export/route.ts: 898a5a9124fb15da1b1bc56c7f2fb6d6230a09dfe30b404f9fb028c5a782e0b9 → 812c2e1332b2eeb7826c0791728fa8a39042312a10c9786657d29a54b0f4e996. the snapshot records the legacy decision basis; the record stores reportContentAtExport.
   ["app/api/user/runs/[runId]/export/route.ts", "812c2e1332b2eeb7826c0791728fa8a39042312a10c9786657d29a54b0f4e996"],
@@ -101,7 +115,20 @@ const importsOf = (file: string) => Array.from(new Set(Array.from(readFileSync(p
 
 describe("S-E.2 boundaries", () => {
   it.each(UNCHANGED)("%s is byte-identical to main 0249a4e5", (file, expected) => {
+    if (file in CHANGED_BY_NX16_ASYNC_PARAMS) {
+      // NX16: the pin stays; it is checked on the source with the mechanical async-params rewrite reversed.
+      const src = readFileSync(path.join(ROOT, file), "utf8");
+      expect(createHash("sha256").update(reverseNx16AsyncParams(src), "utf8").digest("hex")).toBe(expected);
+      return;
+    }
     expect(sha(file)).toBe(expected);
+  });
+
+  it.each(Object.entries(CHANGED_BY_NX16_ASYNC_PARAMS))("%s (NX16 async params only, pinned to its new content)", (file, expected) => {
+    expect(sha(file)).toBe(expected);
+    expect(UNCHANGED.map(([f]) => f)).toContain(file);
+    const src = readFileSync(path.join(ROOT, file), "utf8");
+    expect(reverseNx16AsyncParams(src)).not.toBe(src);
   });
 
   it.each(Object.keys(CHANGED_IMPORTS))("%s imports exactly its 0249a4e5 modules plus the wording module", (file) => {
