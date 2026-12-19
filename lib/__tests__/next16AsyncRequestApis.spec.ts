@@ -44,12 +44,38 @@ export function scan(raw: string): { syncTypes: string[]; syncRequestApis: strin
   };
 }
 
+/**
+ * Client entry files (NX16 Phase 0c finding): a Client Component cannot be an async function (React and
+ * eslint-config-next's no-async-client-component), so a client page/layout that receives the `params` /
+ * `searchParams` Promise must unwrap it with React `use()`. Returns the violations for one source.
+ */
+export function clientEntryViolations(raw: string): string[] {
+  const src = code(raw);
+  if (!/^\s*["']use client["']/.test(src)) return [];
+  const out: string[] = [];
+  if (/export\s+default\s+async\b/.test(src) || /export\s+default\s+async\s+function/.test(src)) out.push("async client component");
+  for (const prop of ["params", "searchParams"]) {
+    if (new RegExp(`\\b${prop}\\??:\\s*Promise<`).test(src) && !/\buse\(\s*\w+\s*\)/.test(src)) out.push(`${prop} Promise not unwrapped with use()`);
+  }
+  return out;
+}
+
 describe("scanner falsification (synthetic sources)", () => {
   it("flags the Next 14 synchronous shapes", () => {
     expect(scan(`export default async function P({ params }: { params: { id: string } }) {}`).syncTypes).toEqual(["params: {"]);
     expect(scan(`function P({ searchParams }: { searchParams?: Record<string, string> }) {}`).syncTypes).toEqual(["searchParams?: Record<"]);
     expect(scan(`import { cookies } from "next/headers";\nconst c = cookies().get("x");`).syncRequestApis).toEqual(["cookies()"]);
     expect(scan(`import { headers } from "next/headers";\nconst h = headers();`).syncRequestApis).toEqual(["headers()"]);
+  });
+
+  it("flags an async client page and an un-unwrapped client params Promise; accepts use()", () => {
+    const asyncClient = `"use client";\nexport default async function P({ params: p }: { params: Promise<{ id: string }> }) { const params = await p; return null; }`;
+    expect(clientEntryViolations(asyncClient)).toEqual(["async client component", "params Promise not unwrapped with use()"]);
+    expect(clientEntryViolations(`'use client';\nexport default function P({ searchParams }: { searchParams: Promise<{ q?: string }> }) { return null; }`)).toEqual(["searchParams Promise not unwrapped with use()"]);
+    expect(clientEntryViolations(`"use client";\nimport { use } from "react";\nexport default function P({ params: p }: { params: Promise<{ id: string }> }) { const params = use(p); return null; }`)).toEqual([]);
+    expect(clientEntryViolations(`"use client";\nexport default function P() { const params = useParams(); return null; }`)).toEqual([]);
+    // A Server Component may be async: not a client entry, not flagged.
+    expect(clientEntryViolations(`export default async function P({ params }: { params: Promise<{ id: string }> }) { await params; }`)).toEqual([]);
   });
 
   it("accepts the Next 16 shapes", () => {
@@ -82,10 +108,22 @@ describe("every app/ framework entry file uses the async request APIs", () => {
       .filter((f) => {
         const src = readFileSync(join(REPO, f), "utf8");
         if (!/\bparams\b/.test(src)) return false; // e.g. app/ingest/[...path] reads the URL, not params
-        if (/^\s*["']use client["']/m.test(src)) return false; // client pages read useParams(), not the prop
+        if (/^\s*["']use client["']/m.test(src)) return false; // client pages: covered by clientEntryViolations (use(), never await)
         return !/params: Promise</.test(src) || !/await (params|paramsPromise|context\.params|ctx\.params)\b/.test(src);
       });
     expect(missing).toEqual([]);
+  });
+
+  it("no client entry file is async, and every client params/searchParams Promise is unwrapped with use()", () => {
+    const offenders = files
+      .map((f) => ({ f, hits: clientEntryViolations(readFileSync(join(REPO, f), "utf8")) }))
+      .filter((x) => x.hits.length > 0);
+    expect(offenders).toEqual([]);
+    // Positive control: the two client pages that receive the params prop are in the scanned set and use use().
+    for (const f of ["app/reviews/[runId]/page.tsx", "app/team/reviews/[runId]/page.tsx"]) {
+      expect(files).toContain(f);
+      expect(readFileSync(join(REPO, f), "utf8")).toMatch(/const params = use\(paramsPromise\);/);
+    }
   });
 
   it("no cookies()/headers()/draftMode() call is used synchronously anywhere in app/, lib/ or components/", () => {
