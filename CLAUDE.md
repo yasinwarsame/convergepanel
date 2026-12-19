@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm run dev          # Start dev server (http://localhost:3000)
-npm run build        # prisma generate + next build
+npm run build        # prisma generate + next build --webpack (webpack only: the build boundary needs it)
 npm run lint         # ESLint
 npm test             # Run all Jest tests
 npx jest path/to/file.spec.ts   # Run a single test file

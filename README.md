@@ -15,8 +15,8 @@ ConvergePanel is a production-ready MVP web application that sends one user ques
 
 ## Tech Stack
 
-- **Next.js 14** (App Router)
-- **React 18** with TypeScript
+- **Next.js 16** (App Router; `next build --webpack`)
+- **React 19** with TypeScript
 - **Tailwind CSS** for styling
 - **Firebase Authentication** for user auth
 - **Firestore** for data storage
