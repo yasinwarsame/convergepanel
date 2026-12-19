@@ -6,10 +6,10 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "node scripts/pdfjs-worker/materialize.js && next dev",
-    "build": "node scripts/pdfjs-worker/materialize.js && prisma generate && next build && node scripts/pdfjs-worker/materialize.js --verify",
+    "dev": "node scripts/pdfjs-worker/materialize.js && next dev --webpack",
+    "build": "node scripts/pdfjs-worker/materialize.js && prisma generate && next build --webpack && node scripts/pdfjs-worker/materialize.js --verify",
     "start": "next start",
-    "lint": "next lint",
+    "lint": "eslint app components lib",
     "test": "jest",
     "security:preflight": "node scripts/security-test-preflight.mjs",
     "generate:telemetry-routes": "ts-node --compiler-options '{\"module\":\"CommonJS\",\"moduleResolution\":\"node\"}' scripts/telemetryRouteManifest.ts",

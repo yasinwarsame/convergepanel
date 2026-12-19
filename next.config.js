@@ -8,7 +8,9 @@ require("./lib/firebase/productionBuildConfigGuard").assertProductionBuildConfig
 // PR #295 build boundary: the SYSTEM_ADMIN claim tool must never be resolved, bundled or traced by deployed code.
 // Enforced inside webpack's own resolver on every compiler (lib/security/buildBoundary.js); the post-build
 // checker scripts/security/check-build-boundary.js independently verifies the manifests, traces and chunks.
-const { withBuildBoundary } = require("./lib/security/buildBoundary");
+const { withBuildBoundary, assertWebpackBundler } = require("./lib/security/buildBoundary");
+// Next.js 16 defaults to Turbopack, which ignores the webpack() hook below. Refuse any non-webpack bundler.
+assertWebpackBundler(process.env);
 
 const nextConfig = {
   reactStrictMode: true,
@@ -32,17 +34,17 @@ const nextConfig = {
     serverActions: {
       bodySizeLimit: "12mb",
     },
-    serverComponentsExternalPackages: [
-      "firebase-admin",
-      "google-auth-library",
-      "gtoken",
-      "gaxios",
-      "jws",
-      "jsonwebtoken",
-      "sharp",
-    ],
-    instrumentationHook: true,
   },
+  // Next.js 15+ name for experimental.serverComponentsExternalPackages. `sharp` is no longer a direct
+  // dependency (Next 16 bundles its own optional sharp and already externalises it).
+  serverExternalPackages: [
+    "firebase-admin",
+    "google-auth-library",
+    "gtoken",
+    "gaxios",
+    "jws",
+    "jsonwebtoken",
+  ],
 
   async headers() {
     const cspDirectives = [
