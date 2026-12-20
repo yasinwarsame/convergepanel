@@ -61,7 +61,7 @@ export async function getRequestUser(request: NextRequest) {
  *
  * `getRequestUser` returns a decoded token and says nothing about authority, so
  * routes were making the tier decision inline with `!decoded.admin`. That is how
- * `/api/admin/keys` (provider credentials) and `/api/admin/set-role` (mints
+ * `/api/admin/keys` (provider-key presence) and `/api/admin/set-role` (mints
  * `admin: true`) ended up on a third, unnamed mechanism whose own comments
  * claimed a different guard.
  *

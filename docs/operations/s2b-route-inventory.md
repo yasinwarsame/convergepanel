@@ -35,8 +35,8 @@ by S2-b in every row (no route was broadened or narrowed).
 | Handler | Before | Tier (before = after) | Writes |
 |---|---|---|---|
 | `GET /api/admin/access` | `requireAdminPortalAccess` + inline token-claim read for `systemAdmin` | ADMIN_PORTAL | no (probe; `systemAdmin` is now the LIVE claim) |
-| `GET /api/admin/keys` | `requireSystemAdminBearer` | SYSTEM_ADMIN | no (reads provider credentials) |
-| `POST /api/admin/keys` | `requireSystemAdminBearer` | SYSTEM_ADMIN | yes — `appConfig/modelKeys` |
+| `GET /api/admin/keys` | `requireSystemAdminBearer` | SYSTEM_ADMIN | no (presence booleans from the environment; G-15) |
+| ~~`POST /api/admin/keys`~~ | — | — | RETIRED (G-15): no write path |
 | `POST /api/admin/purge-runs` | `requireSystemAdminAccess` | SYSTEM_ADMIN | yes — durable bulk research deletion |
 | `GET /api/admin/runs` | `requireAdminPortalAccess` | ADMIN_PORTAL | no (cross-user read) |
 | `GET /api/admin/runs/[runId]` | `requireAdminPortalAccess` | ADMIN_PORTAL | no (cross-user read) |

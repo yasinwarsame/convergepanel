@@ -21,6 +21,7 @@ export default function AdminDashboard() {
     activeUsers: 0,
     disabledUsers: 0,
     modelsConfigured: 0,
+    modelsTotal: 0,
   });
   const [loading, setLoading] = useState(true);
 
@@ -83,12 +84,14 @@ export default function AdminDashboard() {
           user,
           authReady,
         });
+        // G-15: presence of a key in the deployment environment only (not proof the key is valid).
         let modelsConfigured = 0;
+        let modelsTotal = 0;
         if (keysRes !== null && keysRes.ok) {
           const { status } = await keysRes.json();
-          modelsConfigured = Object.values(status).filter(
-            (s: any) => s.configured
-          ).length;
+          const entries = Object.values(status ?? {}) as { configured?: boolean }[];
+          modelsTotal = entries.length;
+          modelsConfigured = entries.filter((s) => s?.configured === true).length;
         }
 
         console.log("[admin] Stats loaded:", { total, active, disabled, modelsConfigured });
@@ -98,6 +101,7 @@ export default function AdminDashboard() {
           activeUsers: active,
           disabledUsers: disabled,
           modelsConfigured,
+          modelsTotal,
         });
       } catch (error) {
         console.error("[admin] Error fetching stats:", error);
@@ -187,8 +191,8 @@ export default function AdminDashboard() {
               */}
               {isSystemAdmin && (
                 <div className="bg-white rounded-lg shadow p-6">
-                  <h3 className="text-sm font-medium text-gray-500 mb-2">Models Configured</h3>
-                  <p className="text-3xl font-bold text-primary-600">{stats.modelsConfigured}/4</p>
+                  <h3 className="text-sm font-medium text-gray-500 mb-2">Provider keys present</h3>
+                  <p className="text-3xl font-bold text-primary-600">{stats.modelsConfigured}/{stats.modelsTotal}</p>
                 </div>
               )}
             </div>
