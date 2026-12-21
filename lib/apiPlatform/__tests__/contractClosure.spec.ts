@@ -78,7 +78,7 @@ describe("DOC-4 / D-A: the ModelCatalogV1 contract is design only, consistent ac
   it("ModelList/Model are retained only as unreferenced definitions (Q-3 keeps the disclosure fields)", () => {
     expect(OPENAPI).toContain("    ModelList:");
     expect(block(OPENAPI, "ModelList", 4)).toContain("pipeline_providers");
-    expect(OPENAPI.match(/#\/components\/schemas\/ModelList'/g) ?? []).toEqual([]);
+    expect(OPENAPI.match(/#\/components\/schemas\/ModelList'/g)).toBeNull();
   });
 
   it("route inventory: no models handler or catalog module, no v1 route directory, and nothing references them", () => {
