@@ -124,7 +124,7 @@ Section<T> = {
 - `ADAPTIVE_SCHEMAS_ENABLED` off: the web route builds no adaptive plan (`resolveAdaptiveSchemasAdmission` in `app/api/run-panel/route.ts`). Its canary UIDs are web users and never apply to an API principal.
 - `ADAPTIVE_VERIFICATION_ENABLED` off: the `claims_matrix` family returns only unscored `alignedClaims`.
 
-The API therefore offers `type: "research"` **only while both switches are on**. Otherwise `GET /v1/models` omits `research` from `types`, creates return `422 type_unavailable` before any reservation, and a job queued before a switch change fails `pipeline_disabled` at its step-start check with a full release (`jobs-and-idempotency.md` §4.2). Research never returns a gutted, unscored result.
+The API therefore offers `type: "research"` **only while both switches are on**. Otherwise the model-selection and processing-disclosure contract (PRD §9.2; deferred, approved before any endpoint accepts customer content) omits `research` from `types`, creates return `422 type_unavailable` before any reservation, and a job queued before a switch change fails `pipeline_disabled` at its step-start check with a full release (`jobs-and-idempotency.md` §4.2). Research never returns a gutted, unscored result.
 
 **Other research outcomes.**
 - Non-active routing (handoff, disabled, clarification, graceful limitation): `failed: query_not_executable`.
