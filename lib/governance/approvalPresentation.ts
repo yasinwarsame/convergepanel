@@ -98,5 +98,5 @@ export function teamReviewDecisionLabel(action: string, state: unknown): string 
   if (action !== "approved") return word;
   if (state === "verified") return "Approved";
   if (state === "superseded") return "Approved for an earlier version — not approved for the current report";
-  return "Approved snapshot — not verified for the current report version";
+  return "Approval recorded — record version not verified";
 }

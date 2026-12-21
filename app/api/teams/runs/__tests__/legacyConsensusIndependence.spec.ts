@@ -92,6 +92,7 @@ jest.mock("@/lib/logger", () => ({
 
 import { NextRequest, NextResponse } from "next/server";
 import { GET } from "@/app/api/teams/runs/route";
+import { boundTeamRunDecision } from "@/lib/governance/__tests__/helpers/boundTeamRunDecision";
 
 const TEAM_ID = "team-1";
 
@@ -421,7 +422,7 @@ describe("legacy Team review decisions on research reports are never shown as a 
     const by = await legacyItems();
     expect(by.a.humanDecisionVersionState).toBe("unverified");
     const h = html(by.a);
-    expect(h).toContain("Approved snapshot — not verified for the current report version");
+    expect(h).toContain("Approval recorded — record version not verified");
     expect(h).not.toMatch(/>Approved</);
     expect(h).not.toContain("private note"); // reviewer notes stay out of the queue, as before
   });
@@ -455,16 +456,56 @@ describe("legacy Team review decisions on research reports are never shown as a 
     expect(html(by.e)).toContain("Rejected");
     expect(html(by.f)).toContain("Escalated");
   });
+  it("a decision recorded by the record's own owner is marked as such — never presented as an independent review", async () => {
+    const own = { ...decision("rejected"), decidedBy: "rec-owner" };
+    teamRunDocs.set("o1", legacyDoc({ runId: "r-o1", userId: "rec-owner", humanDecision: own }));
+    teamRunDocs.set("o2", legacyDoc({ runId: "r-o2", userId: "someone-else", humanDecision: own }));
+    const by = await legacyItems();
+    expect(by.o1.humanDecisionByRecordOwner).toBe(true);
+    expect(html(by.o1)).toContain("Recorded by the record&#x27;s owner — not an independent review");
+    expect(by.o2.humanDecisionByRecordOwner).toBeUndefined();
+    expect(html(by.o2)).not.toContain("not an independent review");
+    // the owner's own decision does not take a flagged record out of review; another admin's decision does
+    expect(by.o1.governanceReviewRequired).toBe(true);
+    expect(by.o2.governanceReviewRequired).toBe(false);
+    // the same rule on the unversioned list's flagged filter
+    const flagged = await (await GET(new NextRequest("http://localhost/api/teams/runs?flagged=true"))).json();
+    const ids = JSON.stringify(flagged.runs);
+    expect(ids).toContain('"o1"');
+    expect(ids).not.toContain('"o2"');
+  });
+  it("an ID of '.' or '..' is refused as a bad request on the decision route", async () => {
+    const { POST } = await import("@/app/api/teams/runs/[runId]/decision/route");
+    for (const id of [".", ".."]) {
+      const res = await POST(new NextRequest(`http://localhost/api/teams/runs/x/decision`, { method: "POST", body: JSON.stringify({ action: "rejected", expectedDecidedAt: null }) }), { params: { runId: id } } as never);
+      expect(res.status).toBe(400);
+    }
+  });
   it("an older payload without the field (or a stale client cache) is labelled unverified", () => {
     const item = { kind: "legacy", teamRunId: "x", runId: "r-x", createdAt: "2026-07-27T00:00:00.000Z", policyFlags: [], consensusScore: null, humanDecision: { action: "approved", decidedAt: "2026-07-27T01:00:00.000Z", reviewer: { displayName: "A" } } };
-    expect(html(item)).toContain("Approved snapshot — not verified for the current report version");
+    expect(html(item)).toContain("Approval recorded — record version not verified");
   });
-  it("a claim-verification projection (single-version record) keeps 'Approved'", async () => {
+  it("a claim-verification projection (single-version record) reads 'Approved' only for a decision bound to it", async () => {
     pathStore.set("verifications/v-1", { userId: "owner-uid", modelResults: [] });
-    teamRunDocs.set("g", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-1", type: "verification" });
+    const g = { ...legacyDoc(), runId: null, verificationId: "v-1", type: "verification" };
+    teamRunDocs.set("g", { ...g, humanDecision: boundTeamRunDecision("g", g) });
     const by = await legacyItems();
     expect(by.g).toBeDefined();
     expect(by.g.humanDecisionVersionState).toBe("verified");
     expect(html(by.g)).toMatch(/>Approved</);
+  });
+  it("a claim projection's legacy (unbound) approval, or a binding forged by the record's owner, is never plain 'Approved'", async () => {
+    pathStore.set("verifications/v-2", { userId: "owner-uid", modelResults: [] });
+    pathStore.set("verifications/v-3", { userId: "owner-uid", modelResults: [] });
+    teamRunDocs.set("h", { ...legacyDoc({ humanDecision: decision("approved") }), runId: null, verificationId: "v-2", type: "verification" });
+    const i = { ...legacyDoc(), runId: null, verificationId: "v-3", type: "verification" };
+    const forged = { ...boundTeamRunDecision("i", i), decidedBy: "owner-uid" };
+    teamRunDocs.set("i", { ...i, humanDecision: forged });
+    const by = await legacyItems();
+    for (const row of [by.h, by.i]) {
+      expect(row.humanDecisionVersionState).toBe("unverified");
+      expect(html(row)).toContain("Approval recorded — record version not verified");
+      expect(html(row)).not.toMatch(/>Approved</);
+    }
   });
 });

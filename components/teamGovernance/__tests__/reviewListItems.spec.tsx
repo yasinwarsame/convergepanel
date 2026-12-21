@@ -307,7 +307,8 @@ describe("LegacyReviewListItem", () => {
         item: legacyItem({ humanDecision: { action: "approved", decidedAt: "2026-07-28T00:00:00.000Z", reviewer: { displayName: "Jane Smith" } } }),
       })
     );
-    expect(html).toContain("Approved");
+    // no version state on this payload: the recorded approval is shown, never as a verified approval
+    expect(html).toContain("Approval recorded — record version not verified");
     expect(html).toContain("Jane Smith");
   });
 
