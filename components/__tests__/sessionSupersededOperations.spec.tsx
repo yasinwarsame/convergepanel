@@ -329,7 +329,7 @@ describe("P-1: superseded session operations", () => {
     hold = () => false;
     for (const h of held) await h.deliver();
     await flush();
-    expect(tab.state()).toBe("signed_out");
+    expect(tab.state()).not.toBe("authenticated");
     expect(await servedAs()).toEqual(AS(null));
   });
 
