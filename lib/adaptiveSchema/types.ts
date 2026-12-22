@@ -1323,7 +1323,7 @@ export type AdaptiveGateStatus = "pass" | "caution" | "fail";
 
 /**
  * Quality INC-2 (GC-1) — which condition of computeAdaptiveGate's rule decided the stored status. Recorded at execution
- * time from the branch the rule actually took; never derived on read. Thresholds are GATE_THRESHOLDS (config.ts).
+ * time from the gate rule that actually fired; never derived on read. Thresholds are GATE_THRESHOLDS (config.ts).
  *   - certainty_below_caution: runCertainty < cautionMin → fail.
  *   - load_bearing_splits: ≥ 2 of the top-N load-bearing claims are split → fail.
  *   - pass: runCertainty ≥ passMin and no load-bearing split.
