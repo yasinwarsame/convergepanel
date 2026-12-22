@@ -170,8 +170,8 @@ async function verifyCredential(
 }
 
 /** P-1: a genuine cookie of an account this browser has since left is a presented credential that failed. */
-function refuseSuperseded(outcome: CredentialOutcome, identityMarker: string | undefined): CredentialOutcome {
-  if (!outcome.present || !outcome.ok || !isSessionSuperseded(identityMarker, outcome.value.uid)) return outcome;
+function refuseSuperseded(outcome: CredentialOutcome, identityMarker: string | undefined, bearerPresent: boolean): CredentialOutcome {
+  if (!outcome.present || !outcome.ok || !isSessionSuperseded(identityMarker, outcome.value.uid, bearerPresent)) return outcome;
   return { present: true, ok: false, unavailable: false, errorCode: "session_superseded" };
 }
 
@@ -267,7 +267,8 @@ async function authenticate(
       ? { present: true, ok: false, unavailable: false, errorCode: "empty_session_cookie" }
       : refuseSuperseded(
           await verifyCredential("cookie", cookieRaw, auth, projectId),
-          request.cookies.get(SESSION_IDENTITY_COOKIE)?.value
+          request.cookies.get(SESSION_IDENTITY_COOKIE)?.value,
+          bearerSlot.present
         );
 
   const presented = [bearer, cookie].filter((c): c is Exclude<CredentialOutcome, { present: false }> => c.present);

@@ -54,8 +54,8 @@ import { auth } from "@/lib/firebase/client";
 import { perf } from "@/lib/utils/performance";
 import { nextSessionSyncState, canPerformProtectedMutation, type SessionSyncState } from "@/lib/client/authSessionStateMachine";
 import { createGenerationGuard } from "@/lib/client/authGeneration";
-import { establishServerSession, clearServerSession, cancelPendingSessionSync, SESSION_CLEAR_TIMEOUT_MS } from "@/lib/client/sessionSync";
-import { isClaimedByAnotherIdentity } from "@/lib/client/sessionIdentityMarker";
+import { establishServerSession, clearServerSession, clearSessionCookie, cancelPendingSessionSync, SESSION_CLEAR_TIMEOUT_MS } from "@/lib/client/sessionSync";
+import { claimSessionIdentity, hasSessionIdentityMarker, isClaimedByAnotherIdentity, isNoLongerCurrentIdentity } from "@/lib/client/sessionIdentityMarker";
 import { logAuthSessionClientEvent } from "@/lib/client/authSessionTelemetry";
 import { clearLocalPrivateDataOnSignOut, clearOtherAccountsLocalData } from "@/lib/client/localPrivateData";
 import posthog from "posthog-js";
@@ -111,6 +111,11 @@ export function useAuth() {
   return useContext(AuthContext);
 }
 
+/** Pages rendered on the server from the session cookie alone. */
+function isWorkspacePage(): boolean {
+  return typeof window !== "undefined" && /^\/workspace(\/|$)/.test(window.location?.pathname ?? "");
+}
+
 interface AuthProviderProps {
   children: ReactNode;
 }
@@ -160,15 +165,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // of a new identity. Cookie-only pages would act on it, so every sync clears
     // it BEFORE its token read and POST. An ordinary load or refresh never sets this.
     let cookieSuspect = false;
-    // One DELETE at a time: a late second one could remove a newer sync's cookie.
+    // One clean-up DELETE at a time: a late second one could remove a newer sync's cookie.
     let pendingClear: Promise<boolean> | null = null;
     const clearSuspectCookie = (): Promise<boolean> => {
-      pendingClear ??= clearServerSession(SESSION_CLEAR_TIMEOUT_MS).then((cleared) => {
+      pendingClear ??= clearSessionCookie(SESSION_CLEAR_TIMEOUT_MS).then((cleared) => {
         pendingClear = null;
         if (cleared) cookieSuspect = false;
         return cleared;
       });
       return pendingClear;
+    };
+
+    // P-1: a session from before the marker existed, or whose marker the browser
+    // dropped, gets a "not found" workspace page until this sync has written the
+    // marker. Reload that page once. If the marker cannot be stored, never.
+    let pageHadNoIdentity = !hasSessionIdentityMarker() && isWorkspacePage();
+    const reloadIfPageHadNoIdentity = () => {
+      if (pageHadNoIdentity && hasSessionIdentityMarker() && isWorkspacePage()) window.location.reload();
+      pageHadNoIdentity = false;
     };
 
     const timeoutId = setTimeout(() => {
@@ -192,11 +206,20 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     }, 3000);
 
-    const syncWithServer = async (nextUser: User, isNewIdentity: boolean, myGeneration: number, isFollowUp = false): Promise<void> => {
+    const syncWithServer = async (nextUser: User, isNewIdentity: boolean, myGeneration: number, isFollowUp = false, isContinuation = isFollowUp): Promise<void> => {
       syncInFlight.user = nextUser;
       syncInFlight.generation = myGeneration;
       syncInFlight.coalesced = false;
+      // P-1: a sync this tab starts by itself, not on word from Firebase, may be
+      // running before Firebase has told it that the account changed elsewhere.
+      if (isContinuation && isNoLongerCurrentIdentity(nextUser.uid)) {
+        syncInFlight.user = null;
+        logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
+        return;
+      }
       if (cookieSuspect) {
+        // First, so that the server refuses the suspect cookie even if the clear gets no answer.
+        if (isNewIdentity) claimSessionIdentity(nextUser.uid);
         // Non-mutating meanwhile (syncing_session). If the clear fails, go on: only
         // a POST that replaces the cookie can authenticate, a timeout clears again
         // or signs out, and any other failure signs out.
@@ -256,6 +279,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         cookieSuspect = false; // the POST replaced the cookie
         prevUidRef.current = outcome.uid;
         dispatchSync({ type: isNewIdentity ? "session_sync_succeeded" : "token_refresh_succeeded" });
+        reloadIfPageHadNoIdentity();
 
         // Admin claim check — only meaningful once the server agrees this is
         // the current identity. Non-blocking for isMounted races: guarded by
@@ -276,7 +300,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (coalesced && postedToken !== null) {
           const currentToken = await nextUser.getIdToken().catch(() => postedToken);
           if (isMounted && currentToken !== postedToken && generationGuard.isCurrent(myGeneration)) {
-            await syncWithServer(nextUser, false, generationGuard.next());
+            await syncWithServer(nextUser, false, generationGuard.next(), false, true);
           }
         }
       } else if (outcome.reason === "timeout") {
@@ -312,7 +336,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           const nextGeneration = generationGuard.next();
           dispatchSync({ type: "client_signed_in", uid: nextUser.uid });
           dispatchSync({ type: "session_sync_started" });
-          await syncWithServer(nextUser, true, nextGeneration);
+          await syncWithServer(nextUser, true, nextGeneration, false, true);
         }
       } else {
         // Fail closed: `establishServerSession` already cleared the server

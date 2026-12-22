@@ -159,8 +159,13 @@ describe("GET /api/auth/session", () => {
 
   it("returns { authenticated: true, uid } for a valid cookie", async () => {
     mockVerifySessionCookieOnAdmin.mockResolvedValue({ uid: "user-1" });
-    const res = await GET(getRequest("__session=valid-cookie"));
+    const res = await GET(getRequest("__session=valid-cookie; __Host-cp_session_identity=1user-1"));
     await expect(res.json()).resolves.toEqual({ authenticated: true, uid: "user-1" });
+  });
+
+  it("P-1: a valid cookie without the identity marker is not a session", async () => {
+    mockVerifySessionCookieOnAdmin.mockResolvedValue({ uid: "user-1" });
+    await expect((await GET(getRequest("__session=valid-cookie"))).json()).resolves.toEqual({ authenticated: false });
   });
 
   it("returns { authenticated: false } (never a raw error, never a 500) for an expired/revoked/malformed cookie", async () => {
@@ -174,7 +179,7 @@ describe("GET /api/auth/session", () => {
 
   it("never returns email, claims, the cookie/token value, or team data", async () => {
     mockVerifySessionCookieOnAdmin.mockResolvedValue({ uid: "user-1", isAdmin: true });
-    const res = await GET(getRequest("__session=valid-cookie"));
+    const res = await GET(getRequest("__session=valid-cookie; __Host-cp_session_identity=1user-1"));
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(["authenticated", "uid"].sort());
   });

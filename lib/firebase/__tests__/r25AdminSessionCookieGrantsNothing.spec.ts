@@ -14,6 +14,7 @@
  * fake records every credential string it is asked to verify, so "the
  * admin_session value was never presented to Firebase" is asserted, not assumed.
  */
+import { SESSION_IDENTITY_COOKIE } from "@/lib/auth/sessionIdentityMarker";
 import { NextRequest } from "next/server";
 
 const __ENV = { ADMIN_EMAILS: process.env.ADMIN_EMAILS, GOVERNANCE_ADMIN_EMAILS: process.env.GOVERNANCE_ADMIN_EMAILS };
@@ -95,16 +96,17 @@ describe("T3 — ADMIN_PORTAL ignores admin_session and keeps its Firebase autho
   });
   it("POSITIVE CONTROL: Firebase __session + admin claim → allowed (unchanged)", async () => {
     decoded = { uid: "u1", admin: true, email: "x@test.invalid" };
-    expect(await requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED }))).toEqual({ uid: "u1", email: "x@test.invalid" });
+    expect(await requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, [SESSION_IDENTITY_COOKIE]: "1u1" }))).toEqual({ uid: "u1", email: "x@test.invalid" });
   });
   it("P-1: a __session the browser has moved on from → denied; the marker never overrules a bearer", async () => {
     decoded = { uid: "u1", admin: true, email: "x@test.invalid" };
     const allowed = { uid: "u1", email: "x@test.invalid" };
-    const withMarker = (m: string) => requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, cp_session_identity: m }));
+    const withMarker = (m?: string) => requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, ...(m ? { [SESSION_IDENTITY_COOKIE]: m } : {}) }));
     expect(await withMarker("1u1")).toEqual(allowed);
     expect(await withMarker("1u2")).toBeNull();
     expect(await withMarker("0")).toBeNull();
-    expect(await requireAdminPortalAccess(req("/api/admin/users", { cp_session_identity: "0" }, FIREBASE_CRED))).toEqual(allowed);
+    expect(await withMarker()).toBeNull();
+    expect(await requireAdminPortalAccess(req("/api/admin/users", { [SESSION_IDENTITY_COOKIE]: "0" }, FIREBASE_CRED))).toEqual(allowed);
   });
   it("POSITIVE CONTROL: verified ADMIN_EMAILS member via bearer → allowed (unchanged)", async () => {
     process.env.ADMIN_EMAILS = "member@test.invalid";
@@ -115,7 +117,7 @@ describe("T3 — ADMIN_PORTAL ignores admin_session and keeps its Firebase autho
   it("Firebase credential without claim or verified membership → denied (fail closed, unchanged)", async () => {
     decoded = { uid: "u3" };
     authRecord = { uid: "u3", email: "nobody@test.invalid", emailVerified: true, disabled: false };
-    expect(await requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, admin_session: LEGACY_SECRET }))).toBeNull();
+    expect(await requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, [SESSION_IDENTITY_COOKIE]: "1u3", admin_session: LEGACY_SECRET }))).toBeNull();
   });
 });
 
@@ -166,7 +168,9 @@ describe("T3 — the plain Firebase session-cookie read ignores admin_session", 
   });
   it("POSITIVE CONTROL: __session → { uid, isAdmin } (unchanged)", async () => {
     decoded = { uid: "u1", admin: true };
-    expect(await verifySessionCookie(req("/api/auth/session", { __session: FIREBASE_CRED }))).toMatchObject({ uid: "u1" });
+    expect(await verifySessionCookie(req("/api/auth/session", { __session: FIREBASE_CRED, [SESSION_IDENTITY_COOKIE]: "1u1" }))).toMatchObject({ uid: "u1" });
+    // P-1: alone, without the marker, it is refused, whatever else the request carries.
+    await expect(verifySessionCookie(req("/api/auth/session", { __session: FIREBASE_CRED }, "junk"))).rejects.toMatchObject({ code: "session/superseded" });
   });
 });
 

@@ -61,6 +61,7 @@ jest.mock("firebase/auth", () => {
 import * as route from "@/app/api/auth/session/route";
 import { resolveRequestIdentity } from "@/lib/auth/resolveRequestIdentity";
 import { resolveServerComponentIdentity } from "@/lib/auth/resolveServerComponentIdentity";
+import { SESSION_IDENTITY_COOKIE as MARKER, SIGNED_OUT_MARKER, sessionIdentityMarkerFor } from "@/lib/auth/sessionIdentityMarker";
 
 const URL_ = "http://localhost/api/auth/session";
 const cookieHeader = () => [...mockJar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("; ");
@@ -349,13 +350,16 @@ describe("P-1: superseded session operations", () => {
 
   it("10. expired and revoked sessions stay refused, whatever the marker says", async () => {
     const tab = openTab();
-    await tab.emit(user("A"));
-    expect(await servedAs()).toEqual(AS("A"));
-    mockState.revoked.add(mockJar.get("__session")!);
-    expect(await servedAs()).toEqual(AS(null));
-    await tab.emit(user("A"));
-    mockState.expired.add(mockJar.get("__session")!);
-    expect(await servedAs()).toEqual(AS(null));
+    for (const list of [mockState.revoked, mockState.expired]) {
+      await tab.emit(user("A"));
+      expect(await servedAs()).toEqual(AS("A"));
+      list.add(mockJar.get("__session")!);
+      for (const marker of [sessionIdentityMarkerFor("A"), sessionIdentityMarkerFor("B"), SIGNED_OUT_MARKER, undefined]) {
+        if (marker === undefined) mockJar.delete(MARKER);
+        else mockJar.set(MARKER, marker);
+        expect(await servedAs("t#A#1")).toEqual({ ...AS(null), withToken: null });
+      }
+    }
   });
 
   it("11. normal sign-in, refresh, second tab, logout and sign-in again", async () => {
@@ -393,12 +397,190 @@ describe("P-1: superseded session operations", () => {
     expect(jarOwner()).toBeUndefined();
   });
 
-  it("12. A's cookie with B as the user: API calls and server-rendered pages both refuse; a client without the marker is unchanged", async () => {
+  it("12. A's cookie with B as the user: API calls and server-rendered pages both refuse", async () => {
     const tab = openTab();
     await tab.emit(user("B"));
     mockJar.set("__session", "s#A#late");
     expect(await servedAs("t#B#1")).toEqual({ ...AS(null), withToken: null });
-    mockJar.delete("cp_session_identity");
-    expect(await servedAs("t#A#1")).toEqual({ ...AS("A"), withToken: "A" });
+  });
+});
+
+describe("P-1: a session without the marker", () => {
+  it("13. a leftover cookie authorizes nothing alone, whether the marker was never written or was removed", async () => {
+    mockJar.set("__session", "s#A#leftover"); // e.g. a tab on an older client signed out, then its sign-in answer arrived
+    expect(await servedAs()).toEqual(AS(null));
+    mockJar.clear();
+    const tab = openTab();
+    await tab.emit(user("A"));
+    mockJar.delete(MARKER);
+    expect(await servedAs()).toEqual(AS(null));
+  });
+
+  it("14. a tab on an older client, which sends cookie and token, keeps working; the token decides", async () => {
+    mockJar.set("__session", "s#A#1");
+    expect(await servedAs("t#A#1")).toEqual({ ...AS(null), withToken: "A" });
+    expect(await servedAs("t#B#1")).toEqual({ ...AS(null), withToken: null });
+    mockJar.set(MARKER, SIGNED_OUT_MARKER); // a marker that disagrees still outranks the token
+    expect(await servedAs("t#A#1")).toEqual({ ...AS(null), withToken: null });
+  });
+
+  const reload = jest.fn();
+  const at = (pathname: string) => ((global as any).window = { location: { pathname, reload } });
+  beforeEach(() => reload.mockClear());
+
+  it("15. a workspace page opened with a session from before the marker reloads once, then never", async () => {
+    at("/workspace/projects");
+    mockJar.set("__session", "s#A#1");
+    const tab = openTab();
+    expect(await servedAs()).toEqual(AS(null));
+    await tab.emit(user("A"));
+    expect(await servedAs()).toEqual(AS("A"));
+    await tab.emit(user("A"));
+    expect(reload).toHaveBeenCalledTimes(1);
+    await openTab().emit(user("A")); // the reloaded page
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("15b. no reload outside the workspace, without a successful sync, or when the marker cannot be stored", async () => {
+    at("/workspaces-guide");
+    await openTab().emit(user("A"));
+    at("/workspace");
+    mockJar.clear();
+    mockState.outage = true;
+    await openTab().emit(user("A"));
+    mockState.outage = false;
+    mockJar.clear();
+    Object.defineProperty((global as any).document, "cookie", { get: () => "", set: () => undefined });
+    await openTab().emit(user("A"));
+    await openTab().emit(user("A"));
+    expect(sent.filter((x) => x === "POSTA")).toHaveLength(4);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("P-1 with the session timeouts: clean-up is not a sign-out", () => {
+  const realSetTimeout = global.setTimeout;
+  const wait = (ms: number) => new Promise((r) => realSetTimeout(r, ms));
+  /** 60 s becomes 600 ms: two session timeouts pass in about 1.3 s. */
+  beforeEach(() => {
+    (global as any).setTimeout = (f: () => void, ms = 0, ...a: unknown[]) => realSetTimeout(f, ms >= 10_000 ? ms / 100 : ms, ...a);
+  });
+  afterEach(() => {
+    global.setTimeout = realSetTimeout;
+  });
+
+  it("16. a second tab of the same account gives up: the first tab still renews the session", async () => {
+    const one = openTab();
+    const a = user("A");
+    await one.emit(a);
+    const two = openTab();
+    hold = (m) => m === "POST";
+    await two.emit(user("A"));
+    await wait(1500);
+    expect(two.state()).toBe("session_error");
+    expect(jarOwner()).toBeUndefined();
+    hold = () => false;
+    await one.emit(a);
+    expect(one.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it("17. a refresh is refused by the server while a newer token arrives: the newer one is used", async () => {
+    const tab = openTab();
+    const a = user("A");
+    await tab.emit(a);
+    mockState.outage = true;
+    hold = (m) => m === "DELETE";
+    await tab.emit(a);
+    mockState.outage = false;
+    await tab.emit(a);
+    for (const h of held) await h.deliver();
+    expect(tab.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it("18. an unreadable answer while a newer token was absorbed: the newer one is used", async () => {
+    const tab = openTab();
+    let n = 0;
+    const a: User = { uid: "A", getIdToken: async () => `t#A#v${n}` };
+    await tab.emit(a);
+    let broken = true;
+    (global as any).fetch = async (u: string, init: any) => {
+      const res = await browserFetch(u, init);
+      if (init.method !== "POST" || !broken) return res;
+      broken = false;
+      n++;
+      void tab.emit(a);
+      return { ok: true, status: 200, json: async () => Promise.reject(new Error("cut off")) };
+    };
+    n++;
+    await tab.emit(a);
+    await flush();
+    expect(broken).toBe(false);
+    expect(tab.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it.each([
+    ["older one fails late", 0],
+    ["newer one fails first", 1],
+  ])("19. two sign-ins of one account, the %s: the tab settles and nothing hangs", async (_name, failing) => {
+    const tab = openTab();
+    hold = (m) => m === "POST";
+    for (const i of [0, 1]) {
+      mockState.outage = i === failing;
+      await tab.emit(user("A"));
+    }
+    mockState.outage = false;
+    sent = [];
+    await held[failing].deliver();
+    await flush();
+    // Only the newer of the two may clean up: the older one's DELETE could remove the newer one's cookie.
+    expect(sent.filter((x) => x === "DELETE").length > 0).toBe(failing === 1);
+    await held[1 - failing].deliver();
+    await flush();
+    expect(tab.state()).toBe(failing === 0 ? "authenticated" : "signed_out");
+    expect(await servedAs()).toEqual(AS(failing === 0 ? "A" : null));
+  });
+
+  it("20. a tab that slept while another switched to B: its timer neither clears B's cookie nor brings A back", async () => {
+    const one = openTab();
+    await one.emit(user("A"));
+    const two = openTab();
+    let first = true;
+    hold = (m, who) => m === "POST" && who === "A" && first && !(first = false);
+    await two.emit(user("A"));
+    await one.emit(user("B"));
+    sent = [];
+    await wait(1500); // tab two has still not heard of B
+    expect(sent).toEqual([]);
+    expect(await servedAs()).toEqual(AS("B"));
+    expect(two.state()).not.toBe("authenticated");
+    await two.emit(user("B"));
+    expect([one.state(), two.state(), jarOwner()]).toEqual(["authenticated", "authenticated", "B"]);
+  });
+
+  it("20b. the same when the other tab signed out: the follow-up stops, and nobody is signed in", async () => {
+    const one = openTab();
+    await one.emit(user("A"));
+    const two = openTab();
+    hold = (m) => m === "POST";
+    await two.emit(user("A"));
+    await one.clear();
+    sent = [];
+    await wait(1500);
+    expect(sent).toEqual([]);
+    expect(await servedAs()).toEqual(AS(null));
+  });
+
+  it("21. switching to B while the clean-up of A's cookie gets no answer: A is refused meanwhile", async () => {
+    const tab = openTab();
+    await tab.emit(user("A"));
+    hold = (m) => m === "DELETE";
+    await tab.emit(user("B"));
+    expect(jarOwner()).toBe("A");
+    expect(await servedAs()).toEqual(AS(null));
+    await wait(200); // the clear gives up, the sync goes on
+    expect(await servedAs()).toEqual(AS("B"));
   });
 });

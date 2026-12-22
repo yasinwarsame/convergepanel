@@ -97,9 +97,9 @@ function classifyVerificationError(err: unknown, kind: "cookie" | "bearer"): Req
  * function's own return) diverge from what every existing caller already
  * mocks `verifySessionCookie` to represent.
  */
-async function checkCookie(request: NextRequest): Promise<CredentialCheck> {
+async function checkCookie(request: NextRequest, bearerPresent: boolean): Promise<CredentialCheck> {
   try {
-    const auth = await verifySessionCookie(request);
+    const auth = await verifySessionCookie(request, bearerPresent);
     if (auth) return { present: true, ok: true, uid: auth.uid };
     return { present: false };
   } catch (err) {
@@ -148,7 +148,8 @@ async function checkBearer(request: NextRequest): Promise<CredentialCheck> {
  * to silently discard.
  */
 export async function resolveRequestIdentity(request: NextRequest): Promise<RequestIdentityResult> {
-  const cookie = await checkCookie(request);
+  // P-1: with a bearer present, the table below accepts nothing unless it verifies for the cookie's account.
+  const cookie = await checkCookie(request, extractBearerToken(request).present);
   const bearer = await checkBearer(request);
 
   if (!cookie.present && !bearer.present) {

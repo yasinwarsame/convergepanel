@@ -136,9 +136,12 @@ function isValidSessionBody(body: unknown): body is { authenticated: true; uid: 
  *
  * On ANY failure — non-2xx, malformed body, or (critically)
  * a server-returned uid that does not match `user.uid` — this function
- * calls `clearServerSession()` itself before returning failure, so a
+ * clears the cookie itself before returning failure, so a
  * caller can never accidentally leave a mismatched or half-established
  * cookie in place just by forgetting to handle the failure branch.
+ *
+ * The one exception is a newer sync of the same account still under way: its
+ * own answer replaces or clears the cookie, and a clear could remove it.
  *
  * `superseded` is not a failure: a newer sign-in or sign-out owns the session,
  * so nothing is cleared and the caller must leave all state alone.
@@ -201,7 +204,9 @@ async function runSync(user: MinimalAuthUser, options: SessionSyncOptions, contr
   };
   const failClosed = async (reason: "server_error" | "invalid_response" | "uid_mismatch"): Promise<SessionSyncOutcome> => {
     const newerTokenNext = (await options.beforeFailClosed?.(reason)) ?? false;
-    if (!(newerTokenNext && reason === "server_error")) await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
+    const open = [...pendingSyncs.keys()];
+    const newerSyncOpen = open.indexOf(controller) < open.length - 1; // a Map keeps the order of starting
+    if (!newerSyncOpen && !(newerTokenNext && reason === "server_error")) await clearSessionCookie(SESSION_CLEAR_TIMEOUT_MS);
     return { ok: false, reason };
   };
 
@@ -214,7 +219,8 @@ async function runSync(user: MinimalAuthUser, options: SessionSyncOptions, contr
       ({ res, body } = await attempt(true));
     }
   } catch (err) {
-    if (isSuperseded() && !(err instanceof SyncTimeoutError)) return supersededOutcome(options);
+    // Our own timeout aborts the controller too, but another account's claim still outranks it.
+    if (err instanceof SyncTimeoutError ? isClaimedByAnotherIdentity(user.uid) : isSuperseded()) return supersededOutcome(options);
     if (err instanceof SyncTimeoutError) {
       logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "timeout", operationGeneration: options.generation });
       return { ok: false, reason: "timeout" };
@@ -250,22 +256,31 @@ async function runSync(user: MinimalAuthUser, options: SessionSyncOptions, contr
 }
 
 /**
- * Clears the server `__session` cookie. Idempotent — a cookie that is
+ * Signs the browser out: clears the server `__session` cookie. Idempotent — a cookie that is
  * already absent still resolves as success (the DELETE route always
  * returns 2xx). Awaited by every caller (Step 6.7's core requirement):
- * logout, account switching, and every fail-closed path in
- * `establishServerSession` above.
+ * logout and account switching. Clean-up that is not a sign-out uses
+ * `clearSessionCookie`.
  *
  * P-1: the browser is marked signed out, and a pending sync is cancelled,
  * before the DELETE is sent, so a late answer cannot bring the session back.
+ */
+export async function clearServerSession(timeoutMs?: number): Promise<boolean> {
+  markSessionSignedOut();
+  cancelPendingSessionSync();
+  return clearSessionCookie(timeoutMs);
+}
+
+/**
+ * Removes the cookie and nothing else, for a cookie that cannot be trusted while
+ * the account stays signed in. Recording a sign-out here would make every open
+ * tab of that account refuse to renew its session.
  *
  * With `timeoutMs`, an unanswered DELETE is aborted and reported as not
  * cleared. The abort matters: a late answer could otherwise remove the cookie
  * a newer sync has set meanwhile.
  */
-export async function clearServerSession(timeoutMs?: number): Promise<boolean> {
-  markSessionSignedOut();
-  cancelPendingSessionSync();
+export async function clearSessionCookie(timeoutMs?: number): Promise<boolean> {
   const controller = new AbortController();
   pendingClears.add(controller);
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);

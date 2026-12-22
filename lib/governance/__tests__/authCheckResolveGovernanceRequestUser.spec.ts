@@ -23,6 +23,7 @@ import {
   authState,
   installPrivilegedHarness,
   mintCredential,
+  withIdentityMarker,
 } from "@/lib/admin/__tests__/privilegedRouteHarness";
 import { resolveGovernanceRequestUser } from "@/lib/governance/authCheck";
 
@@ -42,7 +43,7 @@ function record(uid: string, over: Record<string, unknown> = {}) {
 }
 function req(opts: { cookie?: string; bearer?: string; authorization?: string } = {}): NextRequest {
   const headers: Record<string, string> = {};
-  if (opts.cookie !== undefined) headers.cookie = `__session=${opts.cookie}`;
+  if (opts.cookie !== undefined) headers.cookie = withIdentityMarker(opts.cookie);
   if (opts.authorization !== undefined) headers.authorization = opts.authorization;
   else if (opts.bearer !== undefined) headers.authorization = `Bearer ${opts.bearer}`;
   return new NextRequest("http://localhost/api/governance/audit", { headers });

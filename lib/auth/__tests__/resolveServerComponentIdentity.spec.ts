@@ -11,7 +11,7 @@ let markerValue: string | undefined;
 jest.mock("next/headers", () => ({
   cookies: () => ({
     get: (name: string) => {
-      const value = name === "__session" ? cookieValue : name === "cp_session_identity" ? markerValue : undefined;
+      const value = name === "__session" ? cookieValue : name === "__Host-cp_session_identity" ? markerValue : undefined;
       return value !== undefined ? { value } : undefined;
     },
   }),

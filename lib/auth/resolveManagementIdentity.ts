@@ -59,7 +59,7 @@ export interface ManagementAuthPort {
   getUser(uid: string): Promise<unknown>;
 }
 
-/** What the caller passes: a NextRequest satisfies it. Only `__session`, `cp_session_identity` and `authorization` are read. */
+/** What the caller passes: a NextRequest satisfies it. Only `__session`, the identity marker and `authorization` are read. */
 export interface ManagementRequestLike {
   readonly headers: { get(name: string): string | null };
   readonly cookies: { get(name: string): { value: string } | undefined };
@@ -167,12 +167,12 @@ function decodedUid(decoded: unknown): string | null {
   return typeof uid === "string" && uid.length > 0 && uid.length <= 128 ? uid : null;
 }
 
-async function checkCookie(value: string | undefined, identityMarker: string | undefined, port: ManagementAuthPort): Promise<Check> {
+async function checkCookie(value: string | undefined, identityMarker: string | undefined, bearerPresent: boolean, port: ManagementAuthPort): Promise<Check> {
   if (value === undefined || value === "") return { present: false };
   try {
     const decoded = await port.verifySessionCookie(value, true);
     const uid = decodedUid(decoded);
-    if (!uid || isSessionSuperseded(identityMarker, uid)) return { present: true, ok: false, reason: "invalid_session_cookie" };
+    if (!uid || isSessionSuperseded(identityMarker, uid, bearerPresent)) return { present: true, ok: false, reason: "invalid_session_cookie" };
     return { present: true, ok: true, uid, authTime: decoded.auth_time };
   } catch (err) {
     return { present: true, ok: false, reason: classify(err, "cookie") };
@@ -216,7 +216,8 @@ export async function resolveManagementIdentity(
     if (API_KEY_BEARER.test(authorization ?? "") || API_KEY_VALUE.test(cookieValue ?? "")) return fail("api_key_not_accepted");
 
     // (2) Strict dual-credential table (resolveRequestIdentity parity). Both checks always run.
-    const cookie = await checkCookie(cookieValue, request.cookies.get(SESSION_IDENTITY_COOKIE)?.value, port);
+    const bearerPresent = authorization !== null && authorization.trim() !== "";
+    const cookie = await checkCookie(cookieValue, request.cookies.get(SESSION_IDENTITY_COOKIE)?.value, bearerPresent, port);
     const bearer = await checkBearer(authorization, port);
     if (!cookie.present && !bearer.present) return fail("missing_credentials");
     if (cookie.present && !cookie.ok) return fail(cookie.reason);

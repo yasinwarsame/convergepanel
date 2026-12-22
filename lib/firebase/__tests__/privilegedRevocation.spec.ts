@@ -69,6 +69,7 @@ jest.mock("@/lib/firebase/admin", () => ({
 jest.mock("@/lib/auth/resolveRequestIdentity", () => ({ resolveRequestIdentity: jest.fn() }));
 
 import { NextRequest } from "next/server";
+import { SESSION_IDENTITY_COOKIE } from "@/lib/auth/sessionIdentityMarker";
 import {
   requireAdminPortalAccess,
   verifySessionCookieValue,
@@ -79,7 +80,7 @@ const revoked = () => Object.assign(new Error("session cookie revoked"), { code:
 const disabled = () => Object.assign(new Error("user disabled"), { code: "auth/user-disabled" });
 
 const cookieReq = (url: string) =>
-  new NextRequest(url, { headers: { cookie: "__session=c" } });
+  new NextRequest(url, { headers: { cookie: `__session=c; ${SESSION_IDENTITY_COOKIE}=1u` } });
 
 beforeEach(() => {
   process.env.ADMIN_EMAILS = PORTAL;
@@ -95,7 +96,7 @@ beforeEach(() => {
 /** The two sites that must ask Firebase to check revocation. */
 describe("session-cookie verification asks Firebase to check revocation", () => {
   it("verifySessionCookieValue passes checkRevoked = true", async () => {
-    await verifySessionCookieValue("c");
+    await verifySessionCookieValue("c", "1u");
     expect(verifySessionCookie).toHaveBeenCalledWith("c", true);
   });
 
@@ -108,7 +109,7 @@ describe("session-cookie verification asks Firebase to check revocation", () => 
   it("EVERY verifySessionCookie call in a privileged path sets the flag", async () => {
     tokenError = new Error("not an id token");
     await requireAdminPortalAccess(cookieReq("http://localhost/api/admin/runs"));
-    await verifySessionCookieValue("c");
+    await verifySessionCookieValue("c", "1u");
     expect(verifySessionCookie).toHaveBeenCalled();
     for (const call of verifySessionCookie.mock.calls) {
       expect(call[1]).toBe(true);
@@ -135,7 +136,7 @@ describe("a revoked session and a disabled user are denied", () => {
 
   it("revoked cookie -> verifySessionCookieValue rejects rather than returning an identity", async () => {
     cookieError = revoked();
-    await expect(verifySessionCookieValue("c")).rejects.toThrow(/revoked/i);
+    await expect(verifySessionCookieValue("c", "1u")).rejects.toThrow(/revoked/i);
   });
 
   it("an ordinary valid privileged identity still works over the cookie", async () => {

@@ -106,13 +106,15 @@ export async function verifyAdminToken(
  * unchanged callers.
  *
  * @param sessionCookie - the raw `__session` cookie value, or undefined if absent
- * @param identityMarker - the `cp_session_identity` value, or undefined if absent. Required, so that no caller can forget it.
+ * @param identityMarker - the session identity marker, or undefined if absent. Required, so that no caller can forget it.
+ * @param idTokenAlsoRequired - see `isSessionSuperseded`
  * @returns User ID and admin status, or null if the cookie is absent
  * @throws Error if adminAuth is not initialized or if verification fails with a non-recoverable error
  */
 export async function verifySessionCookieValue(
   sessionCookie: string | undefined,
-  identityMarker: string | undefined
+  identityMarker: string | undefined,
+  idTokenAlsoRequired = false
 ): Promise<{ uid: string; isAdmin: boolean } | null> {
   if (!sessionCookie) {
     return null;
@@ -129,7 +131,7 @@ export async function verifySessionCookieValue(
     // This will throw if the cookie is invalid, expired, or from a different project
     const decodedClaims = await adminAuth.verifySessionCookie(sessionCookie, true);
     // P-1: a genuine cookie of an account this browser has since left.
-    if (isSessionSuperseded(identityMarker, decodedClaims.uid)) throw new SessionSupersededError();
+    if (isSessionSuperseded(identityMarker, decodedClaims.uid, idTokenAlsoRequired)) throw new SessionSupersededError();
 
     return {
       uid: decodedClaims.uid,
@@ -164,10 +166,11 @@ export async function verifySessionCookieValue(
  * @throws Error if adminAuth is not initialized or if verification fails with a non-recoverable error
  */
 export async function verifySessionCookie(
-  request: NextRequest
+  request: NextRequest,
+  idTokenAlsoRequired = false
 ): Promise<{ uid: string; isAdmin: boolean } | null> {
   const sessionCookie = request.cookies.get("__session")?.value;
-  return verifySessionCookieValue(sessionCookie, request.cookies.get(SESSION_IDENTITY_COOKIE)?.value);
+  return verifySessionCookieValue(sessionCookie, request.cookies.get(SESSION_IDENTITY_COOKIE)?.value, idTokenAlsoRequired);
 }
 
 /**
@@ -262,11 +265,11 @@ export async function requireAdminPortalAccess(
   const bearer = authHeader?.replace(/^Bearer\s+/i, "")?.trim();
   const raw = bearer || request.cookies.get("__session")?.value;
   if (!raw) return null;
-  // P-1: consulted only when the cookie is the credential in use.
-  const identityMarker = bearer ? undefined : request.cookies.get(SESSION_IDENTITY_COOKIE)?.value;
+  const identityMarker = request.cookies.get(SESSION_IDENTITY_COOKIE)?.value;
 
   const allow = async (decoded: DecodedIdToken): Promise<{ uid: string; email: string } | null> => {
-    if (isSessionSuperseded(identityMarker, decoded.uid)) return null;
+    // P-1: consulted only when the cookie is the credential in use.
+    if (!bearer && isSessionSuperseded(identityMarker, decoded.uid)) return null;
     // (1) Server-issued custom claim — independently sufficient, as before. The
     // returned email is descriptive only; it is not what granted access, so
     // falling back to the record for a display value cannot widen authority.

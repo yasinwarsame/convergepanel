@@ -19,8 +19,11 @@ function readMarker(): string | undefined {
 
 function writeMarker(value: string): void {
   if (typeof document === "undefined") return;
-  const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  document.cookie = `${SESSION_IDENTITY_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${MARKER_MAX_AGE_SECONDS}; SameSite=Lax${secure}`;
+  document.cookie = `${SESSION_IDENTITY_COOKIE}=${encodeURIComponent(value)}; Path=/; Max-Age=${MARKER_MAX_AGE_SECONDS}; SameSite=Lax; Secure`;
+}
+
+export function hasSessionIdentityMarker(): boolean {
+  return readMarker() !== undefined;
 }
 
 export function claimSessionIdentity(uid: string): void {
