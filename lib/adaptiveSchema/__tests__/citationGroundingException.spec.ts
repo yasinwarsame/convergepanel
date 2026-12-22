@@ -79,5 +79,6 @@ describe("INC-3 frozen-file exception: reportSummary.ts", () => {
     expect(await render(current)).toBe(before);
     // Non-vacuity: the substitution reaches every surface.
     expect(await render({ ...current, deriveSourceGrounding: () => "unscored" })).not.toBe(before);
-  });
+    // Loads the renderer graph three times: an explicit limit, so a loaded machine does not hit the 5 s default.
+  }, 60_000);
 });
