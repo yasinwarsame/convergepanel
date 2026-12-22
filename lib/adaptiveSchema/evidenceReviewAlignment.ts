@@ -20,10 +20,11 @@
 
 import "server-only";
 import { ModelId } from "@/lib/types";
-import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewListField, EvidenceReviewResult } from "./types";
+import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewResult } from "./types";
 import { dedupeTextList, textsAreNearDuplicates, UnionFind } from "./textSimilarity";
 import { aggregateAttributedList } from "./evidenceReviewListAttribution";
 import { EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED } from "./evidenceReviewListAttributionRollout";
+import type { EvidenceReviewListField } from "./types";
 
 /** Short quality-dimension labels — same tight bar causalAlignment.ts uses for factor labels, to avoid merging distinct dimensions that merely share common vocabulary (e.g. "Sample size" and "Sample selection bias" must stay separate). */
 const DIMENSION_DEDUP_THRESHOLDS = { levenshteinMaxRatio: 0.25, tokenOverlapMin: 0.7 };
