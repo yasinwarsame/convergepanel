@@ -746,19 +746,25 @@ export interface ListItemTextRef {
   itemIndex: number;
 }
 
-/** Quality INC-5 — one shown list item with the distinct models that raised it or a near-duplicate wording of it. */
+/**
+ * Quality INC-5 — one list item and the models that wrote it. `modelIds` names only models that wrote exactly this text
+ * (after trimming). `similarWordingModelIds` names the other models whose DIFFERENT wording was grouped with it by text
+ * similarity. It does not say they agree: similar wording can carry another number or the opposite meaning. What each of
+ * them wrote is in `omittedListItems`. Absent when there are none.
+ */
 export interface AttributedListItem {
   text: string;
   modelIds: ModelId[];
+  similarWordingModelIds?: ModelId[];
   textRef: ListItemTextRef;
 }
 
 /**
- * Quality INC-5 — one list item not shown. "display_cap": a distinct finding beyond the visible list's length, kept in
- * full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped under
- * `duplicateOf`; `modelIds` names only the models that wrote this wording. "per_model_cap": an item beyond the schema's
- * limit on that one model's own list, so it never entered ranking or the shown lists; `duplicateOf` is set when a
- * recorded finding already says it, and absent when it is a further distinct finding.
+ * Quality INC-5 — one list item not shown. "display_cap": the representative of a group beyond the visible list's
+ * length, kept in full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped
+ * under `duplicateOf` by text similarity, which does not establish the same meaning. "per_model_cap": an item beyond the schema's
+ * limit on that one model's own list, so it never entered ranking or the shown lists; `duplicateOf` is set when
+ * its text equals or resembles a recorded item, and absent otherwise.
  */
 export type OmittedListItem = AttributedListItem & {
   /** Set only when `text` was shortened for storage: the original length in characters. */
@@ -790,7 +796,7 @@ export interface EvidenceReviewResult {
   strengths: string[];
   applicabilityCaveats: string[];
   recommendedChecks: string[];
-  /** Quality INC-5 — which models raised each shown list item, in the same order as the four lists above. Absent on records made before INC-5 or with its flag off: attribution was not recorded, which never means "no model". */
+  /** Quality INC-5 — which models wrote each shown list item, in the same order as the four lists above. Absent on records made before INC-5 or with its flag off: attribution was not recorded, which never means "no model". */
   listAttribution?: Record<EvidenceReviewListField, AttributedListItem[]>;
   /** Quality INC-5 — every list item a model wrote that the four lists above do not show verbatim. Present (possibly empty) whenever `listAttribution` is. */
   omittedListItems?: OmittedListItem[];

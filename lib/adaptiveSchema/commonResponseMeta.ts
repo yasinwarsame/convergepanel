@@ -195,8 +195,8 @@ export function getAdaptiveHumanReviewSignals(
 
 // ─── Limitation adapters ─────────────────────────────────────────────────
 
-/** True when an omitted item only restates a finding that is already counted. */
-const isRestatement = (item: OmittedListItem) => "duplicateOf" in item && item.duplicateOf !== undefined;
+/** True when an omitted item was grouped under another recorded item, so it is not a group of its own. */
+const isGrouped = (item: OmittedListItem) => "duplicateOf" in item && item.duplicateOf !== undefined;
 
 const EVIDENCE_REVIEW_LIST_NAMES: [EvidenceReviewListField, string][] = [
   ["redFlags", "red flags"],
@@ -263,24 +263,36 @@ export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, resu
     }
     case "evidence_review": {
       const r = result as EvidenceReviewResult;
-      // Quality INC-5: distinct findings beyond a visible list's length are counted and disclosed, never silently left
-      // out. Records without `omittedListItems` (earlier records, or the flag off) read exactly as before.
-      const notListed = (field: EvidenceReviewListField) =>
-        (r.omittedListItems ?? []).filter((item) => !isRestatement(item) && item.textRef.field === field).length;
+      // Quality INC-5: items the lists do not show are counted and disclosed, never silently left out. Similar wordings are
+      // grouped, and one group can hold different findings, so a group count is never given as the number of findings.
+      // Records without `omittedListItems` (earlier records, or the flag off) read exactly as before.
+      const omitted = (field: EvidenceReviewListField) => (r.omittedListItems ?? []).filter((item) => item.textRef.field === field);
       const unrecorded = (field: EvidenceReviewListField) =>
         (r.unrecordedListItems ?? []).filter((u) => u.field === field).reduce((n, u) => n + u.count, 0);
-      const redFlagCount = r.redFlags.length + notListed("redFlags");
-      if (redFlagCount > 0) {
-        limitations.push(`${unrecorded("redFlags") > 0 ? "At least " : ""}${redFlagCount} credibility red flag${redFlagCount === 1 ? "" : "s"} ${redFlagCount === 1 ? "was" : "were"} identified.`);
+      const groups = (field: EvidenceReviewListField) => r[field].length + omitted(field).filter((item) => !isGrouped(item)).length;
+      // Different texts beyond the shown ones; the same text from another model is not a further item.
+      const unlisted = (field: EvidenceReviewListField) => {
+        const shown = new Set(r[field]);
+        return new Set(omitted(field).flatMap((item) => (shown.has(item.text) ? [] : [item.text]))).size;
+      };
+      const groupCount = groups("redFlags");
+      const wordingCount = r.redFlags.length + unlisted("redFlags");
+      // Shortened texts can look equal when the originals were not, so they also make the count a minimum.
+      const isMinimum = unrecorded("redFlags") > 0 || omitted("redFlags").some((item) => item.originalLength !== undefined);
+      if (wordingCount > groupCount) {
+        limitations.push(
+          `${isMinimum ? "At least " : ""}${wordingCount} differently worded credibility red flags were identified, in ${isMinimum ? "at least " : ""}${groupCount} group${groupCount === 1 ? "" : "s"} of similar wording.`
+        );
+      } else if (groupCount > 0) {
+        limitations.push(`${isMinimum ? "At least " : ""}${groupCount} credibility red flag${groupCount === 1 ? "" : "s"} ${groupCount === 1 ? "was" : "were"} identified.`);
       }
-      const unlisted = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (notListed(field) > 0 ? [`${name}: ${notListed(field)}`] : []));
-      if (unlisted.length > 0) {
-        limitations.push(`Further findings are recorded with the models that raised them but are not listed in this report (${unlisted.join(", ")}).`);
+      const notShown = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (unlisted(field) > 0 ? [`${name}: ${unlisted(field)}`] : []));
+      if (notShown.length > 0) {
+        limitations.push(`Further items are recorded with the models that wrote them but are not listed in this report (${notShown.join(", ")}).`);
       }
-      // Grouping is by wording, so a merged item can carry detail its representative lacks: say that merging happened.
-      const merged = (r.omittedListItems ?? []).filter(isRestatement).length;
-      if (merged > 0) {
-        limitations.push(`${merged} similar wording${merged === 1 ? " was" : "s were"} merged into other findings; each is recorded with the models that wrote it.`);
+      const grouped = EVIDENCE_REVIEW_LIST_NAMES.reduce((n, [field]) => n + r[field].length + unlisted(field) - groups(field), 0);
+      if (grouped > 0) {
+        limitations.push(`${grouped} of these ${grouped === 1 ? "was" : "were"} grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.`);
       }
       const tooMany = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (unrecorded(field) > 0 ? [`${name}: ${unrecorded(field)}`] : []));
       if (tooMany.length > 0) {

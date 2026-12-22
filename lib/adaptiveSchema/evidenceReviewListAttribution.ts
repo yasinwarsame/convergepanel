@@ -4,10 +4,12 @@
  *
  * The earlier path (dedupeTextList) pools the lists with no model attribution, ranks by variant count and cuts at the
  * cap, so a finding raised by one model can vanish with no trace. Here nothing a model wrote is lost: every non-blank
- * item is either shown, with the models that raised it, or recorded in `omittedListItems` with its text, models and
+ * item is either shown, with the models that wrote that text, or recorded in `omittedListItems` with its text, models and
  * reason. The cap is a DISPLAY limit only ("display_cap"); it never decides what the analysis keeps.
  *
- * Grouping uses the same near-duplicate rule and thresholds as before (semantic grouping and a numbers/entities veto
+ * Grouping is by similar wording, not by meaning, so one group can hold different or even opposite statements. A model is
+ * therefore never credited with a text it did not write (`similarWordingModelIds` lists the group's other models).
+ * It uses the same near-duplicate rule and thresholds as before (semantic grouping and a numbers/entities veto
  * are INC-9). This module only consumes textSimilarity.ts's primitives, so the shared list helpers and their other
  * consumers are untouched.
  */
@@ -37,7 +39,7 @@ function namesNumberOrIdentifier(text: string): boolean {
 const distinctModels = (items: RawItem[]): ModelId[] => Array.from(new Set(items.map((i) => i.modelId)));
 
 /**
- * Aggregates one list field. Rank: distinct models (a model repeating itself adds nothing), then the materiality
+ * Aggregates one list field. Rank: distinct models in the group (a model repeating itself adds nothing; as grouping is by wording, this is not a count of agreeing models), then the materiality
  * marker, then first-seen order. Deterministic, never throws. Blank strings carry no finding and are ignored.
  */
 export function aggregateAttributedList(
@@ -65,17 +67,24 @@ export function aggregateAttributedList(
   const groups = Array.from(byRoot.values()).map((members, firstSeen) => ({
     members,
     firstSeen,
-    modelIds: distinctModels(members),
+    groupModelIds: distinctModels(members),
     marked: members.some((m) => namesNumberOrIdentifier(m.text)),
     // The longest wording represents the group, as in mergeAndRankTextItems.
     representative: members.reduce((longest, m) => (m.text.length > longest.text.length ? m : longest)),
   }));
-  groups.sort((a, b) => b.modelIds.length - a.modelIds.length || Number(b.marked) - Number(a.marked) || a.firstSeen - b.firstSeen);
+  groups.sort((a, b) => b.groupModelIds.length - a.groupModelIds.length || Number(b.marked) - Number(a.marked) || a.firstSeen - b.firstSeen);
 
   const visible: AttributedListItem[] = [];
   const omitted: OmittedListItem[] = [];
-  groups.forEach(({ members, modelIds, representative }, rank) => {
-    const shown = { text: representative.text, modelIds, textRef: representative.ref };
+  groups.forEach(({ members, groupModelIds, representative }, rank) => {
+    const modelIds = distinctModels(members.filter((m) => m.text === representative.text));
+    const similarWordingModelIds = groupModelIds.filter((id) => !modelIds.includes(id));
+    const shown: AttributedListItem = {
+      text: representative.text,
+      modelIds,
+      ...(similarWordingModelIds.length > 0 ? { similarWordingModelIds } : {}),
+      textRef: representative.ref,
+    };
     if (rank < opts.cap) visible.push(shown);
     else omitted.push({ ...shown, reason: "display_cap" });
 
@@ -102,7 +111,7 @@ type AggregatedLists = Record<EvidenceReviewListField, { visible: AttributedList
 
 /**
  * Records the list items the validator cut from each model's own list. They come after the aggregated lists and change
- * nothing in them. An item that a finding already says points to it; otherwise it is a further distinct finding.
+ * nothing in them. An item whose text equals or resembles a recorded one points to it (`duplicateOf`).
  */
 export function recordCutItems(
   perModel: { modelId: ModelId; fields: Partial<Record<EvidenceReviewListField, string[]>> & { cutItems?: Partial<Record<EvidenceReviewListField, string[]>> } }[],

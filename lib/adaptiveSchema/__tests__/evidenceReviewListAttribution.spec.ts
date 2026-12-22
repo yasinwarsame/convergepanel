@@ -143,6 +143,14 @@ describe("no silent omission", () => {
         expect(modelIds).toContain(textRef.modelId);
         expect(new Set(modelIds).size).toBe(modelIds.length);
       }
+      // On every record, shown or not, modelIds is exactly the models that wrote that text; the others are kept apart.
+      for (const i of all) {
+        const wrote = (p: Panel[number]) => p.fields[i.textRef.field].some((t) => t.trim() === i.text);
+        expect(i.modelIds).toEqual(input.filter(wrote).map((p) => p.modelId));
+        const others = new Set(r.omittedListItems!.flatMap((o) => (o.reason === "near_duplicate" && JSON.stringify(o.duplicateOf) === JSON.stringify(i.textRef) ? o.modelIds : [])));
+        expect(i.similarWordingModelIds ?? []).toEqual(MODELS.filter((m) => others.has(m) && !i.modelIds.includes(m)));
+        expect(i.similarWordingModelIds).not.toEqual([]);
+      }
       // A near-duplicate wording names exactly the models that wrote that wording.
       for (const o of r.omittedListItems!) {
         if (o.reason === "display_cap") capped++;
@@ -163,7 +171,12 @@ describe("SC-01.3 — merging and ranking", () => {
   it("near-duplicates still merge; the other wording stays recorded under its own model", () => {
     const r = on.build(panel([{ redFlags: ["No control group was used"] }, { redFlags: ["There was no control group"] }]));
     expect(r.redFlags).toEqual(["There was no control group"]);
-    expect(r.listAttribution!.redFlags[0].modelIds).toEqual(["chatgpt", "claude"]);
+    expect(r.listAttribution!.redFlags[0]).toEqual({
+      text: "There was no control group",
+      modelIds: ["claude"],
+      similarWordingModelIds: ["chatgpt"],
+      textRef: { field: "redFlags", modelId: "claude", itemIndex: 0 },
+    });
     expect(r.omittedListItems).toEqual([
       {
         text: "No control group was used",
@@ -192,23 +205,75 @@ describe("SC-01.3 — merging and ranking", () => {
   });
 });
 
+describe("a model is never credited with a text it did not write (review R1, F1)", () => {
+  const shownFor = (a: string, b: string) => on.build(panel([{ redFlags: [a] }, { redFlags: [b] }]), 2);
+
+  it.each([
+    ["the opposite statement", "Conflict of interest was disclosed by the authors", "Conflict of interest was not disclosed by the authors"],
+    ["another number", "Sample size of 120 patients is too small", "Sample size of 1200 patients is too small"],
+  ])("%s: the shown text names its writer only, and the other text is recorded under its own writer", (_name, a, b) => {
+    const r = shownFor(a, b);
+    // Grouping itself is unchanged until INC-9: one text is shown for both.
+    expect(r.redFlags).toEqual([b]);
+    expect(r.listAttribution!.redFlags).toEqual([{ text: b, modelIds: ["claude"], similarWordingModelIds: ["chatgpt"], textRef: { field: "redFlags", modelId: "claude", itemIndex: 0 } }]);
+    expect(r.omittedListItems).toEqual([
+      { text: a, modelIds: ["chatgpt"], textRef: { field: "redFlags", modelId: "chatgpt", itemIndex: 0 }, reason: "near_duplicate", duplicateOf: { field: "redFlags", modelId: "claude", itemIndex: 0 } },
+    ]);
+    expect(getAdaptiveLimitations("evidence_review", r)[0]).toBe("2 differently worded credibility red flags were identified, in 1 group of similar wording.");
+  });
+
+  it("five findings from one model that differ only by id are not reported as one red flag", () => {
+    const flags = ["TEST-11", "TEST-26", "TEST-31", "TEST-42", "TEST-55"].map((id) => `${id} lacks owner`);
+    const r = on.build(panel([{ redFlags: flags }]), 1);
+    expect(r.redFlags).toEqual([flags[0]]);
+    expect(r.listAttribution!.redFlags[0]).toEqual({ text: flags[0], modelIds: ["chatgpt"], textRef: { field: "redFlags", modelId: "chatgpt", itemIndex: 0 } });
+    expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
+      "5 differently worded credibility red flags were identified, in 1 group of similar wording.",
+      "Further items are recorded with the models that wrote them but are not listed in this report (red flags: 4).",
+      "4 of these were grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.",
+    ]);
+  });
+
+  it("the same rule holds for a group beyond the display limit", () => {
+    const filler = Array.from({ length: 5 }, (_, i) => distinctText(i));
+    const both = (extra: string) => ({ redFlags: [...filler, extra] });
+    const r = on.build(panel([both("Conflict of interest was disclosed by the authors"), both("Conflict of interest was not disclosed by the authors")]), 2);
+    expect(r.omittedListItems!.find((i) => i.reason === "display_cap")).toEqual({
+      text: "Conflict of interest was not disclosed by the authors",
+      modelIds: ["claude"],
+      similarWordingModelIds: ["chatgpt"],
+      textRef: { field: "redFlags", modelId: "claude", itemIndex: 5 },
+      reason: "display_cap",
+    });
+  });
+
+  it("a model that wrote both wordings is a writer, not also a similar-wording model", () => {
+    const r = on.build(panel([{ redFlags: ["No control group was used", "There was no control group"] }, { redFlags: ["There was no control group"] }]), 2);
+    expect(r.listAttribution!.redFlags[0].modelIds).toEqual(["chatgpt", "claude"]);
+    expect("similarWordingModelIds" in r.listAttribution!.redFlags[0]).toBe(false);
+  });
+});
+
+const GROUPED_ONE = "1 of these was grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.";
+
 describe("the omission is disclosed, not only stored", () => {
   it("the report limitations count every distinct red flag and say which lists are shortened", () => {
     const r = on.build(fEr1(), 5);
     const hidden = r.omittedListItems!.filter((i) => i.reason === "display_cap").length;
     expect(hidden).toBeGreaterThan(0);
     expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
-      `${5 + hidden} credibility red flags were identified.`,
-      `Further findings are recorded with the models that raised them but are not listed in this report (red flags: ${hidden}).`,
-      "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
+      `${6 + hidden} differently worded credibility red flags were identified, in ${5 + hidden} groups of similar wording.`,
+      `Further items are recorded with the models that wrote them but are not listed in this report (red flags: ${1 + hidden}).`,
+      GROUPED_ONE,
     ]);
   });
 
-  it("a merged wording is disclosed as merged, not counted as a further finding", () => {
+  it("a grouped wording is disclosed as grouped, and the group count is not given as the number of findings", () => {
     const r = on.build(panel([{ redFlags: ["No control group was used"] }, { redFlags: ["There was no control group"] }]));
     expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
-      "1 credibility red flag was identified.",
-      "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
+      "2 differently worded credibility red flags were identified, in 1 group of similar wording.",
+      "Further items are recorded with the models that wrote them but are not listed in this report (red flags: 1).",
+      GROUPED_ONE,
     ]);
   });
 
@@ -249,7 +314,7 @@ describe("items beyond one model's own list limit (per_model_cap)", () => {
     for (const f of LIST_FIELDS) expect(r.omittedListItems!.filter((i) => i.reason === "per_model_cap" && i.textRef.field === f)).toHaveLength(10);
   });
 
-  it("they are counted and disclosed like display_cap items; a restatement is not counted twice", async () => {
+  it("they are counted and disclosed like display_cap items; the same text again is not a further item", async () => {
     const input = panel([{ redFlags: seven }, { redFlags: [distinctText(7), distinctText(8), distinctText(9), distinctText(10), distinctText(11), seven[0]] }]);
     const output = await run(input);
     const r = output.evidenceReview!;
@@ -263,10 +328,27 @@ describe("items beyond one model's own list limit (per_model_cap)", () => {
     expect((output.persistedOutput as any).meta.limitations).toEqual(
       expect.arrayContaining([
         "12 credibility red flags were identified.",
-        "Further findings are recorded with the models that raised them but are not listed in this report (red flags: 7).",
-        "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
+        "Further items are recorded with the models that wrote them but are not listed in this report (red flags: 7).",
       ])
     );
+    expect((output.persistedOutput as any).meta.limitations.join()).not.toContain("grouped with");
+  });
+
+  it("a cut item similar to a shown one is credited to its own model only and disclosed as grouped", async () => {
+    const [a, b] = ["Conflict of interest was not disclosed by the authors", "Conflict of interest was disclosed by the authors"];
+    const output = await run(panel([{ redFlags: [a] }, { redFlags: [...[1, 2, 3, 4, 5].map(distinctText), b] }]));
+    const r = output.evidenceReview!;
+    expect([...r.listAttribution!.redFlags, ...r.omittedListItems!].find((i) => i.text === a)!.modelIds).toEqual(["chatgpt"]);
+    expect(r.omittedListItems!.find((i) => i.text === b)).toMatchObject({ modelIds: ["claude"], reason: "per_model_cap", duplicateOf: { modelId: "chatgpt", itemIndex: 0 } });
+    expect((output.persistedOutput as any).meta.limitations).toEqual(
+      expect.arrayContaining(["7 differently worded credibility red flags were identified, in 6 groups of similar wording.", GROUPED_ONE])
+    );
+  });
+
+  it("shortened texts make the red-flag count a minimum", async () => {
+    const long = `${distinctText(3)} ${"x".repeat(1200)}`;
+    const output = await run(panel([{ redFlags: [...[4, 5, 6, 7, 8].map(distinctText), long] }]));
+    expect((output.persistedOutput as any).meta.limitations).toContain("At least 6 credibility red flags were identified.");
   });
 
   it("per-model results, shown lists and structured-output counts are identical with the flag on and off", async () => {
@@ -330,7 +412,7 @@ describe("items beyond one model's own list limit (per_model_cap)", () => {
       expect(Buffer.from(i.text, "utf8").toString("utf8")).toBe(i.text); // no split surrogate pair
     }
     const limitations: string[] = (output.persistedOutput as any).meta.limitations;
-    expect(limitations.some((l) => /^At least \d+ credibility red flags/.test(l))).toBe(true);
+    expect(limitations.some((l) => /^At least \d+ (differently worded )?credibility red flags/.test(l))).toBe(true);
     expect(limitations.some((l) => l.startsWith("Some items were counted but not recorded") && l.includes("red flags: "))).toBe(true);
     expect(estimateDocumentSize(output.persistedOutput)).toBeLessThan(MAX_TOTAL_DOC_SIZE / 2);
   });
