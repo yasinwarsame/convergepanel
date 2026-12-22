@@ -33,11 +33,28 @@ type VerificationRow = {
 };
 
 /**
+ * Quality INC-7 (SC-REL-2): when a claim verification may carry a "High" confidence label. Either the aggregate verdict
+ * is "confirmed", or — for any verdict but "disputed" — an accurate majority of the usable answers is backed by evidence
+ * references. The claim pipeline records no evidence references for its answers (its governance input states
+ * `sourceBacked: false`; an origin's `evidenceSources` are citations of the source research finding, not of this
+ * verification), so today only "confirmed" qualifies.
+ */
+function highConfidencePermitted(args: { aggregateVerdict: ClaimVerdict; accurate: number; usable: number; evidenceRefCount: number }): boolean {
+  if (args.aggregateVerdict === "confirmed") return true;
+  return args.aggregateVerdict !== "disputed" && args.accurate * 2 > args.usable && args.evidenceRefCount > 0;
+}
+
+/**
  * Consensus scoring for claim verification (single claim, multiple model verdicts).
+ *
+ * The confidence label is the score's label, capped at "Medium" where "High" is not permitted (above). The ceiling only
+ * lowers a label: the score, support ratio and evidence quality (the governance inputs) do not depend on it.
  */
 export function computeConsensusScoringForVerification(input: {
   modelRows: VerificationRow[];
   aggregateVerdict: ClaimVerdict;
+  /** Evidence references recorded for the verification's own answers; absent = none recorded. */
+  evidenceRefCount?: number;
 }): ConsensusScoringResult {
   const modelCount = Math.max(1, input.modelRows.length);
   const usable = input.modelRows.filter((r) => r.status === "ok" && r.verdict);
@@ -83,7 +100,14 @@ export function computeConsensusScoringForVerification(input: {
 
   let confidenceLabel: "High" | "Medium" | "Low" = "Medium";
   if (overallConsensusScore >= 72 && modelsHealthy >= Math.ceil(modelCount * 0.6)) {
-    confidenceLabel = "High";
+    confidenceLabel = highConfidencePermitted({
+      aggregateVerdict: input.aggregateVerdict,
+      accurate,
+      usable: usable.length,
+      evidenceRefCount: input.evidenceRefCount ?? 0,
+    })
+      ? "High"
+      : "Medium";
   } else if (overallConsensusScore < 45 || modelsHealthy < Math.ceil(modelCount * 0.4)) {
     confidenceLabel = "Low";
   }
@@ -112,10 +136,12 @@ export function computeConsensusScoring(input: {
   mode: "verification";
   modelRows: VerificationRow[];
   aggregateVerdict: ClaimVerdict;
+  evidenceRefCount?: number;
 }): ConsensusScoringResult {
   return computeConsensusScoringForVerification({
     modelRows: input.modelRows,
     aggregateVerdict: input.aggregateVerdict,
+    evidenceRefCount: input.evidenceRefCount,
   });
 }
 
