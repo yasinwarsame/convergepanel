@@ -48,11 +48,29 @@ const PRESENTATION_ONLY = /^\.synthesisReport\.(unifiedAnswer|executiveSummary)$
  * key as the only differing path.
  */
 const ITEM6A_MARKER_PATH = ".result.criteriaProvenance";
+/**
+ * Quality INC-2 (GC-1, owner-authorized local increment, 2026-12-22): a computed gate also records `cause` / `causes`
+ * (which rule condition decided its status; absent at 35933c8). Both are excluded from the projection so the 35933c8
+ * golden is unchanged; every gate's cause record is asserted separately below against the rule over its own stored
+ * inputs (gateCausesOracle). The status, certainty, split count and load-bearing claims stay in the projection.
+ */
+const INC2_GATE_CAUSE_PATH = /^\.gate\.(cause|causes(\.\d+)?)$/;
+function gateCausesOracle(gate: any, rows: any[], schemaId: string): string[] {
+  const c = gate.runCertainty;
+  const splits = gate.loadBearingSplitCount;
+  if (splits >= 2 || c < 0.45) return [...(splits >= 2 ? ["load_bearing_splits"] : []), ...(c < 0.45 ? ["certainty_below_caution"] : [])];
+  if (c >= 0.7 && splits === 0) return schemaId === "factual_lookup" && rows.some((r: any) => r.status === "split") ? ["factual_lookup_split_cap"] : ["pass"];
+  const out: string[] = [];
+  if (c >= 0.45 && c < 0.7) out.push("certainty_in_caution_band");
+  if (splits === 1) out.push("single_split_caution");
+  return out.length ? out : ["certainty_not_comparable"];
+}
 function decisionProjection(rec: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const walk = (o: unknown, p: string) => {
     if (PRESENTATION_ONLY.test(p.replace(/\.\d+(?=\.|$)/g, ""))) return;
     if (p === ITEM6A_MARKER_PATH && o === "request_text_v1") return;
+    if (INC2_GATE_CAUSE_PATH.test(p)) return;
     if (o && typeof o === "object") {
       const entries = Object.entries(o as Record<string, unknown>);
       if (entries.length === 0) out[p] = Array.isArray(o) ? "[]" : "{}";
@@ -352,6 +370,16 @@ it("every family record's decision projection equals 35933c8", async () => {
     writeFileSync(GOLDEN_OUT, JSON.stringify(digests, null, 1) + "\n");
     return;
   }
+  // Quality INC-2: every computed gate carries a cause record equal to the rule over its own stored inputs.
+  let gatesWithCause = 0;
+  for (const [id, rec] of Object.entries(byId)) {
+    const gate = (rec as any).gate;
+    if (!gate) continue;
+    const expected = gateCausesOracle(gate, (rec as any).alignedClaims ?? [], id.split("|")[0]);
+    expect([id, gate.causes, gate.cause]).toEqual([id, expected, expected[0]]);
+    gatesWithCause += 1;
+  }
+  expect(gatesWithCause).toBeGreaterThan(0);
   const golden = JSON.parse(readFileSync(GOLDEN, "utf8")).digests as Record<string, string>;
   expect(Object.keys(digests).sort()).toEqual(Object.keys(golden).sort());
   const differing = Object.keys(golden).filter((id) => digests[id] !== golden[id]);
