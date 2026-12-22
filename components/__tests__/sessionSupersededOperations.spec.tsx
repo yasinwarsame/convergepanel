@@ -255,6 +255,23 @@ describe("P-1: superseded session operations", () => {
     expect([one.state(), two.state(), jarOwner()]).toEqual(["authenticated", "authenticated", "B"]);
   });
 
+  it("5b. a late failure of A's request in another tab does not end B's session or sign B out", async () => {
+    const [one, two] = [openTab(), openTab()];
+    const a = user("A");
+    await one.emit(a);
+    await two.emit(a);
+    hold = (_m, who) => who === "A";
+    mockState.outage = true;
+    await two.emit(a);
+    mockState.outage = false;
+    await one.emit(user("B"));
+    sent = [];
+    await held[0].deliver();
+    expect(sent).toEqual([]);
+    expect(two.signOuts()).toBe(0);
+    expect(await servedAs()).toEqual(AS("B"));
+  });
+
   it("6. logout across tabs: the other tab's late answer or refresh does not restore A", async () => {
     const [one, two] = [openTab(), openTab()];
     const a = user("A");

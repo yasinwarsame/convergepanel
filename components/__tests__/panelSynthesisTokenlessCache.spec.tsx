@@ -17,13 +17,22 @@ import PanelSynthesisView from "@/components/PanelSynthesisView";
 
 const row = (modelId: string) => ({ modelId, status: "ok", rawText: "A long enough answer.", rawTextFull: "A long enough answer.", latencyMs: 1 });
 const savedFetch = global.fetch;
+// The component leaves its 8 s "taking longer" hint timer running when preparation fails.
+const timers: ReturnType<typeof setTimeout>[] = [];
+const realSetTimeout = global.setTimeout;
 const fetchMock = jest.fn(async (_url: string, _init?: RequestInit) => ({ ok: false, status: 404, statusText: "x", headers: new Headers(), json: async () => ({}), text: async () => "" }));
 beforeEach(() => {
   fetchMock.mockClear();
   (global as any).fetch = fetchMock;
+  jest.spyOn(global, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    const t = realSetTimeout(fn, ms);
+    timers.push(t);
+    return t;
+  }) as typeof setTimeout);
   for (const m of ["log", "warn", "error"] as const) jest.spyOn(console, m).mockImplementation(() => undefined);
 });
 afterEach(() => {
+  timers.splice(0).forEach(clearTimeout);
   jest.restoreAllMocks();
   global.fetch = savedFetch;
 });
