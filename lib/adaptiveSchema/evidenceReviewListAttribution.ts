@@ -13,7 +13,7 @@
  */
 
 import { ModelId } from "@/lib/types";
-import { AttributedListItem, EvidenceReviewListField, ListItemTextRef, OmittedListItem } from "./types";
+import { AttributedListItem, EvidenceReviewListField, ListItemTextRef, OmittedListItem, UnrecordedListItems } from "./types";
 import { textsAreNearDuplicates, UnionFind } from "./textSimilarity";
 
 export interface ListAggregationOptions {
@@ -89,4 +89,65 @@ export function aggregateAttributedList(
     }
   });
   return { visible, omitted };
+}
+
+/**
+ * Storage bounds for items beyond a model's own list limit. One model can return a very long list, and an oversized
+ * record is not saved at all (runs.ts persistAdaptiveOutput), so the added text is at most 5 x 8,000 characters.
+ * Whatever a bound leaves out is counted in `unrecorded` or marked with `originalLength`, never dropped quietly.
+ */
+export const CUT_ITEM_LIMITS = { itemsPerList: 20, charsPerItem: 1_000, charsPerModel: 8_000 } as const;
+
+type AggregatedLists = Record<EvidenceReviewListField, { visible: AttributedListItem[]; omitted: OmittedListItem[] }>;
+
+/**
+ * Records the list items the validator cut from each model's own list. They come after the aggregated lists and change
+ * nothing in them. An item that a finding already says points to it; otherwise it is a further distinct finding.
+ */
+export function recordCutItems(
+  perModel: { modelId: ModelId; fields: Partial<Record<EvidenceReviewListField, string[]>> & { cutItems?: Partial<Record<EvidenceReviewListField, string[]>> } }[],
+  lists: AggregatedLists,
+  thresholds: Omit<ListAggregationOptions, "cap">
+): { omitted: OmittedListItem[]; unrecorded: UnrecordedListItems[] } {
+  const omitted: OmittedListItem[] = [];
+  const unrecorded: UnrecordedListItems[] = [];
+  const charsUsed = new Map<ModelId, number>();
+
+  for (const field of Object.keys(lists) as EvidenceReviewListField[]) {
+    // Every wording already recorded for this list, with the finding it belongs to.
+    const known: { text: string; finding: ListItemTextRef }[] = [
+      ...lists[field].visible.map((item) => ({ text: item.text, finding: item.textRef })),
+      ...lists[field].omitted.map((item) => ({ text: item.text, finding: item.reason === "near_duplicate" ? item.duplicateOf : item.textRef })),
+    ];
+    for (const { modelId, fields } of perModel) {
+      let kept = 0;
+      let dropped = 0;
+      (fields.cutItems?.[field] ?? []).forEach((rawText, i) => {
+        const full = rawText.trim();
+        if (!full) return;
+        // The cut never splits a surrogate pair: Firestore rejects a lone surrogate.
+        const text = full.length > CUT_ITEM_LIMITS.charsPerItem ? full.slice(0, CUT_ITEM_LIMITS.charsPerItem).replace(/[\uD800-\uDBFF]$/, "") : full;
+        const used = charsUsed.get(modelId) ?? 0;
+        if (kept >= CUT_ITEM_LIMITS.itemsPerList || used + text.length > CUT_ITEM_LIMITS.charsPerModel) {
+          dropped++;
+          return;
+        }
+        kept++;
+        charsUsed.set(modelId, used + text.length);
+        const textRef = { field, modelId, itemIndex: (fields[field]?.length ?? 0) + i };
+        const match = known.find((k) => k.text === text || textsAreNearDuplicates(k.text, text, thresholds));
+        known.push({ text, finding: match?.finding ?? textRef });
+        omitted.push({
+          text,
+          modelIds: [modelId],
+          textRef,
+          ...(text.length < full.length ? { originalLength: full.length } : {}),
+          reason: "per_model_cap",
+          ...(match ? { duplicateOf: match.finding } : {}),
+        });
+      });
+      if (dropped > 0) unrecorded.push({ field, modelId, count: dropped });
+    }
+  }
+  return { omitted, unrecorded };
 }

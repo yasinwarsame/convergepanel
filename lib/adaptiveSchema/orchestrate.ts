@@ -42,7 +42,7 @@ import { buildDefinitionExplanationResult, extractDefinitionFields } from "./def
 import { buildCausalExplanationResult, extractCausalFields } from "./causalAlignment";
 import { buildChecklistTaxonomyResult, extractChecklistFields } from "./checklistAlignment";
 import { buildDeepResearchResult, extractDeepResearchFields } from "./deepResearchAlignment";
-import { buildEvidenceReviewResult, extractEvidenceReviewFields } from "./evidenceReviewAlignment";
+import { buildEvidenceReviewResult, evidenceReviewValidationOptions, extractEvidenceReviewFields, separateCutItems } from "./evidenceReviewAlignment";
 import { buildBiasBlindspotAuditResult, extractBiasBlindspotFields } from "./biasBlindspotAlignment";
 import { buildDecisionSupportResult, extractDecisionSupportFields } from "./decisionSupportAlignment";
 import { AdaptiveSchemaResult, buildCommonResponseMeta } from "./commonResponseMeta";
@@ -355,7 +355,7 @@ async function retryModelOnce(
       return { ...firstAttempt, retryOutcome: "no_change" };
     }
 
-    const revalidated = validateAdaptiveResponse(modelId, schema, retryModelResult.rawText);
+    const revalidated = validateAdaptiveResponse(modelId, schema, retryModelResult.rawText, evidenceReviewValidationOptions(schema.id));
     const { result, outcome } = mergeAdaptiveRetry(firstAttempt, revalidated);
     logger.warn(outputBudgetRepair ? "[adaptiveSchema] Output-budget repair completed" : "[adaptiveSchema] Retried model after validation failure", {
       modelId,
@@ -610,7 +610,7 @@ export async function finalizeAdaptiveRun(
   classification?: QueryClassification
 ): Promise<AdaptivePanelResult> {
   let adaptiveResults: AdaptiveModelResult[] = results.map((r) => ({
-    ...validateAdaptiveResponse(r.modelId, schema, r.status === "ok" || r.status === "substituted" ? r.rawText : null),
+    ...validateAdaptiveResponse(r.modelId, schema, r.status === "ok" || r.status === "substituted" ? r.rawText : null, evidenceReviewValidationOptions(schema.id)),
     latencyMs: r.latencyMs,
   }));
 
@@ -737,7 +737,10 @@ export async function finalizeAdaptiveRun(
   // constructing here; matches definition_explanation/causal_explanation's
   // convention instead).
   if (schema.id === "evidence_review") {
-    const perModelFields = adaptiveResults
+    // Quality INC-5: cut items go to the aggregation only; the returned and saved per-model results never hold them.
+    const separated = separateCutItems(adaptiveResults);
+    adaptiveResults = separated.adaptiveResults;
+    const perModelFields = separated.inputs
       .filter((r) => r.ok && r.data)
       .map((r) => ({ modelId: r.modelId, fields: extractEvidenceReviewFields(r.data!) }));
     const evidenceReview = buildEvidenceReviewResult(perModelFields, adaptiveResults.length);

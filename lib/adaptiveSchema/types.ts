@@ -739,7 +739,7 @@ export interface AggregatedEvidenceDimension {
 
 export type EvidenceReviewListField = "redFlags" | "strengths" | "applicabilityCaveats" | "recommendedChecks";
 
-/** Quality INC-5 — where a list item came from: position `itemIndex` in that model's own validated `field` list. */
+/** Quality INC-5 — where a list item came from: position `itemIndex` in that model's own `field` list, as returned (after any invalid item was discarded, before the schema's item limit). */
 export interface ListItemTextRef {
   field: EvidenceReviewListField;
   modelId: ModelId;
@@ -756,9 +756,21 @@ export interface AttributedListItem {
 /**
  * Quality INC-5 — one list item not shown. "display_cap": a distinct finding beyond the visible list's length, kept in
  * full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped under
- * `duplicateOf`; `modelIds` names only the models that wrote this wording.
+ * `duplicateOf`; `modelIds` names only the models that wrote this wording. "per_model_cap": an item beyond the schema's
+ * limit on that one model's own list, so it never entered ranking or the shown lists; `duplicateOf` is set when a
+ * recorded finding already says it, and absent when it is a further distinct finding.
  */
-export type OmittedListItem = AttributedListItem & ({ reason: "display_cap" } | { reason: "near_duplicate"; duplicateOf: ListItemTextRef });
+export type OmittedListItem = AttributedListItem & {
+  /** Set only when `text` was shortened for storage: the original length in characters. */
+  originalLength?: number;
+} & ({ reason: "display_cap" } | { reason: "near_duplicate"; duplicateOf: ListItemTextRef } | { reason: "per_model_cap"; duplicateOf?: ListItemTextRef });
+
+/** Quality INC-5 — items of one model's list that exceeded the storage bounds: counted, their text not kept. */
+export interface UnrecordedListItems {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  count: number;
+}
 
 /**
  * Full evidence_review result — a standalone answer shape with its own
@@ -782,6 +794,8 @@ export interface EvidenceReviewResult {
   listAttribution?: Record<EvidenceReviewListField, AttributedListItem[]>;
   /** Quality INC-5 — every list item a model wrote that the four lists above do not show verbatim. Present (possibly empty) whenever `listAttribution` is. */
   omittedListItems?: OmittedListItem[];
+  /** Quality INC-5 — present only when a model returned so many items that the storage bounds were reached. */
+  unrecordedListItems?: UnrecordedListItems[];
   /** True when at least one contributing model cited a source anywhere in its response. Response-level, matching causal_explanation's/definition_explanation's approximation (the wire layer has no per-dimension source attribution). */
   sourceBacked: boolean;
   /** Phase 10D.1 — response-level union of every contributing model's own `sources` field, exact-string deduplicated, first-seen order. Plain labels AND URLs both survive here; URL-only filtering for display happens at the decision-receipt/UI boundary, never here. */
@@ -1160,6 +1174,12 @@ export interface AdaptiveModelResult {
    * only. Text trimmed to a word cap is not counted here; `truncatedFields` lists every field shortened by either cap.
    */
   itemsOverLimit?: Record<string, number>;
+  /**
+   * Quality INC-5: the items counted in `itemsOverLimit`, for the fields the caller asked the validator to keep
+   * (evidence_review's lists, flag on). In process only, between validation and aggregation: finalizeAdaptiveRun
+   * removes it, so it is never returned, persisted or shown as part of a model's validated data.
+   */
+  cutItems?: Record<string, unknown[]>;
   /** Enum coercions applied before validation, across every claim[]-shaped field. Empty/absent when the raw response already used exact enum vocabulary. */
   coercions?: AdaptiveEnumCoercion[];
   /** True when this result reflects the one-shot retry call (original response failed validation, model was re-prompted with the errors). */

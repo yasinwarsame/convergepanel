@@ -217,6 +217,138 @@ describe("the omission is disclosed, not only stored", () => {
   });
 });
 
+describe("items beyond one model's own list limit (per_model_cap)", () => {
+  const { SCHEMA_REGISTRY } = require("@/lib/adaptiveSchema/schemaRegistry");
+  const { validateAdaptiveResponse } = require("@/lib/adaptiveSchema/validator");
+  const { mergeAdaptiveRetry } = require("@/lib/adaptiveSchema/retryCorrection");
+  const { CUT_ITEM_LIMITS } = require("@/lib/adaptiveSchema/evidenceReviewListAttribution");
+  const { estimateDocumentSize, MAX_TOTAL_DOC_SIZE } = require("@/lib/panel/sanitizeText");
+  const classification: any = { queryType: "evidence_review", riskLevel: "professional", rationale: "synthetic", domain: "test", answerShape: "evidence_review_view", confidence: 0.9 };
+  const run = (input: Panel, which = on) =>
+    which.finalize(
+      SCHEMA_REGISTRY.evidence_review,
+      input.map(({ modelId, fields }) => ({ modelId, status: "ok", rawText: JSON.stringify({ ...fields, overallAssessment: "Weak." }), latencyMs: 1 }) as ModelResult),
+      "q",
+      undefined,
+      classification
+    );
+  const seven = [0, 1, 2, 3, 4, 5].map(distinctText).concat("Entry TEST-26 has no owner");
+
+  it("the 6th and 7th red flags of one model are recorded with text, model, position and reason", async () => {
+    const r = (await run(panel([{ redFlags: seven }]))).evidenceReview!;
+    expect(r.redFlags).toEqual(seven.slice(0, 5));
+    expect(r.omittedListItems).toEqual([5, 6].map((itemIndex) => ({ text: seven[itemIndex], modelIds: ["chatgpt"], textRef: { field: "redFlags", modelId: "chatgpt", itemIndex }, reason: "per_model_cap" })));
+    expect("unrecordedListItems" in r).toBe(false);
+  });
+
+  it("every list field is covered, and nothing over any limit is unaccounted for", async () => {
+    let n = 0;
+    const input = panel(MODELS.map(() => Object.fromEntries(LIST_FIELDS.map((f) => [f, Array.from({ length: CAPS[f] + 2 }, () => distinctText(n++))]))));
+    const r = (await run(input)).evidenceReview!;
+    expect(unaccounted(input, r)).toEqual([]);
+    for (const f of LIST_FIELDS) expect(r.omittedListItems!.filter((i) => i.reason === "per_model_cap" && i.textRef.field === f)).toHaveLength(10);
+  });
+
+  it("they are counted and disclosed like display_cap items; a restatement is not counted twice", async () => {
+    const input = panel([{ redFlags: seven }, { redFlags: [distinctText(7), distinctText(8), distinctText(9), distinctText(10), distinctText(11), seven[0]] }]);
+    const output = await run(input);
+    const r = output.evidenceReview!;
+    expect(r.omittedListItems!.find((i) => i.textRef.modelId === "claude" && i.textRef.itemIndex === 5)).toEqual({
+      text: seven[0],
+      modelIds: ["claude"],
+      textRef: { field: "redFlags", modelId: "claude", itemIndex: 5 },
+      reason: "per_model_cap",
+      duplicateOf: { field: "redFlags", modelId: "chatgpt", itemIndex: 0 },
+    });
+    expect((output.persistedOutput as any).meta.limitations).toEqual(
+      expect.arrayContaining([
+        "12 credibility red flags were identified.",
+        "Further findings are recorded with the models that raised them but are not listed in this report (red flags: 7).",
+        "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
+      ])
+    );
+  });
+
+  it("per-model results, shown lists and structured-output counts are identical with the flag on and off", async () => {
+    const input = panel([{ redFlags: seven, strengths: seven }, { recommendedChecks: seven }]);
+    const [a, b] = [await run(input, on), await run(input, off)];
+    expect(JSON.stringify(a.adaptiveResults)).toBe(JSON.stringify(b.adaptiveResults));
+    expect((a.persistedOutput as any).meta.structuredOutput).toEqual((b.persistedOutput as any).meta.structuredOutput);
+    expect(JSON.stringify(b)).not.toMatch(/cutItems|omittedListItems|per_model_cap/);
+    expect(JSON.stringify(a)).not.toContain("cutItems");
+  });
+
+  it("the validator keeps cut items only when asked, and only for the named fields", () => {
+    const raw = JSON.stringify({ ...panel([{ redFlags: seven, strengths: seven }])[0].fields });
+    const plain = validateAdaptiveResponse("grok", SCHEMA_REGISTRY.evidence_review, raw, { silent: true });
+    const { cutItems, ...rest } = validateAdaptiveResponse("grok", SCHEMA_REGISTRY.evidence_review, raw, { silent: true, keepCutItemsOf: ["redFlags"] });
+    expect("cutItems" in plain).toBe(false);
+    expect(rest).toEqual(plain);
+    expect(cutItems).toEqual({ redFlags: seven.slice(5) });
+  });
+
+  it("no other schema is asked to keep cut items", () => {
+    let options: any;
+    jest.isolateModules(() => {
+      jest.doMock("@/lib/adaptiveSchema/evidenceReviewListAttributionRollout", () => ({ EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED: true }));
+      options = require("@/lib/adaptiveSchema/evidenceReviewAlignment").evidenceReviewValidationOptions;
+    });
+    expect(Object.keys(SCHEMA_REGISTRY).filter((id) => options(id) !== undefined)).toEqual(["evidence_review"]);
+  });
+
+  it("after a partial retry, cut items follow the attempt their field came from", () => {
+    const opts = { silent: true, keepCutItemsOf: LIST_FIELDS };
+    const base = panel([{}])[0].fields;
+    const retrySeven = seven.map((t) => `retry ${t}`);
+    const first = validateAdaptiveResponse("grok", SCHEMA_REGISTRY.evidence_review, JSON.stringify({ ...base, redFlags: seven, strengths: "not a list" }), opts);
+    const retried = validateAdaptiveResponse("grok", SCHEMA_REGISTRY.evidence_review, JSON.stringify({ ...base, redFlags: retrySeven, strengths: retrySeven }), opts);
+    const { result, outcome } = mergeAdaptiveRetry(first, retried);
+    expect(outcome).toBe("adopted_partial");
+    expect(result.cutItems).toEqual({ redFlags: seven.slice(5), strengths: retrySeven.slice(5) });
+  });
+
+  it("a hostile response is bounded, every bound is recorded explicitly, and the record stays storable", async () => {
+    const huge = Array.from({ length: 400 }, (_, i) => `${"\u0001<script>\u{1F600}".repeat(400)} ${i}`);
+    const input = panel(MODELS.map(() => Object.fromEntries(LIST_FIELDS.map((f) => [f, [...Array.from({ length: CAPS[f] }, (_, i) => distinctText(i)), ...huge]]))));
+    const output = await run(input);
+    const r = output.evidenceReview!;
+    const cut = r.omittedListItems!.filter((i) => i.reason === "per_model_cap");
+    for (const m of MODELS) {
+      const mine = cut.filter((i) => i.textRef.modelId === m);
+      expect(mine.length).toBeGreaterThan(0);
+      expect(mine.reduce((n, i) => n + i.text.length, 0)).toBeLessThanOrEqual(CUT_ITEM_LIMITS.charsPerModel);
+      const unrecorded = r.unrecordedListItems!.filter((u) => u.modelId === m).reduce((n, u) => n + u.count, 0);
+      expect(mine.length + unrecorded).toBe(4 * 400);
+    }
+    for (const i of cut) {
+      expect(i.text.length).toBeLessThanOrEqual(CUT_ITEM_LIMITS.charsPerItem);
+      expect(i.originalLength).toBeGreaterThan(i.text.length);
+      expect(Buffer.from(i.text, "utf8").toString("utf8")).toBe(i.text); // no split surrogate pair
+    }
+    const limitations: string[] = (output.persistedOutput as any).meta.limitations;
+    expect(limitations.some((l) => /^At least \d+ credibility red flags/.test(l))).toBe(true);
+    expect(limitations.some((l) => l.startsWith("Some items were counted but not recorded") && l.includes("red flags: "))).toBe(true);
+    expect(estimateDocumentSize(output.persistedOutput)).toBeLessThan(MAX_TOTAL_DOC_SIZE / 2);
+  });
+
+  it("many short items stop at the per-list item bound and the rest are counted", async () => {
+    const r = (await run(panel([{ redFlags: Array.from({ length: 60 }, (_, i) => `flag${i}x`) }]))).evidenceReview!;
+    expect(r.omittedListItems!.filter((i) => i.reason === "per_model_cap")).toHaveLength(CUT_ITEM_LIMITS.itemsPerList);
+    expect(r.unrecordedListItems).toEqual([{ field: "redFlags", modelId: "chatgpt", count: 60 - 5 - CUT_ITEM_LIMITS.itemsPerList }]);
+  });
+
+  it("the export snapshot, JSON export schema input and record parser carry the record unchanged", async () => {
+    const { buildExportSnapshot } = require("@/lib/adaptiveSchema/exportSnapshot");
+    const { parsePersistedAdaptiveOutput } = require("@/lib/adaptiveSchema/persistedOutput");
+    const persisted: any = (await run(panel([{ redFlags: seven }]))).persistedOutput!;
+    const parsed = parsePersistedAdaptiveOutput(JSON.parse(JSON.stringify(persisted)));
+    expect(parsed.ok).toBe(true);
+    const { reportSnapshot } = buildExportSnapshot({ question: "q", selectedModels: ["chatgpt"], runDocument: null, milestone2: { output: parsed.output } });
+    expect(reportSnapshot.milestone2.result).toEqual(persisted.result);
+    expect(reportSnapshot.milestone2.result.omittedListItems).toHaveLength(2);
+  });
+});
+
 describe("flag boundary and compatibility", () => {
   const without = ({ listAttribution, omittedListItems, redFlags, strengths, applicabilityCaveats, recommendedChecks, ...rest }: EvidenceReviewResult) => rest;
 
