@@ -740,7 +740,7 @@ export async function finalizeAdaptiveRun(
     const perModelFields = adaptiveResults
       .filter((r) => r.ok && r.data)
       .map((r) => ({ modelId: r.modelId, fields: extractEvidenceReviewFields(r.data!) }));
-    const evidenceReview = buildEvidenceReviewResult(perModelFields, adaptiveResults.length);
+    const evidenceReview = buildEvidenceReviewResult(perModelFields, adaptiveResults.length, adaptiveResults.map((r) => r.modelId));
     const envelope = attachAdaptiveEnvelope("evidence_review", schema, classification, results, adaptiveResults, evidenceReview);
     return { schemaId: schema.id, adaptiveResults, evidenceReview, ...envelope };
   }

@@ -724,6 +724,54 @@ export interface EvidenceDimension {
   strength?: CausalEvidenceStrength;
 }
 
+/** Quality INC-6 — a model that addressed a point without giving one usable rating. */
+export interface UncertainModel {
+  modelId: ModelId;
+  reason: "no_rating" | "rated_unknown" | "conflicting_own_ratings";
+}
+
+/**
+ * Quality INC-6 — how the panel's models stand on one structured rating. Every participating model is in exactly one of
+ * agreeing / disagreeing / uncertain / not addressing, except the lone rater of a "single_rating", who is only in
+ * `ratings` (one model is never agreement). Attribution is by panel slot, like `contributingModels`.
+ */
+export interface StructuredAgreement<T extends string> {
+  /** "raters_agree" covers only the models that gave a rating: read it with `counts`, never as the whole panel. */
+  status: "raters_agree" | "divergent" | "single_rating" | "unrated";
+  /** The rating at least two models share and no other rating matches; null on a tie, a single rating or none. */
+  value: T | null;
+  /** Every rating given, with the models that gave it. */
+  ratings: { value: T; modelIds: ModelId[] }[];
+  agreeingModels: ModelId[];
+  /** Rated differently from `value`; on a tie, every rater. */
+  disagreeingModels: ModelId[];
+  uncertainModels: UncertainModel[];
+  /** Produced usable output but did not raise this point. Silence is neither agreement nor disagreement. */
+  notAddressingModels: ModelId[];
+  /** Denominators, always explicit. attempted = participating + nonResponding. */
+  counts: {
+    attempted: number;
+    participating: number;
+    addressing: number;
+    rated: number;
+    agreeing: number;
+    disagreeing: number;
+    uncertain: number;
+    nonResponding: number;
+  };
+}
+
+export type RatingAgreement = StructuredAgreement<Exclude<CausalEvidenceStrength, "unknown">>;
+
+export type OverallDirection = "favorable" | "unfavorable" | "mixed";
+
+/** Quality INC-6 — agreement on the overall direction; "unknown" unless models gave a structured direction. */
+export interface OverallDirectionAgreement extends Omit<StructuredAgreement<OverallDirection>, "value" | "status"> {
+  direction: OverallDirection | "unknown";
+  /** "contested": at least one favorable and one unfavorable direction. */
+  status: StructuredAgreement<OverallDirection>["status"] | "contested";
+}
+
 /** One merged, cross-model evidence-quality dimension. Client-safe (rendered directly by EvidenceReviewView.tsx). */
 export interface AggregatedEvidenceDimension {
   id: string;
@@ -731,10 +779,13 @@ export interface AggregatedEvidenceDimension {
   assessment: string;
   /** Mode of contributing models' own self-reported strength for this dimension — "contested" when models' own judgments genuinely conflict (e.g. some say "strong", others "weak"), "unknown" when no model reported one. Never inferred from coverage count. */
   strength: CausalEvidenceStrength;
+  /** Models that ADDRESSED this dimension — never how many agree (see `ratingAgreement`). */
   coverageCount: number;
   totalModels: number;
   coverageRatio: number;
   contributingModels: ModelId[];
+  /** Quality INC-6 — who agreed, disagreed, was uncertain or silent on this dimension's strength rating. Absent on records made before INC-6. Descriptive: never an input to `strength`. */
+  ratingAgreement?: RatingAgreement;
 }
 
 /**
@@ -760,6 +811,11 @@ export interface EvidenceReviewResult {
   /** Phase 10D.1 — response-level union of every contributing model's own `sources` field, exact-string deduplicated, first-seen order. Plain labels AND URLs both survive here; URL-only filtering for display happens at the decision-receipt/UI boundary, never here. */
   sources: string[];
   totalModels: number;
+  /** Quality INC-6 — models that produced usable output / were attempted without any. Absent on records made before INC-6. */
+  participatingModels?: ModelId[];
+  nonRespondingModels?: ModelId[];
+  /** Quality INC-6 — never an input to `overallStrength`. Absent on records made before INC-6. */
+  overallDirectionAgreement?: OverallDirectionAgreement;
 }
 
 // ─── bias_blindspot_audit atomic units (Milestone 2) ────────────────────────
