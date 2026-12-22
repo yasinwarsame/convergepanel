@@ -200,12 +200,16 @@ describe("the omission is disclosed, not only stored", () => {
     expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
       `${5 + hidden} credibility red flags were identified.`,
       `Further findings are recorded with the models that raised them but are not listed in this report (red flags: ${hidden}).`,
+      "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
     ]);
   });
 
-  it("a merged wording is not counted as a further finding", () => {
+  it("a merged wording is disclosed as merged, not counted as a further finding", () => {
     const r = on.build(panel([{ redFlags: ["No control group was used"] }, { redFlags: ["There was no control group"] }]));
-    expect(getAdaptiveLimitations("evidence_review", r)).toEqual(["1 credibility red flag was identified."]);
+    expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
+      "1 credibility red flag was identified.",
+      "1 similar wording was merged into other findings; each is recorded with the models that wrote it.",
+    ]);
   });
 
   it("a record without the omission list keeps its earlier limitations", () => {

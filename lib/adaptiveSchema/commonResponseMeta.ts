@@ -271,6 +271,11 @@ export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, resu
       if (unlisted.length > 0) {
         limitations.push(`Further findings are recorded with the models that raised them but are not listed in this report (${unlisted.join(", ")}).`);
       }
+      // Grouping is by wording, so a merged item can carry detail its representative lacks: say that merging happened.
+      const merged = (r.omittedListItems ?? []).filter((item) => item.reason === "near_duplicate").length;
+      if (merged > 0) {
+        limitations.push(`${merged} similar wording${merged === 1 ? " was" : "s were"} merged into other findings; each is recorded with the models that wrote it.`);
+      }
       break;
     }
     case "bias_blindspot_audit": {
