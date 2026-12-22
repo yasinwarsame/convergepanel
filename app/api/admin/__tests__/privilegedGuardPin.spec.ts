@@ -35,7 +35,6 @@ type Tier = "SYSTEM_ADMIN" | "ADMIN_PORTAL" | "GOVERNANCE_ADMIN";
 const EXPECTED: Record<string, Tier> = {
   "GET /api/admin/access": "ADMIN_PORTAL",
   "GET /api/admin/keys": "SYSTEM_ADMIN",
-  "POST /api/admin/keys": "SYSTEM_ADMIN",
   "POST /api/admin/purge-runs": "SYSTEM_ADMIN",
   "GET /api/admin/runs": "ADMIN_PORTAL",
   "GET /api/admin/runs/[runId]": "ADMIN_PORTAL",

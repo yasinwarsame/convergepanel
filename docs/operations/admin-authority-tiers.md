@@ -86,7 +86,7 @@ passes that value to `verifyIdToken`, and `__session` holds a Firebase *session
 cookie* minted by `createSessionCookie`, which `verifyIdToken` always rejects. So
 no SYSTEM_ADMIN route is reachable by cookie. This fails closed, and the earlier
 "(cookie or bearer)" wording here overstated the accepted credential.
-**Grants:** `/api/admin/keys` (provider credentials), `/api/admin/set-role`
+**Grants:** `/api/admin/keys` (provider-key presence, read-only since G-15), `/api/admin/set-role`
 (mints `admin: true`), `/api/admin/purge-runs` (bulk delete),
 `/api/admin/runs/[runId]` (**PATCH** governance-status override and **DELETE**
 cross-user deletion — moved here by the C4 decision below),
@@ -512,7 +512,7 @@ operator does; they are not automated.
    | `/api/governance/policy` POST | GOVERNANCE_ADMIN | ✅ `writeAuditEvent` | ✅ | — |
    | `/api/governance/policy` GET | GOVERNANCE_ADMIN or current `full` plan (Step 6.0b) | ❌ | ✅ | — |
    | **`/api/admin/set-role` POST** | SYSTEM_ADMIN | ❌ **NONE** | ✅ | — |
-   | **`/api/admin/keys` GET, POST** | SYSTEM_ADMIN | ❌ **NONE** | ✅ | — |
+   | **`/api/admin/keys` GET** (POST retired, G-15) | SYSTEM_ADMIN | ❌ **NONE** | ✅ | — |
    | **`/api/admin/purge-runs` POST** | SYSTEM_ADMIN | ❌ **NONE** | ✅ | — |
    | **`/api/admin/sync-subscription` POST** | SYSTEM_ADMIN | ❌ **NONE** | ❌ **NONE** | **none** (reads Stripe only) |
    | **`/api/admin/test-webhook` POST** | SYSTEM_ADMIN | ❌ **NONE** | ✅ | **none** (reads Stripe only) |

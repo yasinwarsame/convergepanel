@@ -141,17 +141,12 @@ const CASES: Case[] = [
     effect: () => true, // a read-only probe: the effect is the grant body, asserted below
   },
   {
+    // G-15: presence-only and storage-free (no Firestore effect to observe). Like /access, the effect is the grant
+    // body; denials are proved by the guard's denial response, and keysPresenceOnly.spec.ts pins the body itself.
     name: "GET /api/admin/keys",
     tier: "SYSTEM_ADMIN",
-    seed: () => seedDoc("appConfig/modelKeys", { chatgpt: "sk-test-invented-1234567890" }),
     call: (c) => h(KEYS, "GET")(routeRequest("/api/admin/keys", { creds: c })),
-    effect: () => read("appConfig/modelKeys"),
-  },
-  {
-    name: "POST /api/admin/keys",
-    tier: "SYSTEM_ADMIN",
-    call: (c) => h(KEYS, "POST")(routeRequest("/api/admin/keys", { method: "POST", body: { chatgpt: "sk-test-invented-abcdefghij", ...SPOOFED }, creds: c })),
-    effect: () => wrote("set", "appConfig/modelKeys"),
+    effect: () => true,
   },
   {
     name: "POST /api/admin/purge-runs",
@@ -359,10 +354,10 @@ beforeEach(() => {
   mockDeleteResearchRun.mockClear();
 });
 
-it("the inventory is complete: 21 app/api/admin handlers + 2 pure GOVERNANCE_ADMIN handlers", () => {
-  expect(CASES).toHaveLength(23);
-  expect(new Set(CASES.map((c) => c.name)).size).toBe(23);
-  expect(CASES.filter((c) => c.tier === "SYSTEM_ADMIN")).toHaveLength(17);
+it("the inventory is complete: 20 app/api/admin handlers + 2 pure GOVERNANCE_ADMIN handlers", () => {
+  expect(CASES).toHaveLength(22);
+  expect(new Set(CASES.map((c) => c.name)).size).toBe(22);
+  expect(CASES.filter((c) => c.tier === "SYSTEM_ADMIN")).toHaveLength(16);
   expect(CASES.filter((c) => c.tier === "ADMIN_PORTAL")).toHaveLength(4);
   expect(CASES.filter((c) => c.tier === "GOVERNANCE_ADMIN")).toHaveLength(2);
 });
@@ -400,7 +395,7 @@ describe.each(CASES)("$name [$tier]", (c) => {
   it("the correct tier passes the guard and ONLY THEN the protected effect happens", async () => {
     c.seed?.();
     const before = dbLog.length;
-    expect(c.effect()).toBe(c.name === "GET /api/admin/access"); // nothing yet (access has no effect)
+    expect(c.effect()).toBe(c.name === "GET /api/admin/access" || c.name === "GET /api/admin/keys"); // nothing yet (these two read-only probes have no stored effect)
     const me = signInAs(HOLDER[c.tier]);
     const res = await c.call({ bearer: me.bearer });
     expect(res.status).toBe(c.okStatus ?? 200);
@@ -660,7 +655,6 @@ describe("audit attribution comes from the guard's actor, never the request body
   });
 
   it.each([
-    "POST /api/admin/keys",
     "POST /api/admin/set-role",
     "POST /api/admin/sync-subscription",
     "POST /api/admin/test-webhook",

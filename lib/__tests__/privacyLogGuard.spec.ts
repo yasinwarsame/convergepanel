@@ -131,7 +131,6 @@ export function scanSource(src: string, file: string): string[] {
  * Keyed by file + rule; each entry says why. Anything new fails.
  */
 const DISPOSITIONS: Record<string, string> = {
-  "app/api/admin/keys/route.ts parse-path error message": "admin key-config request body (no user content)",
   "app/api/admin/purge-runs/route.ts parse-path error message": "admin purge parameters (ids, dates)",
   "app/api/admin/set-role/route.ts parse-path error message": "admin role request (uid, role)",
   "app/api/admin/sync-subscription/route.ts parse-path error message": "admin billing sync request (uid)",
@@ -142,7 +141,6 @@ const DISPOSITIONS: Record<string, string> = {
   "app/api/billing/create-checkout-session/route.ts parse-path error message": "checkout request (plan / interval ids)",
   "app/api/billing/sync-plan/route.ts parse-path error message": "billing sync (no body content)",
   "app/billing/page.tsx parse-path error message": "billing page sync (plan data)",
-  "lib/keyStore.ts parse-path error message": "local key-config file (operator credentials metadata, not user content; never in prod runtime)",
   "app/page.tsx parse-path error message":
     "hash-frozen file; client console only (Sentry console breadcrumbs are stripped at the boundary); the inner JSON.parse catch logs errorName only, so these outer catch-alls receive no parse excerpt",
   "components/PanelSynthesisView.tsx parse-path error message":

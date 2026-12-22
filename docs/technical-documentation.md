@@ -1651,11 +1651,11 @@ Primary database. Firebase Admin SDK is server-only — import with `"server-onl
 | `runs/{runId}/humanReviewPanel/current` | Active multi-reviewer panel: reviewers, quorum, status (`open`/`cancelled`/`finalized`), revision |
 | `runs/{runId}/humanReviewVotes/{revision}:{reviewerUid}` | One vote per reviewer per panel revision |
 | `runs/{runId}/humanReviewPanelHistory/{revision}:{event}` | Append-only finalization/override history entries |
-| `appConfig/modelKeys` | Operator-managed API keys (runtime fallback to env vars if absent). Server-only: `firestore.rules` denies every client principal, including an `admin` claim, the whole `appConfig/{doc=**}` subtree (SEC-2 / S4); reads and writes go through the Admin SDK |
+| `appConfig/modelKeys` | RETIRED (G-15). Formerly written by `POST /api/admin/keys`, never read by any connector. No code reads or writes it; provider keys live only in the deployment environment. The `firestore.rules` deny for the whole `appConfig/{doc=**}` subtree (SEC-2 / S4) is kept |
 
 ### API key resolution
 
-At runtime, `lib/env.ts` is the single source of truth for all server-side environment variables. Code in `lib/` and `app/api/` must import from there — never from `process.env` directly. Model API keys can also be stored in `appConfig/modelKeys` in Firestore; the connector loader falls back to env vars if the Firestore document is missing.
+At runtime, `lib/env.ts` is the single source of truth for all server-side environment variables. Code in `lib/` and `app/api/` must import from there — never from `process.env` directly. Model API keys come only from these environment variables; there is no Firestore key store (G-15). `GET /api/admin/keys` reports, per panel provider, whether a key is present (`configured`), with `verified: false`: presence is not proof that the key works.
 
 ---
 
