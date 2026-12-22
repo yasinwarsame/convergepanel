@@ -214,6 +214,15 @@ describe("call contract", () => {
     expect(getUser.mock.calls).toEqual([[UID]]);
   });
 
+  it.each([["signed out", "0"], ["another account", `1${OTHER_UID}`]])("P-1: refuses a genuine cookie once the browser is marked %s, with or without a token", async (_n, marker) => {
+    const cookie = `${COOKIE_A}; cp_session_identity=${marker}`;
+    for (const r of [req({ cookie }), req({ cookie, authorization: `Bearer ${TOK_A}` })]) {
+      expect(await check(r, "ADMIN_PORTAL")).toMatchObject({ ok: false, status: 401, reason: "invalid_credential" });
+    }
+    expect(getUser).not.toHaveBeenCalled();
+    expectGranted(await check(req({ cookie: `${COOKIE_A}; cp_session_identity=1${UID}` }), "ADMIN_PORTAL"));
+  });
+
   it("when both credentials are present, verifies BOTH and still reads the record once", async () => {
     const d = await check(req({ authorization: `Bearer ${TOK_A}`, cookie: COOKIE_A }), "ADMIN_PORTAL");
     expectGranted(d);

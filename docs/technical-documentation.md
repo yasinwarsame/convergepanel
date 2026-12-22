@@ -79,7 +79,9 @@ A **disabled** Firebase Auth account obtains no email-derived privilege in any t
 
 **`GET /api/auth/session`** (new) reports `{ authenticated, uid? }` only — used by `lib/client/sessionSync.ts`'s `verifyClientServerIdentityMatch()` for defense-in-depth identity checks on sensitive route entry.
 
-**Other API routes.** When this step shipped, 14 other route files had their own copy of the cookie-first pattern. Step 7 below moved them to `lib/auth/resolveRequestIdentity.ts`, which rejects a request whose cookie and Bearer token disagree. Server-rendered pages (`lib/auth/resolveServerComponentIdentity.ts`) see only the cookie, so a leftover cookie of another account still matters there.
+**Route files outside `teamApiAuth.ts`**: no route file reimplements the cookie-first pattern any more. The 14 that did when Step 6 shipped (`app/api/verify-claim`, `verify-video`, `run-panel`, `synthesize-panel`, `billing/*`, `user/*`, etc.) were moved to the shared resolver in Step 7 below.
+
+**Superseded sessions (P-1)**: a `Set-Cookie` is applied when it arrives, so a slow session POST could put an account's `__session` back after a logout or an account switch. `lib/client/sessionSync.ts` cancels the superseded request in its own tab and writes the shared cookie `cp_session_identity` (the current account's uid, or signed out) at the moment of the change. Every reader of `__session` refuses a genuine cookie that disagrees with it (`lib/auth/sessionIdentityMarker.ts`). The marker is client-written, so it can only refuse, never grant; when it is absent nothing changes. A new reader of `__session` must check it too.
 
 ### Repository-Wide Auth Identity Consistency Remediation (Step 7), now LIVE — closes every remaining cookie-first path
 

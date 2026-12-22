@@ -97,6 +97,15 @@ describe("T3 — ADMIN_PORTAL ignores admin_session and keeps its Firebase autho
     decoded = { uid: "u1", admin: true, email: "x@test.invalid" };
     expect(await requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED }))).toEqual({ uid: "u1", email: "x@test.invalid" });
   });
+  it("P-1: a __session the browser has moved on from → denied; the marker never overrules a bearer", async () => {
+    decoded = { uid: "u1", admin: true, email: "x@test.invalid" };
+    const allowed = { uid: "u1", email: "x@test.invalid" };
+    const withMarker = (m: string) => requireAdminPortalAccess(req("/api/admin/users", { __session: FIREBASE_CRED, cp_session_identity: m }));
+    expect(await withMarker("1u1")).toEqual(allowed);
+    expect(await withMarker("1u2")).toBeNull();
+    expect(await withMarker("0")).toBeNull();
+    expect(await requireAdminPortalAccess(req("/api/admin/users", { cp_session_identity: "0" }, FIREBASE_CRED))).toEqual(allowed);
+  });
   it("POSITIVE CONTROL: verified ADMIN_EMAILS member via bearer → allowed (unchanged)", async () => {
     process.env.ADMIN_EMAILS = "member@test.invalid";
     decoded = { uid: "u2" };

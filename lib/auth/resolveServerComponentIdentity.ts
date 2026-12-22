@@ -37,6 +37,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { verifySessionCookieValue } from "@/lib/firebase/auth-helpers";
+import { SESSION_IDENTITY_COOKIE } from "@/lib/auth/sessionIdentityMarker";
 
 export interface ServerComponentIdentity {
   uid: string;
@@ -49,8 +50,9 @@ export interface ServerComponentIdentity {
  */
 export async function resolveServerComponentIdentity(): Promise<ServerComponentIdentity | null> {
   const sessionCookie = cookies().get("__session")?.value;
+  const identityMarker = cookies().get(SESSION_IDENTITY_COOKIE)?.value;
   try {
-    const result = await verifySessionCookieValue(sessionCookie);
+    const result = await verifySessionCookieValue(sessionCookie, identityMarker);
     return result ? { uid: result.uid } : null;
   } catch {
     // Invalid/expired/revoked/malformed cookie, or Admin Auth
