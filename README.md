@@ -434,9 +434,9 @@ service cloud.firestore {
       allow list: if request.auth != null && request.auth.token.admin == true;
     }
 
-    // App config - only admins can read/write model keys
-    match /appConfig/modelKeys {
-      allow read, write: if request.auth != null && request.auth.token.admin == true;
+    // App config - no client access
+    match /appConfig/{doc=**} {
+      allow read, write: if false;
     }
 
     // Default deny all other documents
