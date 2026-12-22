@@ -737,6 +737,47 @@ export interface AggregatedEvidenceDimension {
   contributingModels: ModelId[];
 }
 
+export type EvidenceReviewListField = "redFlags" | "strengths" | "applicabilityCaveats" | "recommendedChecks";
+
+/** Quality INC-5 — where a list item came from: position `itemIndex` in that model's own `field` list, as returned (after any invalid item was discarded, before the schema's item limit). */
+export interface ListItemTextRef {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  itemIndex: number;
+}
+
+/**
+ * Quality INC-5 — one list item and the models that wrote it. `modelIds` names only models that wrote exactly this text
+ * (after trimming). `similarWordingModelIds` names the other models whose DIFFERENT wording was grouped with it by text
+ * similarity. It does not say they agree: similar wording can carry another number or the opposite meaning. What each of
+ * them wrote is in `omittedListItems`. Absent when there are none.
+ */
+export interface AttributedListItem {
+  text: string;
+  modelIds: ModelId[];
+  similarWordingModelIds?: ModelId[];
+  textRef: ListItemTextRef;
+}
+
+/**
+ * Quality INC-5 — one list item not shown. "display_cap": the representative of a group beyond the visible list's
+ * length, kept in full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped
+ * under `duplicateOf` by text similarity, which does not establish the same meaning. "per_model_cap": an item beyond the schema's
+ * limit on that one model's own list, so it never entered ranking or the shown lists; `duplicateOf` is set when
+ * its text equals or resembles a recorded item, and absent otherwise.
+ */
+export type OmittedListItem = AttributedListItem & {
+  /** Set only when `text` was shortened for storage: the original length in characters. */
+  originalLength?: number;
+} & ({ reason: "display_cap" } | { reason: "near_duplicate"; duplicateOf: ListItemTextRef } | { reason: "per_model_cap"; duplicateOf?: ListItemTextRef });
+
+/** Quality INC-5 — items of one model's list that exceeded the storage bounds: counted, their text not kept. */
+export interface UnrecordedListItems {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  count: number;
+}
+
 /**
  * Full evidence_review result — a standalone answer shape with its own
  * dimension-clustering aggregation, not funneled through AlignedClaim/gate/
@@ -755,6 +796,12 @@ export interface EvidenceReviewResult {
   strengths: string[];
   applicabilityCaveats: string[];
   recommendedChecks: string[];
+  /** Quality INC-5 — which models wrote each shown list item, in the same order as the four lists above. Absent on records made before INC-5 or with its flag off: attribution was not recorded, which never means "no model". */
+  listAttribution?: Record<EvidenceReviewListField, AttributedListItem[]>;
+  /** Quality INC-5 — every list item a model wrote that the four lists above do not show verbatim. Present (possibly empty) whenever `listAttribution` is. */
+  omittedListItems?: OmittedListItem[];
+  /** Quality INC-5 — present only when a model returned so many items that the storage bounds were reached. */
+  unrecordedListItems?: UnrecordedListItems[];
   /** True when at least one contributing model cited a source anywhere in its response. Response-level, matching causal_explanation's/definition_explanation's approximation (the wire layer has no per-dimension source attribution). */
   sourceBacked: boolean;
   /** Phase 10D.1 — response-level union of every contributing model's own `sources` field, exact-string deduplicated, first-seen order. Plain labels AND URLs both survive here; URL-only filtering for display happens at the decision-receipt/UI boundary, never here. */
@@ -1133,6 +1180,12 @@ export interface AdaptiveModelResult {
    * only. Text trimmed to a word cap is not counted here; `truncatedFields` lists every field shortened by either cap.
    */
   itemsOverLimit?: Record<string, number>;
+  /**
+   * Quality INC-5: the items counted in `itemsOverLimit`, for the fields the caller asked the validator to keep
+   * (evidence_review's lists, flag on). In process only, between validation and aggregation: finalizeAdaptiveRun
+   * removes it, so it is never returned, persisted or shown as part of a model's validated data.
+   */
+  cutItems?: Record<string, unknown[]>;
   /** Enum coercions applied before validation, across every claim[]-shaped field. Empty/absent when the raw response already used exact enum vocabulary. */
   coercions?: AdaptiveEnumCoercion[];
   /** True when this result reflects the one-shot retry call (original response failed validation, model was re-prompted with the errors). */

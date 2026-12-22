@@ -29,7 +29,9 @@ import {
   DecisionSupportResult,
   DeepResearchResult,
   DefinitionExplanationResult,
+  EvidenceReviewListField,
   EvidenceReviewResult,
+  OmittedListItem,
   QueryClassification,
   QueryType,
   RankedEnumerationResult,
@@ -193,6 +195,16 @@ export function getAdaptiveHumanReviewSignals(
 
 // ─── Limitation adapters ─────────────────────────────────────────────────
 
+/** True when an omitted item was grouped under another recorded item, so it is not a group of its own. */
+const isGrouped = (item: OmittedListItem) => "duplicateOf" in item && item.duplicateOf !== undefined;
+
+const EVIDENCE_REVIEW_LIST_NAMES: [EvidenceReviewListField, string][] = [
+  ["redFlags", "red flags"],
+  ["strengths", "strengths"],
+  ["applicabilityCaveats", "applicability caveats"],
+  ["recommendedChecks", "recommended checks"],
+];
+
 /** Concrete, schema-specific statements about THIS result's own completeness/provenance — distinct from a schema's own self-reported uncertainties/caveats content. */
 export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, result: AdaptiveSchemaResult): string[] {
   const limitations: string[] = [];
@@ -251,8 +263,40 @@ export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, resu
     }
     case "evidence_review": {
       const r = result as EvidenceReviewResult;
-      if (r.redFlags.length > 0) {
-        limitations.push(`${r.redFlags.length} credibility red flag${r.redFlags.length === 1 ? "" : "s"} ${r.redFlags.length === 1 ? "was" : "were"} identified.`);
+      // Quality INC-5: items the lists do not show are counted and disclosed, never silently left out. Similar wordings are
+      // grouped, and one group can hold different findings, so a group count is never given as the number of findings.
+      // Records without `omittedListItems` (earlier records, or the flag off) read exactly as before.
+      const omitted = (field: EvidenceReviewListField) => (r.omittedListItems ?? []).filter((item) => item.textRef.field === field);
+      const unrecorded = (field: EvidenceReviewListField) =>
+        (r.unrecordedListItems ?? []).filter((u) => u.field === field).reduce((n, u) => n + u.count, 0);
+      const groups = (field: EvidenceReviewListField) => r[field].length + omitted(field).filter((item) => !isGrouped(item)).length;
+      // Different texts beyond the shown ones; the same text from another model is not a further item.
+      const unlisted = (field: EvidenceReviewListField) => {
+        const shown = new Set(r[field]);
+        return new Set(omitted(field).flatMap((item) => (shown.has(item.text) ? [] : [item.text]))).size;
+      };
+      const groupCount = groups("redFlags");
+      const wordingCount = r.redFlags.length + unlisted("redFlags");
+      // Shortened texts can look equal when the originals were not, so they also make the count a minimum.
+      const isMinimum = unrecorded("redFlags") > 0 || omitted("redFlags").some((item) => item.originalLength !== undefined);
+      if (wordingCount > groupCount) {
+        limitations.push(
+          `${isMinimum ? "At least " : ""}${wordingCount} differently worded credibility red flags were identified, in ${isMinimum ? "at least " : ""}${groupCount} group${groupCount === 1 ? "" : "s"} of similar wording.`
+        );
+      } else if (groupCount > 0) {
+        limitations.push(`${isMinimum ? "At least " : ""}${groupCount} credibility red flag${groupCount === 1 ? "" : "s"} ${groupCount === 1 ? "was" : "were"} identified.`);
+      }
+      const notShown = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (unlisted(field) > 0 ? [`${name}: ${unlisted(field)}`] : []));
+      if (notShown.length > 0) {
+        limitations.push(`Further items are recorded with the models that wrote them but are not listed in this report (${notShown.join(", ")}).`);
+      }
+      const grouped = EVIDENCE_REVIEW_LIST_NAMES.reduce((n, [field]) => n + r[field].length + unlisted(field) - groups(field), 0);
+      if (grouped > 0) {
+        limitations.push(`${grouped} of these ${grouped === 1 ? "was" : "were"} grouped with another item because the wording is similar. Similar wording does not always mean the same thing.`);
+      }
+      const tooMany = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (unrecorded(field) > 0 ? [`${name}: ${unrecorded(field)}`] : []));
+      if (tooMany.length > 0) {
+        limitations.push(`Some items were counted but not recorded, because a model returned more than can be stored (${tooMany.join(", ")}).`);
       }
       break;
     }
