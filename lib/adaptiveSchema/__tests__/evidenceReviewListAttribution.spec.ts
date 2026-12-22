@@ -199,6 +199,11 @@ describe("SC-01.3 — merging and ranking", () => {
     expect(r.redFlags[0]).toBe("Small sample drawn");
   });
 
+  it("ranks by the models in the group, as before the attribution fix (INC-9 owns any change)", () => {
+    const r = on.build(panel([{ redFlags: ["Small sample drawn", "No control group was used"] }, { redFlags: ["There was no control group"] }]));
+    expect(r.redFlags).toEqual(["There was no control group", "Small sample drawn"]);
+  });
+
   it("among equal support, a finding naming a number or id comes first, then first-seen order", () => {
     const r = on.build(panel([{ redFlags: ["amber basil", "cedar delta", "ember 12% fjord"] }]));
     expect(r.redFlags).toEqual(["ember 12% fjord", "amber basil", "cedar delta"]);
@@ -418,7 +423,9 @@ describe("items beyond one model's own list limit (per_model_cap)", () => {
   });
 
   it("many short items stop at the per-list item bound and the rest are counted", async () => {
-    const r = (await run(panel([{ redFlags: Array.from({ length: 60 }, (_, i) => `flag${i}x`) }]))).evidenceReview!;
+    const output = await run(panel([{ redFlags: Array.from({ length: 60 }, (_, i) => `flag${i}x`) }]));
+    const r = output.evidenceReview!;
+    expect((output.persistedOutput as any).meta.limitations[0]).toMatch(/^At least /);
     expect(r.omittedListItems!.filter((i) => i.reason === "per_model_cap")).toHaveLength(CUT_ITEM_LIMITS.itemsPerList);
     expect(r.unrecordedListItems).toEqual([{ field: "redFlags", modelId: "chatgpt", count: 60 - 5 - CUT_ITEM_LIMITS.itemsPerList }]);
   });
