@@ -79,7 +79,7 @@ A **disabled** Firebase Auth account obtains no email-derived privilege in any t
 
 **`GET /api/auth/session`** (new) reports `{ authenticated, uid? }` only — used by `lib/client/sessionSync.ts`'s `verifyClientServerIdentityMatch()` for defense-in-depth identity checks on sensitive route entry.
 
-**Known, disclosed, NOT fixed in this step**: 14 other route files (`app/api/verify-claim`, `verify-video`, `run-panel`, `synthesize-panel`, `billing/*`, `user/*`, etc.) independently reimplement the same cookie-first pattern outside `teamApiAuth.ts`. Several are protected Claim/Video Verification paths explicitly out of scope for this step to touch. The pattern is the same one fixed in `getRequestUid()`; centralizing it into one shared helper is recommended follow-up work, not done here. **This was completed in Step 7 below.**
+**Other API routes.** When this step shipped, 14 other route files had their own copy of the cookie-first pattern. Step 7 below moved them to `lib/auth/resolveRequestIdentity.ts`, which rejects a request whose cookie and Bearer token disagree. Server-rendered pages (`lib/auth/resolveServerComponentIdentity.ts`) see only the cookie, so a leftover cookie of another account still matters there.
 
 ### Repository-Wide Auth Identity Consistency Remediation (Step 7), now LIVE — closes every remaining cookie-first path
 

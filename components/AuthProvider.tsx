@@ -147,13 +147,28 @@ export function AuthProvider({ children }: AuthProviderProps) {
     //   whether this sync succeeded or failed.
     // - A sync that gets no answer in time also gets one follow-up. A follow-up
     //   that fails gets none, so a failure costs at most one extra sync.
-    // - A sync of a NEW identity that gets no answer clears the cookie: it may
-    //   still be the previous account's, and routes read it before the token.
+    // - A follow-up that times out hands a token it absorbed to a new sync.
     // - Other tabs: only the first sync of a User object forces a new token.
     // Object identity, not uid: a new sign-in of the same account is a new
     // object and must supersede the old sync.
     const syncInFlight = { user: null as User | null, generation: 0, coalesced: false };
     const forcedForRef = { current: null as User | null };
+
+    // The cookie may belong to an account that is no longer the user here:
+    // after an account change, an unconfirmed sign-out clear, or a failed sync
+    // of a new identity. Cookie-only pages would act on it, so every sync clears
+    // it BEFORE its token read and POST. An ordinary load or refresh never sets this.
+    let cookieSuspect = false;
+    // One DELETE at a time: a late second one could remove a newer sync's cookie.
+    let pendingClear: Promise<boolean> | null = null;
+    const clearSuspectCookie = (): Promise<boolean> => {
+      pendingClear ??= clearServerSession(SESSION_CLEAR_TIMEOUT_MS).then((cleared) => {
+        pendingClear = null;
+        if (cleared) cookieSuspect = false;
+        return cleared;
+      });
+      return pendingClear;
+    };
 
     const timeoutId = setTimeout(() => {
       if (!resolved && isMounted) {
@@ -180,6 +195,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       syncInFlight.user = nextUser;
       syncInFlight.generation = myGeneration;
       syncInFlight.coalesced = false;
+      if (cookieSuspect) {
+        // Non-mutating meanwhile (syncing_session). If the clear fails, go on: only
+        // a POST that replaces the cookie can authenticate, a timeout clears again
+        // or signs out, and any other failure signs out.
+        await clearSuspectCookie();
+        if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+      }
       const forceRefresh = forcedForRef.current !== nextUser;
       forcedForRef.current = nextUser;
       let postedToken: string | null = null;
@@ -205,7 +227,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         },
       });
 
-      if (!generationGuard.isCurrent(myGeneration)) {
+      if (!isMounted || !generationGuard.isCurrent(myGeneration)) {
         // A newer callback (another refresh, a switch, a logout) has already
         // started since this one began — its own processing owns state now.
         logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
@@ -215,15 +237,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (!outcome.ok && !isFollowUp && (outcome.reason === "timeout" || outcome.reason === "network_error")) {
         followUp = outcome.reason === "timeout" || (await absorbedNewerToken());
         if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
-        if (outcome.reason === "timeout" && isNewIdentity) {
-          // The tab is non-mutating (syncing_session) and still absorbs callbacks.
-          // Unconfirmed is fine here: the follow-up replaces the cookie or clears again.
-          await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
-          if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
-        }
       }
       if (followUp) {
-        // No sign-out and no state change yet: the follow-up decides.
+        // No sign-out and no state change yet: the follow-up decides. For an
+        // unconfirmed identity it starts by clearing the cookie.
+        if (isNewIdentity) cookieSuspect = true;
         await syncWithServer(nextUser, isNewIdentity, generationGuard.next(), true);
         return;
       }
@@ -231,6 +249,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       syncInFlight.user = null;
 
       if (outcome.ok) {
+        cookieSuspect = false; // the POST replaced the cookie
         prevUidRef.current = outcome.uid;
         dispatchSync({ type: isNewIdentity ? "session_sync_succeeded" : "token_refresh_succeeded" });
 
@@ -267,8 +286,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         if (isNewIdentity) {
           // Absorb callbacks while clearing, so no new cookie is set and then removed.
           syncInFlight.user = nextUser;
-          syncInFlight.coalesced = false;
-          const cleared = await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
+          cookieSuspect = true;
+          const cleared = await clearSuspectCookie();
           if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
           syncInFlight.user = null;
           if (!cleared) {
@@ -278,12 +297,18 @@ export function AuthProvider({ children }: AuthProviderProps) {
             } catch {
               // Already session_error, as below.
             }
-          } else if (syncInFlight.coalesced) {
-            const nextGeneration = generationGuard.next();
-            dispatchSync({ type: "client_signed_in", uid: nextUser.uid });
-            dispatchSync({ type: "session_sync_started" });
-            await syncWithServer(nextUser, true, nextGeneration);
+            return;
           }
+        }
+        // A token absorbed since the last POST would otherwise be lost until the
+        // next one. Only a token from outside this sync differs from the posted
+        // one, so this runs at most once per delivered token and cannot loop.
+        if (await absorbedNewerToken()) {
+          if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+          const nextGeneration = generationGuard.next();
+          dispatchSync({ type: "client_signed_in", uid: nextUser.uid });
+          dispatchSync({ type: "session_sync_started" });
+          await syncWithServer(nextUser, true, nextGeneration);
         }
       } else {
         // Fail closed: `establishServerSession` already cleared the server
@@ -365,7 +390,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // sure the server cookie doesn't outlive it. Safe to call even if
         // logout already cleared it (idempotent). Guarded so a login that
         // starts WHILE this is in flight can't have its own sync clobbered.
-        await clearServerSession();
+        cookieSuspect = true;
+        if (await clearServerSession()) cookieSuspect = false;
         if (!generationGuard.isCurrent(myGeneration)) {
           logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
         }
@@ -373,6 +399,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
 
       // ── Signed in: distinguish a new identity from a same-uid token refresh ──
+      if (lastIdentityRef.current !== null && lastIdentityRef.current !== nextUser.uid) {
+        // Account change: nothing about the cookie is confirmed any more, not even
+        // for a return to the account confirmed before (A, then B, then A).
+        prevUidRef.current = null;
+        cookieSuspect = true;
+      }
       const isNewIdentity = prevUidRef.current === null || prevUidRef.current !== nextUser.uid;
       setUser(nextUser);
       setIdentityProvisional(false); // R5: Firebase answered — after setUser (see the null branch)

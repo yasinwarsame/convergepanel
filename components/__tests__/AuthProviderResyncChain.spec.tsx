@@ -39,6 +39,7 @@ class SdkUser {
   async getIdToken(force = false): Promise<string> {
     if (!force) return this.token;
     this.forced += 1;
+    calls.push("token");
     if (this.hangForced) return never();
     await sleep(REFRESH_MS);
     this.deliver(`t${this.forced}`);
@@ -63,6 +64,10 @@ let deletes: number;
 /** The browser's cookie: whose session the server would act on. */
 let cookie: string | null;
 let hangDelete: boolean;
+/** DELETE answers with this error instead of clearing. */
+let failDelete: "500" | "network" | null;
+/** Forced token reads and requests, in order. */
+let calls: string[];
 let abortedDeletes: number;
 let ctx: ReturnType<typeof useAuth>;
 let renderer: TestRenderer.ReactTestRenderer;
@@ -81,12 +86,15 @@ beforeEach(() => {
   aborted = 0;
   deletes = 0;
   hangDelete = false;
+  failDelete = null;
+  calls = [];
   cookie = null;
   abortedDeletes = 0;
   g.window = { localStorage: new FakeStorage(), sessionStorage: new FakeStorage() };
   g.fetch = async (_url: string, init: { method: string; body?: string; signal?: AbortSignal }) => {
     if (init.method === "DELETE") {
       deletes += 1;
+      calls.push("DELETE");
       if (hangDelete)
         return new Promise<never>((_, reject) => {
           init.signal?.addEventListener("abort", () => {
@@ -95,10 +103,14 @@ beforeEach(() => {
           });
         });
       await sleep(POST_MS / 2);
+      if (failDelete === "network") throw new TypeError("Failed to fetch");
+      if (failDelete === "500") return reply(500, {});
       cookie = null;
       return reply(200, { ok: true });
     }
     posts.push(JSON.parse(init.body!).idToken);
+    calls.push("POST");
+    const poster = currentUser!.uid;
     init.signal?.addEventListener("abort", () => (aborted += 1));
     const answer = plan.shift() ?? server;
     if (answer === "hang") return never();
@@ -107,10 +119,11 @@ beforeEach(() => {
     if (answer === "network") throw new TypeError("Failed to fetch");
     if (answer === "500") return reply(500, { error: "x" });
     if (answer === "other-uid") return reply(200, { authenticated: true, uid: "uid-b" });
+    if (answer === "hang-body") cookie = poster; // the headers arrived
     if (answer === "hang-body") return { ...reply(200, {}), json: never } as unknown as Response;
     if (answer === "malformed") return reply(200, { nonsense: true });
     if (answer === "401") return reply(401, {});
-    cookie = currentUser!.uid;
+    cookie = poster;
     return reply(200, { authenticated: true, uid: cookie });
   };
   act(() => {
@@ -387,7 +400,7 @@ describe("a timeout never leaves another account's cookie in use (standalone rev
     expect([cookie, ctx.syncState]).toEqual(["uid-b", "authenticated"]);
   });
 
-  it("a first failure that kept the cookie (500, newer token), then a follow-up timeout: cleared at the end", async () => {
+  it("a first failure that kept the cookie (500, newer token), then a follow-up timeout: cleared before the follow-up (review R2, L-1)", async () => {
     cookie = "uid-old";
     server = "hang";
     plan = ["500"];
@@ -396,7 +409,7 @@ describe("a timeout never leaves another account's cookie in use (standalone rev
     await run(REFRESH_MS + POST_MS / 2);
     await emit(b, "newer");
     await run(POST_MS);
-    expect([posts, cookie]).toEqual([["t1", "newer"], "uid-old"]);
+    expect([posts, cookie]).toEqual([["t1", "newer"], null]);
     await run(SESSION_POST_TIMEOUT_MS + 1000);
     expect([cookie, ctx.syncState, mockSignOut.mock.calls.length]).toEqual([null, "session_error", 0]);
   });
@@ -465,5 +478,173 @@ describe("a timeout never leaves another account's cookie in use (standalone rev
     await run(SESSION_CLEAR_TIMEOUT_MS + 5000);
     expect(posts).toEqual(["old", "fresh"]);
     expect([ctx.syncState, mockSignOut.mock.calls.length]).toEqual(["authenticated", 0]);
+  });
+});
+
+describe("an account change clears the old cookie before anything else (standalone review R2)", () => {
+  /** A signed in and confirmed, then B becomes the user in the same tab. */
+  async function changeToB() {
+    await signedIn();
+    calls = [];
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin-b");
+    return b;
+  }
+
+  it("the cookie is gone before B's token read and first POST; then B is signed in with its own", async () => {
+    await changeToB();
+    expect([calls, cookie, ctx.syncState, ctx.canMutate]).toEqual([["DELETE"], "uid-a", "syncing_session", false]);
+    await run(POST_MS);
+    expect([calls, cookie]).toEqual([["DELETE", "token"], null]);
+    await run(5000);
+    expect([calls, cookie, ctx.syncState]).toEqual([["DELETE", "token", "POST"], "uid-b", "authenticated"]);
+  });
+
+  it("with every POST hanging A's cookie never comes back, and B stays non-mutating", async () => {
+    server = "ok";
+    const b = await changeToB();
+    server = "hang";
+    await run(POST_MS);
+    for (let s = 0; s < 150; s++) {
+      expect([cookie, ctx.canMutate]).toEqual([null, false]);
+      await run(1000);
+    }
+    expect([ctx.syncState, ctx.user, posts.length]).toEqual(["session_error", b, 2]);
+  });
+
+  it.each(["hang", "500", "network"] as const)("the clear fails (%s): B is authenticated only once its POST has replaced the cookie", async (how) => {
+    await signedIn();
+    if (how === "hang") hangDelete = true;
+    else failDelete = how;
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin-b");
+    const seen: unknown[] = [];
+    for (let i = 0; i < 300; i++) {
+      await run(50);
+      if (ctx.canMutate) seen.push(cookie);
+    }
+    expect([...new Set(seen)]).toEqual(["uid-b"]);
+    expect([posts.length, deletes, mockSignOut.mock.calls.length]).toEqual([1, 1, 0]);
+  });
+
+  it.each(["500", "network"] as const)("the clear fails and B's POST fails too (%s): signed out", async (answer) => {
+    await signedIn();
+    failDelete = "500";
+    server = answer;
+    await emit(new SdkUser("uid-b"), "signin-b");
+    await run(HOUR);
+    expect([ctx.syncState, posts.length, mockSignOut.mock.calls.length]).toEqual(["session_error", 1, 1]);
+  });
+
+  it("the clear hangs and every POST hangs: cleared again before the follow-up, then signed out", async () => {
+    await signedIn();
+    hangDelete = true;
+    server = "hang";
+    await emit(new SdkUser("uid-b"), "signin-b");
+    await run(HOUR);
+    expect([posts.length, deletes, ctx.canMutate, mockSignOut.mock.calls.length]).toEqual([2, 3, false, 1]);
+  });
+
+  it("A, then B, then A again: B's cookie is cleared although A was the last confirmed account (L-2)", async () => {
+    await changeToB();
+    plan = ["hang-body"];
+    await run(5000);
+    expect([cookie, ctx.syncState]).toEqual(["uid-b", "syncing_session"]);
+    server = "hang";
+    await emit(new SdkUser("uid-a"), "signin-a2");
+    await run(POST_MS);
+    expect([cookie, ctx.syncState]).toEqual([null, "syncing_session"]);
+    await run(HOUR);
+    expect([cookie, ctx.syncState]).toEqual([null, "session_error"]);
+  });
+
+  it("the same account signing in again during that change is still unconfirmed", async () => {
+    await changeToB();
+    plan = ["hang-body"];
+    await run(5000);
+    failDelete = "500";
+    await emit(new SdkUser("uid-a"), "a2");
+    await run(POST_MS); // this clear failed
+    failDelete = null;
+    server = "hang";
+    await emit(new SdkUser("uid-a"), "a3");
+    await run(POST_MS);
+    expect([cookie, ctx.syncState]).toEqual([null, "syncing_session"]);
+  });
+
+  it("a third account during the clear shares that DELETE and ends with its own cookie", async () => {
+    await changeToB();
+    const c = new SdkUser("uid-c");
+    await emit(c, "signin-c");
+    await run(5000);
+    expect([calls, cookie, ctx.syncState, ctx.user]).toEqual([["DELETE", "token", "POST"], "uid-c", "authenticated", c]);
+  });
+
+  it("a sign-out whose clear failed: the next sign-in clears first", async () => {
+    await signedIn();
+    failDelete = "500";
+    await act(async () => {
+      currentUser = null;
+      void tokenCallback!(null);
+    });
+    await run(5000);
+    expect([cookie, ctx.syncState]).toEqual(["uid-a", "signed_out"]);
+    failDelete = null;
+    calls = [];
+    await emit(new SdkUser("uid-b"), "signin-b");
+    await run(POST_MS);
+    expect([calls, cookie]).toEqual([["DELETE", "token"], null]);
+  });
+
+  it("CONTROL: a page load and a same-account refresh cost no extra request", async () => {
+    cookie = "uid-a";
+    server = "ok";
+    const u = new SdkUser("uid-a");
+    await emit(u, "restored");
+    await run(5000);
+    expect(calls).toEqual(["token", "POST"]);
+    await emit(u, "hour1");
+    await run(5000);
+    expect([calls, deletes, ctx.syncState]).toEqual([["token", "POST", "POST"], 0, "authenticated"]);
+  });
+
+  it("unmounted during a hung follow-up: no request afterwards (L-6)", async () => {
+    server = "hang";
+    await emit(new SdkUser("uid-a"), "signin");
+    await run(REFRESH_MS + SESSION_POST_TIMEOUT_MS + 5000);
+    calls = [];
+    act(() => renderer.unmount());
+    await run(HOUR);
+    expect(calls).toEqual([]);
+    act(() => {
+      renderer = TestRenderer.create(createElement(AuthProvider, null, createElement(Probe)));
+    });
+  });
+});
+
+describe("a token that arrives during a follow-up which then times out (review R2, L-3)", () => {
+  it.each([["a sign-in", false], ["a confirmed session's refresh", true]] as const)("%s: it is synced at once, and signs the tab in", async (_n, confirmed) => {
+    const u = confirmed ? await signedIn() : new SdkUser("uid-a");
+    server = "hang";
+    await emit(u, "first");
+    await run(REFRESH_MS + SESSION_POST_TIMEOUT_MS + 5000);
+    expect(posts).toHaveLength(2);
+    await emit(u, "newest");
+    server = "ok";
+    expect(posts).toHaveLength(2);
+    await run(SESSION_POST_TIMEOUT_MS + 5000);
+    expect(posts.slice(2)).toEqual(["newest"]);
+    expect([cookie, ctx.syncState, mockSignOut.mock.calls.length]).toEqual(["uid-a", "authenticated", 0]);
+  });
+
+  it("is bounded: with every POST hanging, one such token costs two more POSTs and then nothing", async () => {
+    server = "hang";
+    const u = new SdkUser("uid-a");
+    await emit(u, "first");
+    await run(REFRESH_MS + SESSION_POST_TIMEOUT_MS + 5000);
+    await emit(u, "newest");
+    await run(HOUR);
+    expect(posts).toEqual(["t1", "t1", "newest", "newest"]);
+    expect([ctx.syncState, u.forced, mockSignOut.mock.calls.length]).toEqual(["session_error", 1, 0]);
   });
 });

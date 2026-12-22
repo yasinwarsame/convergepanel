@@ -47,8 +47,9 @@ export const ID_TOKEN_TIMEOUT_MS = 75_000;
 
 /**
  * Longest wait for the cookie clear inside a sync. The DELETE does no work
- * beyond expiring the cookie, and an unconfirmed clear ends in a sign-out,
- * which sends another DELETE without a limit.
+ * beyond expiring the cookie. An unconfirmed clear before a POST is repeated
+ * by the next sync unless the POST succeeds; an unconfirmed clear after the
+ * last timeout ends in a sign-out, which sends a DELETE without a limit.
  */
 export const SESSION_CLEAR_TIMEOUT_MS = 10_000;
 
