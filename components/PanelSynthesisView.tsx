@@ -1033,12 +1033,9 @@ export default function PanelSynthesisView({
           // Get auth headers
           const headers: Record<string, string> = {};
           if (user) {
-            try {
-              const idToken = await user.getIdToken();
-              headers["Authorization"] = `Bearer ${idToken}`;
-            } catch (tokenError: any) {
-              console.warn("[PanelSynthesisView] Failed to get ID token for cache check:", tokenError);
-            }
+            // No token, no request: on the cookie alone the server could not tell
+            // that the cookie belongs to another account. Handled as a cache miss.
+            headers["Authorization"] = `Bearer ${await user.getIdToken()}`;
           }
           
           const cacheResponse = await fetchWithTimeout(

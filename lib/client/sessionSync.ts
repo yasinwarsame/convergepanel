@@ -16,6 +16,7 @@
  */
 
 import { logAuthSessionClientEvent } from "./authSessionTelemetry";
+import { claimSessionIdentity, isClaimedByAnotherIdentity, isNoLongerCurrentIdentity, markSessionSignedOut } from "./sessionIdentityMarker";
 
 const SESSION_ENDPOINT = "/api/auth/session";
 
@@ -26,11 +27,31 @@ export interface MinimalAuthUser {
 
 export type SessionSyncOutcome =
   | { ok: true; uid: string }
-  | { ok: false; reason: "network_error" | "server_error" | "invalid_response" | "uid_mismatch" };
+  | { ok: false; reason: "network_error" | "server_error" | "invalid_response" | "uid_mismatch" | "superseded" };
+
+/**
+ * P-1 — the session requests this tab still has open. The latest intent wins:
+ * a clear cancels a pending sync, and a sync cancels a pending sync or clear.
+ * A cancelled request can no longer change the cookie in this tab; the marker
+ * (`lib/auth/sessionIdentityMarker.ts`) covers the other tabs.
+ */
+let activeSync: AbortController | null = null;
+let activeClear: AbortController | null = null;
+
+export function cancelPendingSessionSync(): void {
+  activeSync?.abort();
+  activeSync = null;
+}
 
 interface SessionSyncOptions {
   /** Non-sensitive operation-generation number (see `authGeneration.ts`), logged only for correlating client/server telemetry — never an identity value. */
   generation?: number;
+  /**
+   * False for a token refresh of an account this tab already had. A refresh
+   * must not bring an account back that another tab has signed out or
+   * replaced; only a new sign-in (default) may claim the browser's session.
+   */
+  newIdentity?: boolean;
 }
 
 function isValidSessionBody(body: unknown): body is { authenticated: true; uid: string } {
@@ -56,18 +77,36 @@ function isValidSessionBody(body: unknown): body is { authenticated: true; uid: 
  * calls `clearServerSession()` itself before returning failure, so a
  * caller can never accidentally leave a mismatched or half-established
  * cookie in place just by forgetting to handle the failure branch.
+ *
+ * `superseded` is not a failure: a newer sign-in or sign-out owns the session,
+ * so nothing is cleared and the caller must leave all state alone.
  */
 export async function establishServerSession(user: MinimalAuthUser, options: SessionSyncOptions = {}): Promise<SessionSyncOutcome> {
+  cancelPendingSessionSync();
+  const supersededOutcome = (): SessionSyncOutcome => {
+    logAuthSessionClientEvent("stale_auth_operation_discarded", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
+    return { ok: false, reason: "superseded" };
+  };
+  if (options.newIdentity === false && isNoLongerCurrentIdentity(user.uid)) return supersededOutcome();
+  activeClear?.abort();
+  const controller = new AbortController();
+  activeSync = controller;
+  claimSessionIdentity(user.uid);
+  const isSuperseded = () => controller.signal.aborted || isClaimedByAnotherIdentity(user.uid);
+
   logAuthSessionClientEvent("session_sync_started", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
 
   const attempt = async (): Promise<Response> => {
     const idToken = await user.getIdToken(true);
+    // Never send a sync that a sign-out or switch overtook during the token read.
+    if (isSuperseded()) throw new Error("superseded");
     return fetch(SESSION_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
       cache: "no-store",
       body: JSON.stringify({ idToken }),
+      signal: controller.signal,
     });
   };
 
@@ -79,9 +118,12 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
       res = await attempt();
     }
   } catch {
+    if (isSuperseded()) return supersededOutcome();
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "network_error", operationGeneration: options.generation });
     return { ok: false, reason: "network_error" };
   }
+
+  if (isSuperseded()) return supersededOutcome();
 
   if (!res.ok) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: `http_${res.status}`, operationGeneration: options.generation });
@@ -93,10 +135,13 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
   try {
     body = await res.json();
   } catch {
+    if (isSuperseded()) return supersededOutcome();
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
     await clearServerSession();
     return { ok: false, reason: "invalid_response" };
   }
+
+  if (isSuperseded()) return supersededOutcome();
 
   if (!isValidSessionBody(body)) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
@@ -123,10 +168,17 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
  * returns 2xx). Awaited by every caller (Step 6.7's core requirement):
  * logout, account switching, and every fail-closed path in
  * `establishServerSession` above.
+ *
+ * P-1: the browser is marked signed out, and a pending sync is cancelled,
+ * before the DELETE is sent, so a late answer cannot bring the session back.
  */
 export async function clearServerSession(): Promise<boolean> {
+  markSessionSignedOut();
+  cancelPendingSessionSync();
+  const controller = new AbortController();
+  activeClear = controller;
   try {
-    const res = await fetch(SESSION_ENDPOINT, { method: "DELETE", credentials: "same-origin", cache: "no-store" });
+    const res = await fetch(SESSION_ENDPOINT, { method: "DELETE", credentials: "same-origin", cache: "no-store", signal: controller.signal });
     if (res.ok) {
       logAuthSessionClientEvent("session_cleared", { route: SESSION_ENDPOINT });
       return true;

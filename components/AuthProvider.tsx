@@ -54,7 +54,8 @@ import { auth } from "@/lib/firebase/client";
 import { perf } from "@/lib/utils/performance";
 import { nextSessionSyncState, canPerformProtectedMutation, type SessionSyncState } from "@/lib/client/authSessionStateMachine";
 import { createGenerationGuard } from "@/lib/client/authGeneration";
-import { establishServerSession, clearServerSession } from "@/lib/client/sessionSync";
+import { establishServerSession, clearServerSession, cancelPendingSessionSync } from "@/lib/client/sessionSync";
+import { isClaimedByAnotherIdentity } from "@/lib/client/sessionIdentityMarker";
 import { logAuthSessionClientEvent } from "@/lib/client/authSessionTelemetry";
 import { clearLocalPrivateDataOnSignOut, clearOtherAccountsLocalData } from "@/lib/client/localPrivateData";
 import posthog from "posthog-js";
@@ -186,6 +187,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // id so later anonymous events are not attributed to that person.
         // Synchronous and first, before any await, so nothing can re-read
         // the cache in between.
+        const signedOutUid = lastIdentityRef.current;
         const hadIdentity = prevUidRef.current !== null || lastIdentityRef.current !== null;
         lastIdentityRef.current = null;
         // Round 2 (review B1): the /verify pending input is cleared only when
@@ -211,7 +213,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // sure the server cookie doesn't outlive it. Safe to call even if
         // logout already cleared it (idempotent). Guarded so a login that
         // starts WHILE this is in flight can't have its own sync clobbered.
-        await clearServerSession();
+        // P-1: when another tab has meanwhile signed in as someone else, the
+        // session is that account's, and clearing it would sign them out.
+        if (signedOutUid !== null && isClaimedByAnotherIdentity(signedOutUid)) {
+          cancelPendingSessionSync();
+        } else {
+          await clearServerSession();
+        }
         if (!generationGuard.isCurrent(myGeneration)) {
           logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
         }
@@ -236,11 +244,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
         dispatchSync({ type: "token_refresh_started" });
       }
 
-      const outcome = await establishServerSession(nextUser, { generation: myGeneration });
+      const outcome = await establishServerSession(nextUser, { generation: myGeneration, newIdentity: isNewIdentity });
 
-      if (!generationGuard.isCurrent(myGeneration)) {
+      if (!generationGuard.isCurrent(myGeneration) || (!outcome.ok && outcome.reason === "superseded")) {
         // A newer callback (another refresh, a switch, a logout) has already
         // started since this one began — its own processing owns state now.
+        // P-1: `superseded` is the same thing seen first by the session layer
+        // (a logout about to sign out, or another tab).
         logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
         return;
       }

@@ -15,6 +15,7 @@ import {
   resolveVerifiedAdminScopes,
 } from "@/lib/admin/verifiedAdminIdentity";
 import { adminAuth } from "./admin";
+import { SESSION_IDENTITY_COOKIE, SessionSupersededError, isSessionSuperseded } from "@/lib/auth/sessionIdentityMarker";
 
 /**
  * Verify Firebase ID token from request and check admin claim
@@ -105,11 +106,13 @@ export async function verifyAdminToken(
  * unchanged callers.
  *
  * @param sessionCookie - the raw `__session` cookie value, or undefined if absent
+ * @param identityMarker - the `cp_session_identity` value, or undefined if absent. Required, so that no caller can forget it.
  * @returns User ID and admin status, or null if the cookie is absent
  * @throws Error if adminAuth is not initialized or if verification fails with a non-recoverable error
  */
 export async function verifySessionCookieValue(
-  sessionCookie: string | undefined
+  sessionCookie: string | undefined,
+  identityMarker: string | undefined
 ): Promise<{ uid: string; isAdmin: boolean } | null> {
   if (!sessionCookie) {
     return null;
@@ -125,6 +128,8 @@ export async function verifySessionCookieValue(
     // Verify the session cookie using Firebase Admin SDK
     // This will throw if the cookie is invalid, expired, or from a different project
     const decodedClaims = await adminAuth.verifySessionCookie(sessionCookie, true);
+    // P-1: a genuine cookie of an account this browser has since left.
+    if (isSessionSuperseded(identityMarker, decodedClaims.uid)) throw new SessionSupersededError();
 
     return {
       uid: decodedClaims.uid,
@@ -162,7 +167,7 @@ export async function verifySessionCookie(
   request: NextRequest
 ): Promise<{ uid: string; isAdmin: boolean } | null> {
   const sessionCookie = request.cookies.get("__session")?.value;
-  return verifySessionCookieValue(sessionCookie);
+  return verifySessionCookieValue(sessionCookie, request.cookies.get(SESSION_IDENTITY_COOKIE)?.value);
 }
 
 /**

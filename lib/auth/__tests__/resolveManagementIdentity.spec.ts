@@ -163,6 +163,23 @@ describe("resolveManagementIdentity: accepted credentials", () => {
   });
 });
 
+describe("resolveManagementIdentity: P-1 superseded session", () => {
+  const withMarker = (marker: string, authorization?: string) =>
+    new NextRequest("http://localhost/api/developer/x", {
+      headers: { cookie: `__session=cookie-a; cp_session_identity=${marker}`, ...(authorization ? { authorization } : {}) },
+    });
+
+  it.each([["signed out", "0"], ["another account", "1uB"]])("a genuine cookie is refused once the browser is marked %s", async (_n, marker) => {
+    const { auth, bearerA } = world();
+    expect(await resolveManagementIdentity(withMarker(marker), auth, now)).toEqual(failed("invalid_session_cookie", "session_required"));
+    expect(await resolveManagementIdentity(withMarker(marker, `Bearer ${bearerA}`), auth, now)).toEqual(failed("invalid_session_cookie", "session_required"));
+  });
+
+  it("the marker of the same account changes nothing", async () => {
+    expect((await resolveManagementIdentity(withMarker("1uA"), world().auth, now)).ok).toBe(true);
+  });
+});
+
 describe("resolveManagementIdentity: negative matrix", () => {
   it("no credentials → missing_credentials, no Firebase call", async () => {
     const { auth } = world();
@@ -452,9 +469,9 @@ describe("boundaries", () => {
   const src = readFileSync(path.join(ROOT, FILE), "utf8");
   const specifiers = (s: string) => [...s.matchAll(/\b(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
 
-  it("first statement is server-only; imports only lib/firebase/admin (lazily) — never lib/apiPlatform", () => {
+  it("first statement is server-only; imports only the pure P-1 marker helper and lib/firebase/admin (lazily) — never lib/apiPlatform", () => {
     expect(src.split("\n").find((l) => l.trim() !== "")).toBe('import "server-only";');
-    expect(specifiers(src).sort()).toEqual(["@/lib/firebase/admin", "server-only"]);
+    expect(specifiers(src).sort()).toEqual(["@/lib/auth/sessionIdentityMarker", "@/lib/firebase/admin", "server-only"]);
     expect(src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")).not.toMatch(/apiPlatform/);
   });
 
