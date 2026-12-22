@@ -83,17 +83,31 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 
 ### 4.2 Hashing: HMAC-SHA-256 with a server pepper (decided)
 
-`hash = HMAC-SHA-256(pepper, secret)`, stored as hex with `hashVersion`.
+`hash = hex(HMAC-SHA-256(HKDF-SHA-256(pepper, "cp-api/key-verifier/v1"), "<mode>:<keyId>:<secret>"))`, stored with `hashVersion: 1`.
 
-**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read through `lib/env.ts` (requires the Order 6 boundary change, OD-21), or held as a managed KMS MAC key if that is selected in API-1 design (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` accepted during a window; each successful verify under the old pepper rewrites the hash under the new one.
+**Why not Argon2id.** Argon2id and other slow password hashes exist to resist offline guessing of **low-entropy** secrets. An API key secret is 256 bits from a CSPRNG; offline guessing is infeasible at any hash speed. A slow hash would add tens of milliseconds and memory pressure on every request at API volume for no security gain. **Why a pepper.** If the Firestore `apiKeys` collection leaks, hashes without the pepper are useless for verifying guesses; the pepper is held outside Firestore. **Pepper storage:** read only by the server-only secret reader `lib/apiPlatform/secrets.server.ts` (`secret-boundary.md`, owner ruling SB, reconciliation R-13), never through `lib/env.ts`. `lib/env.ts` stays byte-identical under the Order 6 lock. This reader is a scoped exception to the `CLAUDE.md` single-source rule. It takes effect only with the governance approval of the API-1 merge. A managed KMS MAC key remains an option (OD-12 alignment). **Rotation:** `API_KEY_PEPPER_PREVIOUS` is accepted during an owner-approved window (see api-key-pepper-rotation.md). Hashes are not rewritten on use: authentication is read-only. Keys created before the rotation must be replaced (rotate, or create and revoke) before the previous pepper is removed, after which they are refused.
 
 ### 4.3 Verification (constant-time)
 1. Parse the bearer with a strict regex; reject on mismatch (same 401).
 2. Single read `apiKeys/{keyId}`; if missing, still compute an HMAC over a dummy value so timing does not reveal existence.
 3. Compute HMAC of the presented secret; compare with `crypto.timingSafeEqual` on equal-length buffers.
-4. Reject with `401 invalid_api_key` if `revokedAt` is set, `expiresAt` has passed, the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
-5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, two states return a `403` that reveals only what the key holder already knows: `403 org_suspended`, and, for a **live** key whose org has no active API plan, `403 live_key_requires_plan`. That second response is the same on every data-plane route; test keys are unaffected.
-6. `lastUsedAt` is written at most once per minute per key (sampled) to avoid hot documents.
+4. Reject with `401 invalid_api_key` unless `revokedAt` is exactly `null` (a timestamp, or a missing or malformed value, is refused), if `expiresAt` is not `null` and is not a timestamp still in the future (a missing or malformed value is refused), the key's `mode` does not match the operation (e.g. a test key on a live-only operation), the org is `canceled`, or the application is disabled.
+5. Every failure in steps 1–4 returns the same `401 invalid_api_key`. After a successful match, three states return a `403` that reveals only what the key holder already knows, in this order: `403 org_suspended`; for a **live** key whose org has no active API plan, `403 live_key_requires_plan` (the same response on every data-plane route; test keys are unaffected); then `403 insufficient_scope`. The full order is the precedence table below.
+6. Verification performs no writes (owner ruling R-7; `api-1a-contract-reconciliation.md`). The data plane does not maintain `lastUsedAt`.
+
+**Precedence (owner direction Q-2, 2026-12-07).** The first matching row decides the response:
+
+| # | Condition | Response |
+|---|---|---|
+| 0 | Endpoint disabled | `404`, no body; no header, secret or store read |
+| 1 | A dependency the request actually needs is unavailable (the pepper set and the server clock for every request, checked before the credential is parsed; the store only once the request reaches a store read) | `503 api_unavailable`, generic |
+| 2 | Credential failure (steps 1–4), including a verified key of a `canceled` org | identical `401 invalid_api_key` |
+| 3 | Verified key, org `suspended` | `403 org_suspended` |
+| 4 | Verified live key, no active API plan | `403 live_key_requires_plan` |
+| 5 | Verified key without the route's scope | `403 insufficient_scope` |
+| 6 | Unexpected failure after authentication | `500 internal_error`, generic |
+
+No response carries a tenant identifier, account-existence signal, credential material or internal state. A malformed or missing credential never causes a store read. `429` rate limiting is a future requirement (§9.3 of the PRD), not part of API-1.
 
 ### 4.4 Scopes
 
@@ -104,13 +118,13 @@ Example prefix shown in dashboards and logs: `cpk_live_7Hk2mQ9xLp3A`.
 | `verifications:delete` | `DELETE /v1/verifications/{id}` (OD-11) | — |
 | `model_responses:read` | full model text with `?include=response_text`; grantable only while org model-response access is enabled (OD-19) | — |
 | `usage:read` | `GET /v1/usage` | — |
-| `models:read` | `GET /v1/models` | ✅ |
+| `models:read` | `GET /v1/models` (contract only: no endpoint in API-1, owner decision D-A; the scope grants nothing until that stage ships) | ✅ |
 
 `model_responses:read` is effective only while the org's `modelResponseAccess` is enabled. Every `include=response_text` read checks the org setting at **read time**, a single org-document read the request already makes. Disabling access therefore takes effect on the next request, with no key documents edited and no bound on key count. The scope stays on the keys and becomes effective again only if an owner/admin re-enables access (audited `settings.model_response_access_changed`). Stored full text is purged within 24 h of disabling (`retention-and-deletion.md` §1(b)).
 
 ### 4.5 Lifecycle
 - **Create:** secret shown once; never retrievable; audit event `api_key.created`.
-- **Rotate:** create new key → customer deploys → revoke old. Optional `expiresAt` on the old key for overlap (max 30 days).
+- **Rotate:** one transaction creates the successor (same app, mode, scopes and `appScoped`, and the original's `expiresAt`) and sets the old key's `rotatedTo` and `expiresAt = min(existing expiry, now + overlap)`, with overlap ≤ 30 days. Overlap 0 revokes the old key at once. A key rotates at most once (`already_rotated`); a revoked, expired or malformed key is not rotated. Audit `api_key.rotated`. The customer deploys the successor within the overlap; create-and-revoke remains available.
 - **Revoke:** immediate. No positive cache. A negative cache of ≤ 30 s for revoked IDs only. Webhook event `api_key.revoked`.
 - **Expire:** optional `expiresAt` at creation.
 - **Leak:** prefix-based scanning partners (before GA); auto-revoke on confirmed partner report, with owner notification.
@@ -130,9 +144,10 @@ Written in the **same transaction** as the mutation. Fields: `eventType`, `orgId
 
 | Event | Trigger |
 |---|---|
-| `org.created`, `org.deleted`, `org.suspended`, `org.reactivated` | management, billing, abuse controls |
+| `org.created`, `org.deleted`, `org.suspended`, `org.reactivated`, `org.canceled` | management, billing, abuse controls. `org.canceled` is written in the same transaction as the status change to `canceled`. The writer is deferred to the organization-lifecycle stage (owner direction Q-1) |
 | `member.invited`, `member.invite_revoked`, `member.added`, `member.role_changed`, `member.removed` | management |
-| `api_key.created`, `api_key.revoked`, `api_key.expired`, `api_key.auto_revoked` | management, system |
+| `app.created` | management |
+| `api_key.created`, `api_key.rotated`, `api_key.revoked`, `api_key.expired`, `api_key.auto_revoked` | management, system. `api_key.rotated` is written in the same transaction as the successor and the old key's update |
 | `webhook.created`, `webhook.updated`, `webhook.disabled`, `webhook.secret_rotated` | management, dispatcher |
 | `settings.spend_limit_changed`, `settings.retention_changed`, `settings.model_response_access_changed` | management |
 | `verification.deleted`, `org.data_purged` | data plane, sweeper |
@@ -149,7 +164,7 @@ Retention: 7 years placeholder (counsel to confirm).
 | `apiOrgMemberships/{membershipId}` | `orgId`, `uid`, `role`, `status`, `addedBy`, `addedAt`, `inviteId` | management (invite acceptance) |
 | `apiOrgInvites/{inviteId}` + guard doc per `(orgId, emailNormalized)` | `orgId`, `role`, `emailNormalized`, `tokenHash`, `invitedBy`, `expiresAt`, `status` | management |
 | `apiApplications/{appId}` | `orgId`, `name`, `status`, `createdAt` | management |
-| `apiKeys/{keyId}` | `orgId`, `appId`, `mode`, `scopes[]`, `appScoped`, `hash`, `hashVersion`, `prefix`, `createdBy`, `createdAt`, `lastUsedAt`, `expiresAt?`, `revokedAt?`, `revokedBy?` | management; `lastUsedAt` by data plane |
+| `apiKeys/{keyId}` | `keyId`, `orgId`, `appId`, `mode`, `scopes[]` (canonical: unique, sorted), `appScoped`, `hash`, `hashVersion` (`1`), `prefix`, `createdBy`, `createdAt`, `expiresAt` (`null` = no expiry, else an integer ms timestamp), `revokedAt` (`null` while active), `revokedBy` (`null` until revoked), `rotatedTo` (`null` until rotated). `expiresAt`, `revokedAt` and `rotatedTo` must be present with an explicit `null` when unset: a record missing any of them is invalid and is refused by authentication (`expiresAt`, `revokedAt`) and by rotation (all three) | management only (authentication is read-only, R-7) |
 | `apiWebhookEndpoints/{endpointId}` | `orgId`, `appId`, `url`, `events[]`, `secretCiphertext`, `kmsKeyVersion`, `status`, `failureSince` | management, dispatcher |
 | `apiAuditEvents/{autoId}` | §6 | same transaction as mutation |
 | `apiOrganizations/{orgId}/…` | verifications, ledger, periods, idempotency, webhookDeliveries | see PRD §12.1 |

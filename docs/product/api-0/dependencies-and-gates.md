@@ -40,7 +40,7 @@
 ## 3. Stage gates
 
 ### API-1 — Customer identity and API authentication
-- **Scope:** orgs, memberships, applications, key create/rotate/revoke (management plane, session-only); key verifier; scopes; `GET /v1/models`; audit events; Firestore deny-all rules for `api*`; API host attachment.
+- **Scope:** orgs, memberships, applications, key create/rotate/revoke (management plane, session-only); key verifier; scopes; audit events (`GET /v1/models` deferred to a later stage, owner decision D-A 2026-12-17); Firestore deny-all rules for `api*`; API host attachment.
 - **Entry:** separate authorization; API-0 exit gates G0-1..G0-6 (`README.md`); DEP-1, DEP-2, DEP-3, DEP-4.
 - **Exit:** live in Production dark; canary org authenticates; revocation immediate; isolation suite (identity level) green; mutation tests kill every mutant of verifier, scope guard, capability guard; independent review CLEAN.
 - **Tests:** T-M1..T-M6, T-D1, T-D7, T-L1, T-X1 (`threat-model.md` §6).
