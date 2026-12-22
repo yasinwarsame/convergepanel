@@ -59,7 +59,6 @@ import ClaimVerificationResultView, { buildClaimVerdictClipboardText, ClaimVerif
 import { mapStoredVerificationToClientPayload } from "@/lib/user/mapStoredVerificationToClientPayload";
 import { toTeamClaimVerificationSummary } from "@/lib/workspaces/teamClaimVerificationSummary";
 import { generateVerificationMemo } from "@/lib/verification/generateMemo";
-import { CURRENT_CLAIM_ANALYSIS_VERSION } from "@/lib/verification/claimAnalysisVersion";
 import type { ClaimVerificationFirestoreDoc } from "@/lib/firestore/verifications";
 import { createStore, verdictJson } from "@/app/api/verify-claim/__tests__/claimWritePathHarness";
 
@@ -128,27 +127,17 @@ beforeEach(() => {
 });
 
 describe.each(["personal", "team"] as const)("%s write path", (path) => {
-  it("5/5 partially accurate: stamped, Medium on every surface, score unchanged", async () => {
+  it("5/5 partially accurate: Medium on every surface, score unchanged", async () => {
     const { body, doc, id } = await verify(path, ALL_PARTIAL);
-    expect(doc.claimAnalysisVersion).toBe(CURRENT_CLAIM_ANALYSIS_VERSION);
     expect([doc.verdict, doc.consensusScore, doc.confidenceLabel]).toEqual(["partially_true", 88, "Medium"]);
     expect([body.consensusScore, body.confidenceLabel]).toEqual([88, "Medium"]);
     expect(labels(mapStoredVerificationToClientPayload(doc, id), doc)).toEqual(every("Medium"));
   });
 
-  it("the disputed part is named in the response and in a later read of the record, identically", async () => {
+  it("the disagreement rows are exactly main's: this change does not touch them", async () => {
     const { body, doc, id } = await verify(path, ALL_PARTIAL);
-    expect(body.whereModelsDisagree).toEqual([
-      {
-        point: "Conflicting assessments: (chatgpt) vs (claude)",
-        models: ["chatgpt", "claude"],
-        proposition: X,
-        sides: [
-          { modelId: "chatgpt", position: "correct", statement: X },
-          { modelId: "claude", position: "incorrect", statement: NOT_X },
-        ],
-      },
-    ]);
+    // Literal value of main 4570b783.
+    expect(body.whereModelsDisagree).toEqual([{ point: "Conflicting assessments: (chatgpt) vs (claude)", models: ["chatgpt", "claude"] }]);
     expect(mapStoredVerificationToClientPayload(doc, id).whereModelsDisagree).toEqual(body.whereModelsDisagree);
   });
 
@@ -189,11 +178,9 @@ describe.each(["personal", "team"] as const)("%s write path", (path) => {
 });
 
 describe("a stored legacy record", () => {
-  it("keeps its stored High label and its bare rows on every surface, and gains no stamp", async () => {
+  it("keeps its stored High label on every surface", async () => {
     const { doc, id } = await verify("personal", ALL_PARTIAL);
-    const { claimAnalysisVersion: _stamp, ...rest } = doc;
-    void _stamp;
-    const legacy = { ...rest, confidenceLabel: "High", auditBundle: { ...rest.auditBundle, confidenceLabel: "High" } } as ClaimVerificationFirestoreDoc;
+    const legacy = { ...doc, confidenceLabel: "High", auditBundle: { ...doc.auditBundle, confidenceLabel: "High" } } as ClaimVerificationFirestoreDoc;
     const before = JSON.stringify(legacy);
     const payload = mapStoredVerificationToClientPayload(legacy, id);
     expect(payload.consensusScore).toBe(88);
