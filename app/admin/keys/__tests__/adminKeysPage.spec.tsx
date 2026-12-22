@@ -8,6 +8,10 @@
  * fragment in the rendered tree even when the response carries one (B1, page side); a visible error state when the
  * status is unavailable (401, 403, 5xx, network failure); no text claiming a key is valid/verified/working; read-only
  * (no input, no form, GET only).
+ *
+ * G-15 O-1/O-2 fix: three states, never collapsed. "No key" ONLY for an explicit `configured: false`; a provider with
+ * no usable entry shows "Status unavailable"; an empty or structurally incomplete 200 shows an explicit
+ * unavailable-status message instead of a blank list.
  */
 
 import React from "react";
@@ -74,6 +78,9 @@ async function renderPage(): Promise<Rendered> {
 const count = (r: Rendered, s: string) => r.texts.filter((t) => t === s).length;
 const PRESENT = "Key present";
 const ABSENT = "No key";
+const UNKNOWN = "Status unavailable";
+const UNAVAILABLE_MESSAGE = /^Provider key status is unavailable\. The server response was empty or incomplete/;
+const hasUnavailableMessage = (r: Rendered) => r.texts.some((t) => UNAVAILABLE_MESSAGE.test(t));
 const DISCLAIMER = /Present does not mean the key is valid\./;
 
 /** No text claims operational validity. The single disclaimer sentence ("does not mean the key is valid") is allowed. */
@@ -88,6 +95,7 @@ function expectNoValidityClaim(r: Rendered) {
 function expectNoRows(r: Rendered) {
   expect(count(r, PRESENT)).toBe(0);
   expect(count(r, ABSENT)).toBe(0);
+  expect(count(r, UNKNOWN)).toBe(0);
 }
 function expectNoCanary(r: Rendered) {
   const hits = canaryNeedles().filter((n) => r.tree.includes(n));
@@ -136,11 +144,12 @@ describe("B3 admin keys page — presence indicators", () => {
     }
   });
 
-  it("only the literal boolean true counts as present ('true', 1, {} are not)", async () => {
+  it("only the literal boolean true counts as present; a non-boolean entry ('true', 1, {}) is 'Status unavailable', not 'No key'", async () => {
     const [a, b, c] = AUTHORITATIVE;
     nextResponse = okWith({ status: { ...allStatus(() => true), [a]: { configured: "true" }, [b]: { configured: 1 }, [c]: {} } });
     const r = await renderPage();
-    expect(count(r, ABSENT)).toBe(3);
+    expect(count(r, UNKNOWN)).toBe(3);
+    expect(count(r, ABSENT)).toBe(0);
     expect(count(r, PRESENT)).toBe(AUTHORITATIVE.length - 3);
   });
 
@@ -157,6 +166,82 @@ describe("B3 admin keys page — presence indicators", () => {
     const r = await renderPage();
     expect(count(r, PRESENT)).toBe(rest.length);
     expect(missing).toBeTruthy();
+  });
+});
+
+describe("G-15 O-1: unavailable status is distinct from an absent key", () => {
+  const rowState = (r: Rendered, label: string) => {
+    const i = r.texts.indexOf(label);
+    return i >= 0 ? r.texts[i + 1] : undefined;
+  };
+
+  it("a provider MISSING from the status shows 'Status unavailable' next to its own label, never 'No key'", async () => {
+    for (const missing of AUTHORITATIVE) {
+      const rest = AUTHORITATIVE.filter((id) => id !== missing);
+      nextResponse = okWith({ status: Object.fromEntries(rest.map((id) => [id, { configured: true }])), source: "deployment_environment", verified: false });
+      const r = await renderPage();
+      expect({ missing, present: count(r, PRESENT), absent: count(r, ABSENT), unknown: count(r, UNKNOWN) }).toEqual({ missing, present: rest.length, absent: 0, unknown: 1 });
+      expect(hasUnavailableMessage(r)).toBe(false);
+      expectNoValidityClaim(r);
+    }
+    nextResponse = okWith({ status: { chatgpt: { configured: true }, claude: { configured: false }, grok: { configured: true }, perplexity: { configured: true } } });
+    const r = await renderPage();
+    expect(rowState(r, "Google (Gemini)")).toBe(UNKNOWN);
+    expect(rowState(r, "Anthropic (Claude)")).toBe(ABSENT);
+    expect(r.texts.join(" ")).toMatch(/Status is unavailable for 1 of 5 providers\. Unavailable does not mean the key is missing\./);
+  });
+
+  it("negative control: an explicit configured:false shows 'No key' (and no unavailable text)", async () => {
+    nextResponse = okWith({ status: allStatus((id) => id !== "gemini"), source: "deployment_environment", verified: false });
+    const r = await renderPage();
+    expect(rowState(r, "Google (Gemini)")).toBe(ABSENT);
+    expect(count(r, ABSENT)).toBe(1);
+    expect(count(r, UNKNOWN)).toBe(0);
+    expect(r.texts.join(" ")).not.toMatch(/unavailable/i);
+  });
+
+  it("an entry that is null, an array or a primitive is 'Status unavailable', never 'No key'", async () => {
+    const [a, b, c, d] = AUTHORITATIVE;
+    nextResponse = okWith({ status: { ...allStatus(() => false), [a]: null, [b]: [false], [c]: false, [d]: "configured" } });
+    const r = await renderPage();
+    expect(count(r, UNKNOWN)).toBe(4);
+    expect(count(r, ABSENT)).toBe(AUTHORITATIVE.length - 4);
+  });
+});
+
+describe("G-15 O-2: an empty or incomplete 200 shows an explicit unavailable message, never a blank list", () => {
+  it.each([
+    ["empty status object", { status: {} }],
+    ["empty body", {}],
+    ["null body", null],
+    ["array body", []],
+    ["status null", { status: null }],
+    ["status array", { status: [] }],
+    ["status string", { status: "ok" }],
+    ["only unexpected providers", { status: { deepseek: { configured: true } } }],
+    ["every entry malformed", { status: Object.fromEntries(AUTHORITATIVE.map((id) => [id, { configured: "yes" }])) }],
+    ["legacy flat shape (no status wrapper)", Object.fromEntries(AUTHORITATIVE.map((id) => [id, { configured: true }]))],
+  ])("%s: unavailable message, no rows, no claim either way", async (_name, body) => {
+    nextResponse = okWith(body);
+    const r = await renderPage();
+    expect(hasUnavailableMessage(r)).toBe(true);
+    expectNoRows(r);
+    expectNoValidityClaim(r);
+  });
+
+  it("negative control: a normal 200 renders all rows and NO unavailable message (unchanged behaviour)", async () => {
+    const r = await renderPage();
+    expect(hasUnavailableMessage(r)).toBe(false);
+    expect(count(r, PRESENT)).toBe(AUTHORITATIVE.length);
+    expect(count(r, UNKNOWN)).toBe(0);
+    expect(r.texts.join(" ")).not.toMatch(/unavailable/i);
+  });
+
+  it("an HTTP error shows its own error only, not the unavailable-response message", async () => {
+    nextResponse = statusWith(503);
+    const r = await renderPage();
+    expect(hasUnavailableMessage(r)).toBe(false);
+    expect(r.texts).toContain("Could not load provider key status.");
   });
 });
 
@@ -209,10 +294,11 @@ describe("B3 admin keys page — status unavailable", () => {
     expectNoRows(r);
   });
 
-  it("malformed 200 (no status object): no presence rows, no claim either way", async () => {
+  it("malformed 200 (no status object): no presence rows, no claim either way, the unavailable message shows", async () => {
     nextResponse = okWith({ unexpected: true });
     const r = await renderPage();
     expectNoRows(r);
+    expect(hasUnavailableMessage(r)).toBe(true);
   });
 
   it("not an admin (unauthorized client state): no request is made and no rows render", async () => {

@@ -10,11 +10,13 @@
  */
 import "server-only";
 import { ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, PERPLEXITY_API_KEY, XAI_API_KEY } from "@/lib/env";
+import { PANEL_PROVIDERS, type PanelProvider } from "@/lib/admin/providerKeyStatus";
 
-/** The CONNECTOR_MAP providers (lib/connectors/index.ts), in display order. */
-export const PANEL_PROVIDERS = ["chatgpt", "claude", "grok", "perplexity", "gemini"] as const;
-export type PanelProvider = (typeof PANEL_PROVIDERS)[number];
+/** The provider list is defined once, in the client-safe `providerKeyStatus.ts`; re-exported for server callers. */
+export { PANEL_PROVIDERS };
+export type { PanelProvider };
 
+/** Record<PanelProvider, …>: the object literal below must name every provider exactly (the compiler enforces it). */
 export type ProviderCredentialPresence = Record<PanelProvider, { configured: boolean }>;
 
 const present = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
