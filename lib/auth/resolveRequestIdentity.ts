@@ -138,6 +138,10 @@ async function checkBearer(request: NextRequest): Promise<CredentialCheck> {
  * | invalid/expired/revoked | valid | unauthenticated (cookie's own reason) — no bearer fallback |
  * | invalid/expired/revoked | invalid/expired/revoked | unauthenticated (cookie's own reason) |
  *
+ * P-1: a cookie is "valid" here only if the browser's identity marker also
+ * agrees (lib/auth/sessionIdentityMarker.ts): alone, it must name the cookie's
+ * account; beside a bearer it may be absent, but not name another account.
+ *
  * Both credential checks run independently (cookie first, then bearer) —
  * whenever BOTH are present, BOTH must be inspected before a decision is
  * made; neither is ever skipped merely because the other already failed

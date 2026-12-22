@@ -55,7 +55,7 @@ import { perf } from "@/lib/utils/performance";
 import { nextSessionSyncState, canPerformProtectedMutation, type SessionSyncState } from "@/lib/client/authSessionStateMachine";
 import { createGenerationGuard } from "@/lib/client/authGeneration";
 import { establishServerSession, clearServerSession, clearSessionCookie, cancelPendingSessionSync, SESSION_CLEAR_TIMEOUT_MS } from "@/lib/client/sessionSync";
-import { claimSessionIdentity, hasSessionIdentityMarker, isClaimedByAnotherIdentity, isNoLongerCurrentIdentity } from "@/lib/client/sessionIdentityMarker";
+import { claimSessionIdentity, hasSessionIdentityMarker, isClaimedByAnotherIdentity, isNoLongerCurrentIdentity, markSessionSignedOut } from "@/lib/client/sessionIdentityMarker";
 import { logAuthSessionClientEvent } from "@/lib/client/authSessionTelemetry";
 import { clearLocalPrivateDataOnSignOut, clearOtherAccountsLocalData } from "@/lib/client/localPrivateData";
 import posthog from "posthog-js";
@@ -179,10 +179,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // P-1: a session from before the marker existed, or whose marker the browser
     // dropped, gets a "not found" workspace page until this sync has written the
     // marker. Reload that page once. If the marker cannot be stored, never.
-    let pageHadNoIdentity = !hasSessionIdentityMarker() && isWorkspacePage();
+    // Nor after the user has moved on: the next page rendered normally and may hold typed text.
+    let addressWithoutIdentity = !hasSessionIdentityMarker() && isWorkspacePage() ? window.location.href : null;
     const reloadIfPageHadNoIdentity = () => {
-      if (pageHadNoIdentity && hasSessionIdentityMarker() && isWorkspacePage()) window.location.reload();
-      pageHadNoIdentity = false;
+      if (addressWithoutIdentity !== null && hasSessionIdentityMarker() && window.location.href === addressWithoutIdentity) window.location.reload();
+      addressWithoutIdentity = null;
     };
 
     const timeoutId = setTimeout(() => {
@@ -212,11 +213,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
       syncInFlight.coalesced = false;
       // P-1: a sync this tab starts by itself, not on word from Firebase, may be
       // running before Firebase has told it that the account changed elsewhere.
-      if (isContinuation && isNoLongerCurrentIdentity(nextUser.uid)) {
+      const stopIfNoLongerCurrent = (): boolean => {
+        if (!isNoLongerCurrentIdentity(nextUser.uid)) return false;
         syncInFlight.user = null;
         logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
-        return;
-      }
+        return true;
+      };
+      if (isContinuation && stopIfNoLongerCurrent()) return;
       if (cookieSuspect) {
         // First, so that the server refuses the suspect cookie even if the clear gets no answer.
         if (isNewIdentity) claimSessionIdentity(nextUser.uid);
@@ -225,6 +228,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // or signs out, and any other failure signs out.
         await clearSuspectCookie();
         if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+        // The marker named this account before the clear. If it no longer does, another tab has signed in or out since.
+        if (stopIfNoLongerCurrent()) return;
       }
       const forceRefresh = forcedForRef.current !== nextUser;
       forcedForRef.current = nextUser;
@@ -424,8 +429,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // session is that account's, and clearing it would sign them out.
         if (signedOutUid !== null && isClaimedByAnotherIdentity(signedOutUid)) {
           cancelPendingSessionSync();
-        } else {
-          if (await clearServerSession()) cookieSuspect = false;
+        } else if (signedOutUid === null) {
+          // Nobody was signed in here, so this is no sign-out: recording one would stop a tab that has
+          // just signed in from renewing its session. Only a cookie that may still be there needs it.
+          if (await clearSessionCookie()) cookieSuspect = false;
+          else if (generationGuard.isCurrent(myGeneration)) markSessionSignedOut();
+        } else if (await clearServerSession()) {
+          cookieSuspect = false;
         }
         if (!generationGuard.isCurrent(myGeneration)) {
           logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });

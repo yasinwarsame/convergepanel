@@ -5,9 +5,11 @@
  *
  * Two closed lists, compared by exact text, so any new way in fails until
  * someone has looked at it: files whose code names the cookie at all, and every
- * line that verifies a session cookie. A name put together at run time
- * (`"__" + "session"`) would escape the first list, but the value can only be
- * turned into an identity by a call on the second.
+ * line that verifies a session cookie. A cookie name put together at run time
+ * escapes the first list, but verifying the value is then noticed by the second.
+ *
+ * This finds oversights, not evasion: code that also builds the method name at
+ * run time, or decodes the cookie without verifying it, is not noticed.
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -16,9 +18,9 @@ import ts from "typescript";
 import { isSessionSuperseded, sessionIdentityMarkerFor, SIGNED_OUT_MARKER } from "@/lib/auth/sessionIdentityMarker";
 
 const ROOT = path.resolve(__dirname, "../../..");
-const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs"], { cwd: ROOT, encoding: "utf8" })
+const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "*.ts", "*.tsx", "*.js", "*.jsx", "*.mjs", "*.cjs", "*.mts", "*.cts"], { cwd: ROOT, encoding: "utf8" })
   .split("\n")
-  .filter((f) => f && !/(^|\/)__tests__\/|\.(spec|test)\.[jt]sx?$/.test(f));
+  .filter((f) => f && !/(^|\/)__tests__\//.test(f)); // by folder only: a production helper could be called x.test.ts
 
 /** Source text of every string, template, identifier and regex token: comments never count, quoting never matters. */
 function scan(text: string, fileName: string) {
@@ -82,7 +84,7 @@ it("every read of the cookie in those files is followed by a marker check", () =
   // verifyAdminToken: accepts ID tokens only (verifyIdToken), which a session cookie never is.
   const EXEMPT: Record<string, number> = { "lib/firebase/auth-helpers.ts": 1 };
   for (const f of NAMES_COOKIE.filter((n) => n.startsWith("lib/"))) {
-    const reads = count(f, /get\((?:"__session"|SESSION_COOKIE)\)/g);
+    const reads = count(f, /get\(\s*(?:["'`]__session["'`]|SESSION_COOKIE)\s*\)/g);
     expect(reads).toBeGreaterThan(0);
     expect([f, count(f, /get\(SESSION_IDENTITY_COOKIE\)/g)]).toEqual([f, reads - (EXEMPT[f] ?? 0)]);
   }

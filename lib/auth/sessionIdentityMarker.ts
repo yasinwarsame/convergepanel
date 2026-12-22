@@ -17,7 +17,9 @@
  * nothing has superseded in writing (a tab running an older client, a marker
  * the browser dropped). The next sync writes the marker. A request that also
  * carries an ID token is decided by that token, which must verify and name the
- * same account, so older tabs, which send both, keep working.
+ * same account, so older tabs, which send both, keep working. Not once a newer
+ * tab has written a marker for another account: an older tab that then switches
+ * accounts is refused, token included, until any page loads the current client.
  *
  * The `__Host-` prefix stops a sibling subdomain from planting one. It needs
  * `Secure`, which `__session` always has as well.

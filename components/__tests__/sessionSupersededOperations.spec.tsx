@@ -405,7 +405,48 @@ describe("P-1: superseded session operations", () => {
   });
 });
 
+describe("P-1: a tab in which nobody was signed in", () => {
+  it("22. its first word from Firebase, arriving late, does not stop the tab that has just signed in", async () => {
+    const other = openTab();
+    const tab = openTab();
+    await tab.emit(user("A"));
+    await other.emit(null);
+    expect(await servedAs()).toEqual(AS(null));
+    await tab.emit(user("A"));
+    expect(tab.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it("22a. signing in while that first clean-up is unanswered: the new session stands", async () => {
+    const tab = openTab();
+    hold = (m) => m === "DELETE" && held.length === 0;
+    await tab.emit(null);
+    await tab.emit(user("A")); // cancels the clean-up, which then counts as failed
+    await held[0].deliver();
+    expect(tab.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it("22b. a leftover cookie is still removed, and refused if it cannot be", async () => {
+    for (const reachable of [true, false]) {
+      mockJar.set("__session", "s#A#leftover").set(MARKER, sessionIdentityMarkerFor("A"));
+      if (!reachable) (global as any).fetch = async () => Promise.reject(new TypeError("offline"));
+      await openTab().emit(null);
+      expect([reachable, jarOwner(), await servedAs()]).toEqual([reachable, reachable ? undefined : "A", AS(null)]);
+    }
+  });
+});
+
 describe("P-1: a session without the marker", () => {
+  it("12b. the marker is written so that a browser stores it, and outlives the session cookie", async () => {
+    const written: string[] = [];
+    Object.defineProperty((global as any).document, "cookie", { get: () => "", set: (c: string) => written.push(c) });
+    await openTab().emit(user("A"));
+    expect(new Set(written)).toEqual(new Set([`${MARKER}=1A; Path=/; Max-Age=518400; SameSite=Lax; Secure`])); // __Host-: Secure, Path=/, no Domain
+    const session = (await route.POST(request({ method: "POST", body: JSON.stringify({ idToken: "t#A#1" }) }))).headers.getSetCookie()[0];
+    expect(Number(/Max-Age=(\d+)/i.exec(session)![1])).toBeLessThan(518400);
+  });
+
   it("13. a leftover cookie authorizes nothing alone, whether the marker was never written or was removed", async () => {
     mockJar.set("__session", "s#A#leftover"); // e.g. a tab on an older client signed out, then its sign-in answer arrived
     expect(await servedAs()).toEqual(AS(null));
@@ -425,7 +466,7 @@ describe("P-1: a session without the marker", () => {
   });
 
   const reload = jest.fn();
-  const at = (pathname: string) => ((global as any).window = { location: { pathname, reload } });
+  const at = (pathname: string) => ((global as any).window = { location: { pathname, href: `https://app.test${pathname}`, reload } });
   beforeEach(() => reload.mockClear());
 
   it("15. a workspace page opened with a session from before the marker reloads once, then never", async () => {
@@ -439,6 +480,17 @@ describe("P-1: a session without the marker", () => {
     expect(reload).toHaveBeenCalledTimes(1);
     await openTab().emit(user("A")); // the reloaded page
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("15a. no reload once the user has moved to another workspace page: it may hold typed text", async () => {
+    at("/workspace/projects");
+    const tab = openTab();
+    at("/workspace/claims/new");
+    await tab.emit(user("A"));
+    expect(await servedAs()).toEqual(AS("A"));
+    at("/workspace/projects");
+    await tab.emit(user("A"));
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("15b. no reload outside the workspace, without a successful sync, or when the marker cannot be stored", async () => {
@@ -592,6 +644,82 @@ describe("P-1 with the session timeouts: clean-up is not a sign-out", () => {
     await wait(1500);
     expect(sent).toEqual([]);
     expect(await servedAs()).toEqual(AS(null));
+  });
+
+  it.each([
+    ["B signs in", async (one: Tab): Promise<void> => one.emit(user("B")), "B"],
+    ["the user signs out", async (one: Tab): Promise<void> => void (await one.clear(), await one.emit(null)), null],
+  ] as const)("20c. %s in another tab while the follow-up's cookie clear is open, answered or given up: A does not come back", async (_name, change, now) => {
+    for (const answered of [true, false]) {
+      mockJar.clear();
+      held = [];
+      hold = () => false;
+      const one = openTab();
+      await one.emit(user("A"));
+      const two = openTab();
+      let clears = 0;
+      hold = (m, who) => (m === "POST" ? who === "A" : clears++ === 0);
+      await two.emit(user("A"));
+      await wait(650); // the first attempt timed out, the follow-up's DELETE is open
+      expect(held.map((h) => h.method + (h.who ?? ""))).toEqual(["POSTA", "DELETE"]);
+      await change(one);
+      hold = () => false;
+      sent = [];
+      if (answered) await held[1].deliver();
+      await wait(200);
+      expect(sent).toEqual([]);
+      // A late DELETE can take B's cookie with it; that signs nobody in.
+      expect(await servedAs()).toEqual(AS(answered ? null : now));
+      if (now) {
+        await two.emit(user(now));
+        expect([two.state(), jarOwner()]).toEqual(["authenticated", now]);
+      }
+    }
+  });
+
+  it("20e. a tab whose follow-up stopped is not stuck: its next word from Firebase starts a sync", async () => {
+    const one = openTab();
+    await one.emit(user("A"));
+    const two = openTab();
+    const a = user("A");
+    hold = (m) => m === "POST";
+    await two.emit(a);
+    await one.clear();
+    await wait(650);
+    hold = () => false;
+    await two.emit(a);
+    expect(two.state()).toBe("authenticated");
+    expect(await servedAs()).toEqual(AS("A"));
+  });
+
+  it("20d. the same for a sync that starts by itself for a token that arrived meanwhile", async () => {
+    // After a successful sync, and after two timeouts: both start another sync without word from Firebase.
+    for (const timesOut of [false, true]) {
+      mockJar.clear();
+      held = [];
+      hold = () => false;
+      const one = openTab();
+      const two = openTab();
+      let n = 0;
+      let release: (() => void) | null = null;
+      let block = false;
+      const a: User = { uid: "A", getIdToken: async (): Promise<string> => { if (block) await new Promise<void>((r) => { release = r; }); return `t#A#v${n}`; } };
+      hold = (m) => m === "POST";
+      await two.emit(a);
+      if (timesOut) await wait(650);
+      n++;
+      await two.emit(a); // absorbed
+      if (timesOut) { block = true; await wait(700); }
+      else { block = true; hold = () => false; await held[0].deliver(); }
+      expect(release).not.toBeNull(); // it now looks whether a newer token arrived
+      hold = () => false;
+      block = false;
+      await one.emit(user("B"));
+      sent = [];
+      release!();
+      await flush();
+      expect([timesOut, sent.filter((x) => x === "POSTA"), await servedAs()]).toEqual([timesOut, [], AS("B")]);
+    }
   });
 
   it("21. switching to B while the clean-up of A's cookie gets no answer: A is refused meanwhile", async () => {
