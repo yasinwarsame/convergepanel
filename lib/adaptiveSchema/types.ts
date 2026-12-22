@@ -1321,11 +1321,45 @@ export interface AlignedClaim {
 
 export type AdaptiveGateStatus = "pass" | "caution" | "fail";
 
+/**
+ * Quality INC-2 (GC-1) — which condition of computeAdaptiveGate's rule decided the stored status. Recorded at execution
+ * time from the branch the rule actually took; never derived on read. Thresholds are GATE_THRESHOLDS (config.ts).
+ *   - certainty_below_caution: runCertainty < cautionMin → fail.
+ *   - load_bearing_splits: ≥ 2 of the top-N load-bearing claims are split → fail.
+ *   - pass: runCertainty ≥ passMin and no load-bearing split.
+ *   - certainty_in_caution_band: cautionMin ≤ runCertainty < passMin → caution.
+ *   - single_split_caution: exactly one load-bearing split at otherwise-passing certainty → caution.
+ *   - certainty_not_comparable: runCertainty fails every threshold comparison (NaN, or a missing value in a malformed
+ *     input), so the rule's final branch returns caution. Recorded so a reader never presents it as a certainty-band
+ *     result.
+ *   - factual_lookup_split_cap: factual_lookup only — a row split anywhere capped an otherwise-passing gate at caution.
+ */
+export type AdaptiveGateCause =
+  | "certainty_below_caution"
+  | "load_bearing_splits"
+  | "pass"
+  | "certainty_in_caution_band"
+  | "single_split_caution"
+  | "certainty_not_comparable"
+  | "factual_lookup_split_cap";
+
 export interface AdaptiveGateResult {
   status: AdaptiveGateStatus;
   runCertainty: number;
   loadBearingSplitCount: number;
   loadBearingClaims: AlignedClaim[];
+  /**
+   * Quality INC-2 (GC-1): the PRIMARY cause — the condition whose branch set the stored status, in the rule's own
+   * evaluation order (the first disjunct that held). Additive and optional: absent on every gate computed before
+   * INC-2. A reader must treat an absent cause as unknown and never reconstruct one from the stored numbers.
+   */
+  cause?: AdaptiveGateCause;
+  /**
+   * Quality INC-2 (GC-1): EVERY condition that held for the decided status, in the rule's fixed evaluation order
+   * (the primary cause is always causes[0]). Lists simultaneous causes, e.g. a fail with both ≥ 2 load-bearing splits
+   * and certainty below the caution floor is ["load_bearing_splits", "certainty_below_caution"]. Absent with `cause`.
+   */
+  causes?: AdaptiveGateCause[];
 }
 
 /** Decision-impact tier — mirrors lib/verificationGate/claimSeverity.ts's ClaimSeverity vocabulary. */

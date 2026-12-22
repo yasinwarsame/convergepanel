@@ -15,11 +15,11 @@
  */
 
 import "server-only";
-import { AdaptiveGateResult, AdaptiveGateStatus, AlignedClaim, QueryType } from "./types";
+import { AdaptiveGateCause, AdaptiveGateResult, AdaptiveGateStatus, AlignedClaim, QueryType } from "./types";
 import { GATE_THRESHOLDS } from "./config";
 import { claimSalience } from "./scoring";
 
-export type { AdaptiveGateResult, AdaptiveGateStatus };
+export type { AdaptiveGateCause, AdaptiveGateResult, AdaptiveGateStatus };
 
 /** Top-N claims by salience (how many models raised them) — the claims the gate treats as "load-bearing". */
 function topSalienceClaims(rows: AlignedClaim[], n: number): AlignedClaim[] {
@@ -34,17 +34,30 @@ export function computeAdaptiveGate(
   const loadBearingClaims = topSalienceClaims(rows, GATE_THRESHOLDS.loadBearingTopN);
   const loadBearingSplitCount = loadBearingClaims.filter((c) => c.status === "split").length;
 
+  // Quality INC-2 (GC-1): the decision below is unchanged — same conditions, same order, same thresholds. Each branch
+  // only ALSO records which of its conditions held (`causes`, in evaluation order; `causes[0]` is the primary cause).
+  // Pinned by gate.spec.ts's 10,000-input property test against a frozen copy of the pre-INC-2 function.
   let status: AdaptiveGateStatus;
+  let causes: AdaptiveGateCause[];
   if (loadBearingSplitCount >= 2 || runCertainty < GATE_THRESHOLDS.cautionMin) {
     // 2+ of the top-3 load-bearing claims unresolved, or certainty below the
     // caution floor — never a confident readout either way.
     status = "fail";
+    causes = [];
+    if (loadBearingSplitCount >= 2) causes.push("load_bearing_splits");
+    if (runCertainty < GATE_THRESHOLDS.cautionMin) causes.push("certainty_below_caution");
   } else if (runCertainty >= GATE_THRESHOLDS.passMin && loadBearingSplitCount === 0) {
     status = "pass";
+    causes = ["pass"];
   } else {
     // certainty in [cautionMin, passMin), or exactly one load-bearing split
     // at otherwise-high certainty.
     status = "caution";
+    causes = [];
+    if (runCertainty >= GATE_THRESHOLDS.cautionMin && runCertainty < GATE_THRESHOLDS.passMin) causes.push("certainty_in_caution_band");
+    if (loadBearingSplitCount === 1) causes.push("single_split_caution");
+    // Neither held: only a certainty that fails every comparison (NaN / missing) reaches this branch that way.
+    if (causes.length === 0) causes.push("certainty_not_comparable");
   }
 
   // factual_lookup: an exact/normalized answer mismatch is a hard split by
@@ -52,7 +65,8 @@ export function computeAdaptiveGate(
   // certainty score alone would otherwise read as "pass".
   if (schemaId === "factual_lookup" && status === "pass" && rows.some((r) => r.status === "split")) {
     status = "caution";
+    causes = ["factual_lookup_split_cap"];
   }
 
-  return { status, runCertainty, loadBearingSplitCount, loadBearingClaims };
+  return { status, runCertainty, loadBearingSplitCount, loadBearingClaims, cause: causes[0], causes };
 }

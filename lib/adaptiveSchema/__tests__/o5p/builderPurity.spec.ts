@@ -25,6 +25,12 @@
  * analysis-version stamp `analysisVersion` (analysisVersion.ts). It is an envelope label, not a computed value: it is
  * asserted to equal CURRENT_ANALYSIS_VERSION on every envelope, then removed before comparison, exactly like the
  * presentation marker. Every computed byte is still held to the unchanged 2c17feee hashes.
+ *
+ * Quality INC-2 (GC-1, owner-authorized local increment, 2026-12-22): every computed gate carries the additive
+ * `cause` / `causes` record of which rule condition decided its status. On every gate copy (live and persisted) they
+ * are asserted equal to a test-side statement of the rule over the gate's own stored inputs (gateCausesOracle below),
+ * then removed before comparison. The status, certainty, split count and load-bearing claims stay held to the unchanged
+ * 2c17feee hashes, so the decision itself cannot have moved.
  */
 jest.mock("@/lib/env", () => ({ ADAPTIVE_VERIFICATION_ENABLED: true, GEMINI_API_KEY: "k" }));
 jest.mock("@/lib/connectors/gemini", () => ({ callGemini: jest.fn() }));
@@ -104,6 +110,18 @@ async function run(schemaId: string, input: any[], mode: MockMode, retry?: { mod
   };
 }
 
+/** Test-side statement of the gate rule's conditions (GATE_THRESHOLDS 0.7 / 0.45 / top 3), from the stored gate. */
+function gateCausesOracle(gate: any, rows: any[], schemaId: string): string[] {
+  const c = gate.runCertainty;
+  const splits = gate.loadBearingSplitCount;
+  if (splits >= 2 || c < 0.45) return [...(splits >= 2 ? ["load_bearing_splits"] : []), ...(c < 0.45 ? ["certainty_below_caution"] : [])];
+  if (c >= 0.7 && splits === 0) return schemaId === "factual_lookup" && rows.some((r: any) => r.status === "split") ? ["factual_lookup_split_cap"] : ["pass"];
+  const out: string[] = [];
+  if (c >= 0.45 && c < 0.7) out.push("certainty_in_caution_band");
+  if (splits === 1) out.push("single_split_caution");
+  return out.length ? out : ["certainty_not_comparable"];
+}
+
 /**
  * The result as compared: JSON form, persisted timestamp normalized, the permitted marker removed (and counted).
  *
@@ -122,6 +140,15 @@ function comparable(res: any, schemaId: string): { value: any; markers: number[]
     delete value.persistedLegacyOutput.analysisVersion;
   }
   expect("analysisVersion" in (value ?? {})).toBe(false);
+  // Quality INC-2: each gate copy's cause record — asserted against the rule over its own stored inputs, then removed.
+  for (const holder of [value, value?.persistedLegacyOutput]) {
+    const gate = holder?.gate;
+    if (!gate) continue;
+    const expected = gateCausesOracle(gate, holder.alignedClaims ?? [], schemaId);
+    expect([schemaId, gate.causes, gate.cause]).toEqual([schemaId, expected, expected[0]]);
+    delete gate.cause;
+    delete gate.causes;
+  }
   for (const p of [value?.synthesisReport?.presentation, value?.persistedLegacyOutput?.synthesisReport?.presentation]) {
     if (p && MARKER in p) {
       markers.push(p[MARKER]);

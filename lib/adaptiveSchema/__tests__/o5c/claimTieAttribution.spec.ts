@@ -131,7 +131,10 @@ describe("fixtures vs the shipped 62577376 baseline", () => {
     // Core identity on the same rows: certainty and gate are unchanged (trust is never an input to either).
     const certainty = computeRunCertainty(rows, f.schemaId as any);
     expect(certainty).toBe(b.certainty);
-    expect(plain(computeAdaptiveGate(rows, certainty, f.schemaId as any))).toEqual(b.gate);
+    // Quality INC-2 (GC-1): the gate also records its cause; the decision fields stay equal to the shipped baseline.
+    const { cause: _cause, causes: _causes, ...gateDecision } = plain(computeAdaptiveGate(rows, certainty, f.schemaId as any));
+    expect(gateDecision).toEqual(b.gate);
+    expect(_causes[0]).toBe(_cause);
     // Grounding is the shipped derivation over the candidate's overall trust, never better than baseline.
     const g = deriveSourceGrounding({ trustSummary: t });
     expect(GROUNDING_RANK[g as "strong"]).toBeLessThanOrEqual(GROUNDING_RANK[b.grounding as "strong"]);
