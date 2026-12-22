@@ -280,9 +280,21 @@ const CABBDBB: Record<string, ReturnType<typeof run>> = {
   }
 };
 
+/**
+ * Quality INC-7 (SC-REL-2) — the one permitted difference from the captured tables, which are NOT re-captured: these
+ * partially_true mixes were labelled "High" and are now capped at "Medium". Every other field, and the governance
+ * decision, must still equal the captured value.
+ */
+const INC7_CAPPED = ["0A/2P/3I", "formatting variant 'Partially-Accurate' x2 + 3A"];
+function withInc7Ceiling(k: string, captured: ReturnType<typeof run>): ReturnType<typeof run> {
+  if (!INC7_CAPPED.includes(k)) return captured;
+  expect([captured.verdict, captured.confidenceLabel]).toEqual(["partially_true", "High"]);
+  return { ...captured, confidenceLabel: "Medium" };
+}
+
 describe("well-formed verdict mixes: governance input and decision unchanged by PR-1", () => {
   it.each(Object.keys(WELL_FORMED))("%s", (k) => {
-    expect(run(WELL_FORMED[k])).toEqual(CABBDBB[k]);
+    expect(run(WELL_FORMED[k])).toEqual(withInc7Ceiling(k, CABBDBB[k]));
   });
 });
 
@@ -423,7 +435,7 @@ const CABBDBB_MALFORMED: Record<string, ReturnType<typeof run>> = {
 
 describe("malformed verdict mixes: the intended PR-1 change (parse_error rows)", () => {
   it.each(Object.keys(MALFORMED))("%s", (k) => {
-    expect(run(MALFORMED[k])).toEqual(PR1_MALFORMED[k]);
+    expect(run(MALFORMED[k])).toEqual(withInc7Ceiling(k, PR1_MALFORMED[k]));
     expect(run(MALFORMED[k])).not.toEqual(CABBDBB_MALFORMED[k]);
   });
 
