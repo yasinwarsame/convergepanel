@@ -53,7 +53,12 @@ const UNCHANGED: [string, string][] = [
   ["lib/adaptiveSchema/decisionReceiptBuilder.ts", "0c8e06fba67884fd4bea1b862f946463fa30ee6e98705a2e470dec7a7c11634d"],
   // ITEM6A-REPIN lib/adaptiveSchema/decisionSupportAlignment.ts: sha256 792f32ebd5fbe43881a34466e8dc8cae1c083caee6af19f712c70bbe43bd9462 → fde22be28c10d920d9708110f18298320d6f4f7bef8f5b210499c2cf8e14a69b. Item 6A (owner-authorized 2026-11-22): authoritative user-criterion provenance from the original request only, one shared accessor (criterionProvenance.ts), Receipt suffixes, legacy unverified disclosure; no other change. Fail-closed fallback (owner 2026-11-23): new criteria never attributed to the user (source = NEW_RESULT_CRITERION_SOURCE); no other change.
   ["lib/adaptiveSchema/decisionSupportAlignment.ts", "fde22be28c10d920d9708110f18298320d6f4f7bef8f5b210499c2cf8e14a69b"],
-  ["lib/adaptiveSchema/reportSummary.ts", "3acc265a3cc1ddf994d94bc09a48666b5a366980d7fe6e1f399778bbc12e948d"],
+  // INC3-REPIN lib/adaptiveSchema/reportSummary.ts: sha256 3acc265a3cc1ddf994d94bc09a48666b5a366980d7fe6e1f399778bbc12e948d → b88ff8b0d58fe0f710775d54b341de78f02c56e99adff4c8336cc087ee8f98ab.
+  // Quality INC-3 (owner-authorized frozen-file exception 2026-12-22, this file only): ONE added line in
+  // deriveSourceGrounding's trustSummary branch, returning "unscored" when the stored citationApplicability record says
+  // so. A summary without that record (every legacy record; every run with the flag off) derives exactly as before.
+  // lib/adaptiveSchema/__tests__/citationGroundingException.spec.ts removes that line and requires the original blob.
+  ["lib/adaptiveSchema/reportSummary.ts", "b88ff8b0d58fe0f710775d54b341de78f02c56e99adff4c8336cc087ee8f98ab"],
   // REVIEW-BINDING-REPIN lib/adaptiveSchema/exportContentDerivation.ts: 4f520bf8c61cba47e8508da6211f155dd281886d624037239f746bd215e4d298 → 724884d7768eb5bfd95a9e3b1a9b369dd5da3551c88e29e8e48515ff73b0a736. legacy label from the shared wording (the fail-closed wording on a marked rendition); exportRenditionRows added.
   ["lib/adaptiveSchema/exportContentDerivation.ts", "724884d7768eb5bfd95a9e3b1a9b369dd5da3551c88e29e8e48515ff73b0a736"],
   ["lib/adaptiveSchema/reportStatus.ts", "88dc403ded11dc7a52811d9a7102aa7f697abb69ccc5a19d52e639369ca5d957"],

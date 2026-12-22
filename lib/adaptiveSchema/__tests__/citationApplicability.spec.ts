@@ -208,6 +208,8 @@ describe("INC-3 mandatory negative control (seeded property, 2,000 panels)", () 
         expect(RANK[rec.overall.groundingLevel]).toBeLessThanOrEqual(RANK[deriveSourceGrounding({ trustSummary: legacy })]);
         scored += 1;
       }
+      // The displayed level (the real deriveSourceGrounding) is the record's: unscored, or exactly the earlier label.
+      expect(deriveSourceGrounding({ trustSummary: withCitationApplicability(schema, results, legacy) })).toBe(anyNa ? "unscored" : deriveSourceGrounding({ trustSummary: legacy }));
       // The earlier fields are never touched.
       expect(withCitationApplicability(schema, results, legacy)).toEqual({ ...legacy, citationApplicability: rec });
     }

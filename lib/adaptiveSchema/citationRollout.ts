@@ -8,9 +8,11 @@
  * then this constant is the flag, and it is off.
  *
  * Off (default): finalizeAdaptiveRun's trust summary is byte-identical to main — no field added, nothing recomputed.
- * On: the trust summary gains the additive `citationApplicability` record (citationApplicability.ts). Turning it on
- * requires a separate, reviewed change AND the pinned-consumer exception recorded in INC-3-RESULT.md: until
- * reportSummary.ts's deriveSourceGrounding reads the record, no surface (web or export) shows the new state.
+ * On: NEW runs' trust summaries gain the additive `citationApplicability` record (citationApplicability.ts), and
+ * reportSummary.ts's deriveSourceGrounding reads it, so the summary bar and the PDF / DOCX / JSON exports show "Not
+ * scored" together. Records stored without it keep their stored label. The switch acts at generation time only: turning
+ * it off again does not relabel a run that already stored the record. Turning it on is a separate owner decision;
+ * INC-3-FROZEN-EXCEPTION-RESULT.md lists the surfaces that would still show the earlier per-model citation percentage.
  * Tests override this module with jest.mock / jest.doMock.
  */
 export const CITATION_NOT_APPLICABLE_ENABLED = false as boolean;
