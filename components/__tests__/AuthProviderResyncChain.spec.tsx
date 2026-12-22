@@ -608,6 +608,44 @@ describe("an account change clears the old cookie before anything else (standalo
     expect([calls, deletes, ctx.syncState]).toEqual([["token", "POST", "POST"], 0, "authenticated"]);
   });
 
+  it("one confirmed clear is enough: the sync after it sends no second DELETE", async () => {
+    const b = await changeToB();
+    server = "hang";
+    await run(HOUR);
+    expect(ctx.syncState).toBe("session_error");
+    calls = [];
+    server = "ok";
+    await emit(b, "later");
+    await run(5000);
+    expect([calls, ctx.syncState]).toEqual([["POST"], "authenticated"]);
+  });
+
+  it("a failed clear is forgotten once the POST has replaced the cookie: the next refresh sends no DELETE", async () => {
+    await signedIn();
+    failDelete = "500";
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin-b");
+    await run(5000);
+    failDelete = null;
+    calls = [];
+    await emit(b, "hour1");
+    await run(5000);
+    expect([calls, ctx.syncState]).toEqual([["POST"], "authenticated"]);
+  });
+
+  it("a token during a last clear that cannot be confirmed does not keep B signed in", async () => {
+    await signedIn();
+    hangDelete = true;
+    server = "hang";
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin-b");
+    await run(2 * SESSION_CLEAR_TIMEOUT_MS + REFRESH_MS + 2 * SESSION_POST_TIMEOUT_MS + 5000); // inside the last clear
+    expect([ctx.syncState, deletes, posts.length]).toEqual(["session_error", 3, 2]);
+    await emit(b, "during-clear");
+    await run(SESSION_CLEAR_TIMEOUT_MS);
+    expect([posts.length, mockSignOut.mock.calls.length]).toEqual([2, 1]);
+  });
+
   it("unmounted during a hung follow-up: no request afterwards (L-6)", async () => {
     server = "hang";
     await emit(new SdkUser("uid-a"), "signin");
