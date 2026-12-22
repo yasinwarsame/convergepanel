@@ -35,11 +35,16 @@ export default function AdminKeysPage() {
 
   useEffect(() => {
     if (authLoading) return;
+    // Never keep an earlier account's result on screen while, or after, this run loads its own.
+    setStatus(null);
+    setUnavailable(false);
+    setError("");
     if (!isAdmin || !user) {
       setLoading(false);
       return;
     }
     let cancelled = false;
+    setLoading(true);
     (async () => {
       try {
         const { authedFetch } = await import("@/lib/client/authedFetch");
@@ -47,7 +52,10 @@ export default function AdminKeysPage() {
         if (res.status === 401) throw new Error("Your session may have expired. Please refresh the page or sign in again.");
         if (res.status === 403) throw new Error("This page requires the system administrator role.");
         if (!res.ok) throw new Error("Could not load provider key status.");
-        const parsed = parseProviderKeyStatus(await res.json());
+        const parsed = parseProviderKeyStatus(
+          // A 200 whose body is empty or not JSON is an unavailable status, not a parser error to show.
+          await res.json().catch(() => null)
+        );
         if (!cancelled) {
           setStatus(parsed);
           setUnavailable(parsed === null);

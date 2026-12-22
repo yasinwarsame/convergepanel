@@ -87,8 +87,7 @@ FIREBASE_CLIENT_EMAIL=<service-account>@<isolated-project-id>.iam.gserviceaccoun
 # IMPORTANT: Keep the quotes and \n characters exactly as they appear in the JSON file
 FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC...\n-----END PRIVATE KEY-----\n"
 
-# Optional: API keys can be set here or via Admin UI
-# Firestore keys take precedence over environment variables
+# Optional: provider API keys. Environment variables are the only place they are read from.
 OPENAI_API_KEY=your_openai_api_key_here
 ANTHROPIC_API_KEY=your_anthropic_api_key_here
 XAI_API_KEY=your_xai_api_key_here
@@ -102,8 +101,8 @@ PERPLEXITY_API_KEY=your_perplexity_api_key_here
 
 **Note**: 
 - You don't need all API keys. ChatGPT or Claude without a key returns an explicit `provider_not_configured` error (never a mock or fabricated response), is never replaced by the DeepSeek fallback, and is excluded from consensus/agreement and from the responded-model counts (it still counts as a selected model). Gemini, Grok and Perplexity return their own missing-key errors; a missing Gemini key can still be answered by the labelled DeepSeek fallback when `DEEPSEEK_API_KEY` is set. A DeepSeek-substituted slot is always shown as "DeepSeek (substituting <model>)", never as the requested model, and several slots answered by DeepSeek count as one independent model: agreement, consensus and synthesis need at least two independent executing models (models dispatched ≥ successful responses ≥ independent executing models).
-- API keys can be managed via the Admin UI (Firestore) or via environment variables.
-- Firestore-stored keys take precedence over environment variables.
+- Provider API keys are read only from environment variables. The Admin UI shows whether each key is present; it cannot set or change one.
+- To replace a key, change it in the deployment environment and redeploy.
 
 ### Running the Application
 
@@ -343,22 +342,21 @@ ConvergePanel includes an admin-only dashboard for managing API keys and users.
 2. Navigate to `/admin` (link appears in TopNav for admins only)
 3. You'll see:
    - **Overview**: Dashboard with user and model statistics
-   - **API Keys**: Manage LLM API keys for all models
+   - **API Keys**: See whether each provider key is present (read-only)
    - **Users**: View, disable/enable, and delete users
 
 ### Admin Features
 
-- **API Key Management**: View and update API keys stored in Firestore
+- **API Key Status**: See whether each provider key is present in the deployment environment (read-only; SYSTEM_ADMIN only)
 - **User Management**: List users, disable/enable accounts, delete users
-- **Secure Storage**: Keys stored in Firestore, only accessible to admins
 - **Role-Based Access**: admin routes are protected by scope-explicit guards — the `admin: true` custom claim for SYSTEM_ADMIN routes, and the claim or a verified, enabled `ADMIN_EMAILS` address for the ADMIN_PORTAL read tier
 
 ### Key Storage
 
-- **Firestore**: API keys are stored in `appConfig/modelKeys` document
-- **Fallback**: If Firestore keys are missing, falls back to environment variables
-- **Security**: Keys are stored server-side only, never exposed to clients
-- **Access Control**: Only admins can read/write keys (enforced by Firestore rules)
+- **Source**: Provider API keys are read only from server-side environment variables
+- **Admin UI**: Reports presence only; it never returns, shows or stores a key or any part of one
+- **Replacing a key**: Change it in the deployment environment and redeploy
+- **Retired**: The app no longer reads or writes keys in the Firestore document `appConfig/modelKeys`
 
 **Important Security Notes**:
 - The admin dashboard is protected by middleware and requires authentication
@@ -483,9 +481,7 @@ There are no built-in defaults: every `NEXT_PUBLIC_FIREBASE_*` value must be set
 | `GEMINI_API_KEY` | Google API key for Gemini 3.5 Flash-Lite | No (explicit missing-key error, never a mock; can be answered by the labelled DeepSeek fallback when `DEEPSEEK_API_KEY` is set and `google` is in the fallback list, which it is by default) |
 
 **Note**: 
-- API keys can be set via environment variables OR via the Admin UI
-- Firestore keys (set via Admin UI) take precedence over environment variables
-- If Firestore keys are missing, the app falls back to environment variables
+- Provider API keys are read only from environment variables; the Admin UI cannot set them
 
 ## Development
 

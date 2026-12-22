@@ -19,13 +19,13 @@ repository grep (app/, lib/, components/, middleware.ts) for
 
 The earlier design estimate was ~22 admin + ~8 governance handlers. Actual:
 
-- **21** handlers in **16** route files under `app/api/admin/**` (17 SYSTEM_ADMIN,
+- **20** handlers in **16** route files under `app/api/admin/**` (16 SYSTEM_ADMIN,
   4 ADMIN_PORTAL). The 22nd of the estimate was the secret bootstrap route, retired
   in S1 (the file no longer exists).
 - **8** governance handlers in 6 files. Only **2** are a single privileged tier
   (GOVERNANCE_ADMIN) and are wired to the guard. The other 6 serve a mixed
   audience and are deliberately left on their existing mechanism (see below).
-- Total wired: **23** handlers.
+- Total wired: **22** handlers (23 before G-15 removed `POST /api/admin/keys`).
 
 ## Wired to `requirePrivilegedAccess`
 

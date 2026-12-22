@@ -313,3 +313,67 @@ describe("B3 admin keys page — status unavailable", () => {
     expect(r.texts.join(" ")).toMatch(DISCLAIMER);
   });
 });
+
+describe("review R1 fixes", () => {
+  it.each([
+    ["empty body", "Unexpected end of JSON input"],
+    ["HTML body", "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON"],
+  ])("200 with an %s: the unavailable message shows, not the parser's error text", async (_name, parserText) => {
+    nextResponse = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError(parserText);
+      },
+    });
+    const r = await renderPage();
+    expect(hasUnavailableMessage(r)).toBe(true);
+    expect(r.tree).not.toContain("JSON");
+    expectNoRows(r);
+  });
+
+  /** Mounts once, then changes the signed-in state in place, as an account switch in one tab does. */
+  async function switchInPlace(change: () => void): Promise<{ before: string; after: string }> {
+    let r: TestRenderer.ReactTestRenderer;
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await act(async () => { await new Promise((res) => setImmediate(res)); });
+    };
+    await act(async () => { r = TestRenderer.create(<AdminKeysPage />); });
+    await settle();
+    const before = JSON.stringify(r!.toJSON());
+    change();
+    await act(async () => { r!.update(<AdminKeysPage />); });
+    await settle();
+    const after = JSON.stringify(r!.toJSON());
+    r!.unmount();
+    return { before, after };
+  }
+
+  it("switching to an account that gets a 403 clears the earlier account's rows", async () => {
+    const { before, after } = await switchInPlace(() => {
+      authState.user = { uid: "u-other" };
+      nextResponse = statusWith(403);
+    });
+    expect(before).toContain(PRESENT);
+    expect(after).toContain("This page requires the system administrator role.");
+    expect(after).not.toContain(PRESENT);
+  });
+
+  it("losing the admin state clears the rows without another request", async () => {
+    const { before, after } = await switchInPlace(() => { authState.isAdmin = false; });
+    expect(before).toContain(PRESENT);
+    expect(after).not.toContain(PRESENT);
+    expect(authedFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a later success clears an earlier error", async () => {
+    nextResponse = statusWith(403);
+    const { before, after } = await switchInPlace(() => {
+      authState.user = { uid: "u-other" };
+      nextResponse = okWith({ status: allStatus(() => true), source: "deployment_environment", verified: false });
+    });
+    expect(before).toContain("This page requires the system administrator role.");
+    expect(after).not.toContain("This page requires the system administrator role.");
+    expect(after).toContain(PRESENT);
+  });
+});
