@@ -39,6 +39,18 @@ describe("establishServerSession", () => {
     jest.clearAllMocks();
   });
 
+  it.each([["newer", 1, 1], ["older", 0, 0]] as const)("P-1: of two open syncs of one account, only the newer may clean up (the %s one fails)", async (_n, failing, clears) => {
+    const answers: ((r: Response) => void)[] = [];
+    fetchMock.mockImplementation((_u, init) => (init.method === "DELETE" ? Promise.resolve(jsonResponse(200, {})) : new Promise((r) => answers.push(r))));
+    const outcomes = [establishServerSession(mockUser("user-1")), establishServerSession(mockUser("user-1"))];
+    await new Promise((r) => setImmediate(r));
+    answers[failing](jsonResponse(200, { authenticated: true, uid: "someone-else" }));
+    expect(await outcomes[failing]).toEqual({ ok: false, reason: "uid_mismatch" });
+    expect(fetchMock.mock.calls.filter(([, init]) => init.method === "DELETE")).toHaveLength(clears);
+    answers[1 - failing](jsonResponse(200, { authenticated: true, uid: "user-1" }));
+    expect(await outcomes[1 - failing]).toEqual({ ok: true, uid: "user-1" });
+  });
+
   it("returns ok:true and the server uid on a successful, matching response", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, { authenticated: true, uid: "user-1" }));
     const user = mockUser("user-1");

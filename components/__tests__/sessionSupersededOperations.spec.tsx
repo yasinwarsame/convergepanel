@@ -444,6 +444,12 @@ describe("P-1: a session without the marker", () => {
   it("15b. no reload outside the workspace, without a successful sync, or when the marker cannot be stored", async () => {
     at("/workspaces-guide");
     await openTab().emit(user("A"));
+    // Loaded elsewhere, then moved into the workspace by a link while the sync ran.
+    at("/");
+    mockJar.clear();
+    const moving = openTab();
+    at("/workspace");
+    await moving.emit(user("A"));
     at("/workspace");
     mockJar.clear();
     mockState.outage = true;
@@ -453,7 +459,7 @@ describe("P-1: a session without the marker", () => {
     Object.defineProperty((global as any).document, "cookie", { get: () => "", set: () => undefined });
     await openTab().emit(user("A"));
     await openTab().emit(user("A"));
-    expect(sent.filter((x) => x === "POSTA")).toHaveLength(4);
+    expect(sent.filter((x) => x === "POSTA")).toHaveLength(5);
     expect(reload).not.toHaveBeenCalled();
   });
 });
@@ -558,6 +564,21 @@ describe("P-1 with the session timeouts: clean-up is not a sign-out", () => {
     expect(two.state()).not.toBe("authenticated");
     await two.emit(user("B"));
     expect([one.state(), two.state(), jarOwner()]).toEqual(["authenticated", "authenticated", "B"]);
+  });
+
+  it("20a. B signs in while the sleeping tab's follow-up is already open: its timeout does not clear B's cookie", async () => {
+    const one = openTab();
+    await one.emit(user("A"));
+    const two = openTab();
+    hold = (m, who) => m === "POST" && who === "A";
+    await two.emit(user("A"));
+    await wait(700); // the first attempt timed out, the follow-up is open
+    expect(sent.filter((x) => x === "POSTA")).toHaveLength(3);
+    await one.emit(user("B"));
+    sent = [];
+    await wait(900);
+    expect(sent).toEqual([]);
+    expect(await servedAs()).toEqual(AS("B"));
   });
 
   it("20b. the same when the other tab signed out: the follow-up stops, and nobody is signed in", async () => {
