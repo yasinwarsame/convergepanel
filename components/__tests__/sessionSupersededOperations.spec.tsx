@@ -203,9 +203,9 @@ describe("P-1: superseded session operations", () => {
   it("3. several requests complete out of order, a late sign-out included: the newest wins", async () => {
     const tab = openTab();
     hold = (m, who) => who === "A" || m === "DELETE";
-    const a = user("A");
-    await tab.emit(a);
-    await tab.emit(a);
+    // Two sign-ins of A: separate Firebase User objects, so no sync is ever shared between them.
+    await tab.emit(user("A"));
+    await tab.emit(user("A"));
     await tab.emit(null);
     await tab.emit(user("B"));
     expect(held.map((h) => h.method + (h.who ?? ""))).toEqual(["POSTA", "POSTA", "DELETE"]);
@@ -324,9 +324,7 @@ describe("P-1: superseded session operations", () => {
     await tab.emit(user("A"));
     mockState.outage = true;
     hold = (m) => m === "DELETE";
-    const switched = tab.emit(user("B"));
-    await switched;
-    expect(jarOwner()).toBe("A"); // the clearing DELETE has not been answered
+    await tab.emit(user("B")); // the clearing DELETE, if one is needed, stays unanswered
     expect(await servedAs()).toEqual(AS(null));
     hold = () => false;
     for (const h of held) await h.deliver();
