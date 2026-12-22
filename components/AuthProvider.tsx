@@ -137,6 +137,22 @@ export function AuthProvider({ children }: AuthProviderProps) {
     // sign-out cleanup must not depend on whether their sync succeeded.
     const lastIdentityRef = { current: null as string | null };
 
+    // Re-sync chain (reproduced in a real browser): a sync's forced
+    // `getIdToken(true)` makes Firebase fire onIdTokenChanged in this tab and,
+    // through shared persistence, in every other tab. When each callback starts
+    // another forced sync, that never ends once a refresh takes about a second.
+    // - Same tab: a callback for the SAME User object while its sync is still
+    //   current belongs to that sync and starts nothing. If it brought a newer
+    //   token than the one posted, one unforced follow-up sync runs with it,
+    //   whether this sync succeeded or failed.
+    // - A sync that gets no answer in time also gets one follow-up. A follow-up
+    //   that fails gets none, so a failure costs at most one extra sync.
+    // - Other tabs: only the first sync of a User object forces a new token.
+    // Object identity, not uid: a new sign-in of the same account is a new
+    // object and must supersede the old sync.
+    const syncInFlight = { user: null as User | null, generation: 0, coalesced: false };
+    const forcedForRef = { current: null as User | null };
+
     const timeoutId = setTimeout(() => {
       if (!resolved && isMounted) {
         console.warn("[AuthProvider] Auth check timeout (3s) - unblocking shell, assuming no user");
@@ -158,8 +174,116 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
     }, 3000);
 
+    const syncWithServer = async (nextUser: User, isNewIdentity: boolean, myGeneration: number, isFollowUp = false): Promise<void> => {
+      syncInFlight.user = nextUser;
+      syncInFlight.generation = myGeneration;
+      syncInFlight.coalesced = false;
+      const forceRefresh = forcedForRef.current !== nextUser;
+      forcedForRef.current = nextUser;
+      let postedToken: string | null = null;
+      const syncUser = {
+        uid: nextUser.uid,
+        getIdToken: async (force?: boolean): Promise<string> => (postedToken = await nextUser.getIdToken(force)),
+      };
+      const absorbedNewerToken = async (): Promise<boolean> => {
+        if (!syncInFlight.coalesced) return false;
+        const currentToken = await nextUser.getIdToken().catch(() => postedToken);
+        return currentToken !== postedToken;
+      };
+      let followUp = false;
+      const outcome = await establishServerSession(syncUser, {
+        generation: myGeneration,
+        forceRefresh,
+        beforeFailClosed: async (reason) => {
+          if (!isMounted || !generationGuard.isCurrent(myGeneration)) return false;
+          followUp = !isFollowUp && reason !== "uid_mismatch" && (await absorbedNewerToken());
+          // Nothing newer to sync: stop absorbing now, so a slow cookie clear cannot hold later callbacks.
+          if (!followUp && generationGuard.isCurrent(myGeneration)) syncInFlight.user = null;
+          return followUp;
+        },
+      });
+
+      if (!generationGuard.isCurrent(myGeneration)) {
+        // A newer callback (another refresh, a switch, a logout) has already
+        // started since this one began — its own processing owns state now.
+        logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
+        return;
+      }
+      // Still current, so the record is this sync's own.
+      if (!outcome.ok && !isFollowUp && (outcome.reason === "timeout" || outcome.reason === "network_error")) {
+        followUp = outcome.reason === "timeout" || (await absorbedNewerToken());
+        if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+      }
+      if (followUp) {
+        // No sign-out and no state change yet: the follow-up decides.
+        await syncWithServer(nextUser, isNewIdentity, generationGuard.next(), true);
+        return;
+      }
+      const coalesced = syncInFlight.coalesced;
+      syncInFlight.user = null;
+
+      if (outcome.ok) {
+        prevUidRef.current = outcome.uid;
+        dispatchSync({ type: isNewIdentity ? "session_sync_succeeded" : "token_refresh_succeeded" });
+
+        // Admin claim check — only meaningful once the server agrees this is
+        // the current identity. Non-blocking for isMounted races: guarded by
+        // the SAME generation check above before this point.
+        try {
+          const tokenResult = await getIdTokenResult(nextUser);
+          if (isMounted && generationGuard.isCurrent(myGeneration)) {
+            setIsAdmin(tokenResult.claims.admin === true);
+            setAdminResolved(true);
+          }
+        } catch {
+          if (isMounted && generationGuard.isCurrent(myGeneration)) {
+            setIsAdmin(false);
+            setAdminResolved(true);
+          }
+        }
+
+        if (coalesced && postedToken !== null) {
+          const currentToken = await nextUser.getIdToken().catch(() => postedToken);
+          if (isMounted && currentToken !== postedToken && generationGuard.isCurrent(myGeneration)) {
+            await syncWithServer(nextUser, false, generationGuard.next());
+          }
+        }
+      } else if (outcome.reason === "timeout") {
+        // Two syncs in a row got no answer. That says nothing about the session,
+        // so Firebase stays signed in and no cookie is cleared, but the tab is
+        // non-mutating until a sync succeeds. The next token change starts one.
+        prevUidRef.current = null;
+        dispatchSync({ type: isNewIdentity ? "session_sync_failed" : "token_refresh_failed" });
+        setIsAdmin(false);
+        setAdminResolved(true);
+      } else {
+        // Fail closed: `establishServerSession` already cleared the server
+        // cookie. The previous identity must never be retained on the
+        // client either, so sign Firebase out too — this itself fires
+        // another onIdTokenChanged(null) callback that completes the
+        // transition to `signed_out`.
+        prevUidRef.current = null;
+        dispatchSync({ type: isNewIdentity ? "session_sync_failed" : "token_refresh_failed" });
+        setIsAdmin(false);
+        setAdminResolved(true);
+        try {
+          await signOut(auth);
+        } catch {
+          // If sign-out itself fails, the state machine is already in
+          // session_error (never authenticated), which is the fail-closed
+          // outcome this branch exists to guarantee.
+        }
+      }
+    };
+
     const unsubscribe = onIdTokenChanged(auth, async (nextUser) => {
       if (!isMounted) return;
+
+      if (nextUser && nextUser === syncInFlight.user && generationGuard.isCurrent(syncInFlight.generation)) {
+        syncInFlight.coalesced = true;
+        logAuthSessionClientEvent("sync_callback_coalesced", { operationGeneration: syncInFlight.generation });
+        return;
+      }
 
       const myGeneration = generationGuard.next();
 
@@ -188,6 +312,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         // the cache in between.
         const hadIdentity = prevUidRef.current !== null || lastIdentityRef.current !== null;
         lastIdentityRef.current = null;
+        forcedForRef.current = null;
         // Round 2 (review B1): the /verify pending input is cleared only when
         // a signed-in identity signs out — an anonymous cold load also lands
         // here and must keep it (lib/client/verifyPrefill.ts).
@@ -236,52 +361,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
         dispatchSync({ type: "token_refresh_started" });
       }
 
-      const outcome = await establishServerSession(nextUser, { generation: myGeneration });
-
-      if (!generationGuard.isCurrent(myGeneration)) {
-        // A newer callback (another refresh, a switch, a logout) has already
-        // started since this one began — its own processing owns state now.
-        logAuthSessionClientEvent("stale_auth_operation_discarded", { operationGeneration: myGeneration });
-        return;
-      }
-
-      if (outcome.ok) {
-        prevUidRef.current = outcome.uid;
-        dispatchSync({ type: isNewIdentity ? "session_sync_succeeded" : "token_refresh_succeeded" });
-
-        // Admin claim check — only meaningful once the server agrees this is
-        // the current identity. Non-blocking for isMounted races: guarded by
-        // the SAME generation check above before this point.
-        try {
-          const tokenResult = await getIdTokenResult(nextUser);
-          if (isMounted && generationGuard.isCurrent(myGeneration)) {
-            setIsAdmin(tokenResult.claims.admin === true);
-            setAdminResolved(true);
-          }
-        } catch {
-          if (isMounted && generationGuard.isCurrent(myGeneration)) {
-            setIsAdmin(false);
-            setAdminResolved(true);
-          }
-        }
-      } else {
-        // Fail closed: `establishServerSession` already cleared the server
-        // cookie. The previous identity must never be retained on the
-        // client either, so sign Firebase out too — this itself fires
-        // another onIdTokenChanged(null) callback that completes the
-        // transition to `signed_out`.
-        prevUidRef.current = null;
-        dispatchSync({ type: isNewIdentity ? "session_sync_failed" : "token_refresh_failed" });
-        setIsAdmin(false);
-        setAdminResolved(true);
-        try {
-          await signOut(auth);
-        } catch {
-          // If sign-out itself fails, the state machine is already in
-          // session_error (never authenticated), which is the fail-closed
-          // outcome this branch exists to guarantee.
-        }
-      }
+      await syncWithServer(nextUser, isNewIdentity, myGeneration);
     });
 
     return () => {

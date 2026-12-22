@@ -26,11 +26,60 @@ export interface MinimalAuthUser {
 
 export type SessionSyncOutcome =
   | { ok: true; uid: string }
-  | { ok: false; reason: "network_error" | "server_error" | "invalid_response" | "uid_mismatch" };
+  | { ok: false; reason: "network_error" | "timeout" | "server_error" | "invalid_response" | "uid_mismatch" };
+
+/**
+ * Longest wait for one session POST, answer body included. The route has no
+ * deadline of its own; its slowest ordinary success is firebase-admin's token
+ * exchange plus createSessionCookie, each limited to 25 s by the SDK, plus a
+ * public-key fetch and a cold start. 60 s leaves room for all of that, so a
+ * slow but healthy answer is not cut off.
+ */
+export const SESSION_POST_TIMEOUT_MS = 60_000;
+
+/**
+ * Longest wait for the ID token. The Firebase SDK gives up by itself after
+ * 30 s (60 s on mobile) and that stays a network error; this only covers a
+ * promise that never settles, so it is deliberately longer than the SDK's.
+ */
+export const ID_TOKEN_TIMEOUT_MS = 75_000;
+
+class SyncTimeoutError extends Error {}
+
+async function withTimeout<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expiry = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new SyncTimeoutError());
+      onTimeout?.();
+    }, ms);
+  });
+  try {
+    return await Promise.race([work, expiry]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface SessionSyncOptions {
   /** Non-sensitive operation-generation number (see `authGeneration.ts`), logged only for correlating client/server telemetry — never an identity value. */
   generation?: number;
+  /**
+   * Whether the FIRST attempt forces a new ID token (default true, Step 6.5).
+   * A forced refresh fires `onIdTokenChanged` here and in every other tab of
+   * this browser, so AuthProvider forces only the first sync of a Firebase
+   * User object; later ones send the token Firebase already delivered. The
+   * bounded 401 retry always forces, whatever this says.
+   */
+  forceRefresh?: boolean;
+  /**
+   * Asked once, before a refused or unusable answer clears the cookie. `true`
+   * means the caller holds a newer token and syncs it next, so a plain error
+   * status leaves the cookie alone. A 2xx answer that cannot be trusted
+   * (malformed, or another uid) is cleared whatever this says, because it may
+   * have set a cookie.
+   */
+  beforeFailClosed?: (reason: "server_error" | "invalid_response" | "uid_mismatch") => Promise<boolean>;
 }
 
 function isValidSessionBody(body: unknown): body is { authenticated: true; uid: string } {
@@ -45,63 +94,79 @@ function isValidSessionBody(body: unknown): body is { authenticated: true; uid: 
 
 /**
  * Establishes (or re-establishes) the server `__session` cookie for `user`.
- * Always fetches a FORCE-REFRESHED ID token (Step 6.5) so a just-completed
- * sign-in or account switch can never send a stale token. A single, bounded
+ * Fetches a FORCE-REFRESHED ID token (Step 6.5) unless the caller opts out, so
+ * a just-completed sign-in or account switch can never send a stale token. A single, bounded
  * retry (Step 6.5's documented exception to "no infinite retry") covers the
  * one legitimate race this can hit: the token was valid when read but
  * expired in the few hundred milliseconds before the server verified it.
  *
- * On ANY failure — network error, non-2xx, malformed body, or (critically)
+ * On ANY failure — non-2xx, malformed body, or (critically)
  * a server-returned uid that does not match `user.uid` — this function
  * calls `clearServerSession()` itself before returning failure, so a
  * caller can never accidentally leave a mismatched or half-established
  * cookie in place just by forgetting to handle the failure branch.
+ * Exceptions, none of which is evidence about the session: a network error
+ * (pre-existing), a timeout (no answer within SESSION_POST_TIMEOUT_MS; the
+ * POST is aborted), and an error status while the caller has a newer token to
+ * sync (`beforeFailClosed`).
  */
 export async function establishServerSession(user: MinimalAuthUser, options: SessionSyncOptions = {}): Promise<SessionSyncOutcome> {
   logAuthSessionClientEvent("session_sync_started", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
 
-  const attempt = async (): Promise<Response> => {
-    const idToken = await user.getIdToken(true);
-    return fetch(SESSION_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      cache: "no-store",
-      body: JSON.stringify({ idToken }),
-    });
+  /** `body` is undefined when the answer is not JSON. It is read inside the timeout: a stalled body hangs like a stalled POST. */
+  const attempt = async (forceRefresh: boolean): Promise<{ res: Response; body: unknown }> => {
+    const idToken = await withTimeout(user.getIdToken(forceRefresh), ID_TOKEN_TIMEOUT_MS);
+    const controller = new AbortController();
+    const post = async () => {
+      const res = await fetch(SESSION_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
+        body: JSON.stringify({ idToken }),
+        signal: controller.signal,
+      });
+      let body: unknown;
+      try {
+        body = await res.json();
+      } catch {
+        body = undefined;
+      }
+      return { res, body };
+    };
+    return withTimeout(post(), SESSION_POST_TIMEOUT_MS, () => controller.abort());
+  };
+  const failClosed = async (reason: "server_error" | "invalid_response" | "uid_mismatch"): Promise<SessionSyncOutcome> => {
+    const newerTokenNext = (await options.beforeFailClosed?.(reason)) ?? false;
+    if (!(newerTokenNext && reason === "server_error")) await clearServerSession();
+    return { ok: false, reason };
   };
 
   let res: Response;
+  let body: unknown;
   try {
-    res = await attempt();
+    ({ res, body } = await attempt(options.forceRefresh ?? true));
     if (res.status === 401) {
       // Bounded, single retry — documented token-expiration race only.
-      res = await attempt();
+      ({ res, body } = await attempt(true));
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof SyncTimeoutError) {
+      logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "timeout", operationGeneration: options.generation });
+      return { ok: false, reason: "timeout" };
+    }
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "network_error", operationGeneration: options.generation });
     return { ok: false, reason: "network_error" };
   }
 
   if (!res.ok) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: `http_${res.status}`, operationGeneration: options.generation });
-    await clearServerSession();
-    return { ok: false, reason: "server_error" };
-  }
-
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch {
-    logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
-    await clearServerSession();
-    return { ok: false, reason: "invalid_response" };
+    return failClosed("server_error");
   }
 
   if (!isValidSessionBody(body)) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
-    await clearServerSession();
-    return { ok: false, reason: "invalid_response" };
+    return failClosed("invalid_response");
   }
 
   if (body.uid !== user.uid) {
@@ -109,8 +174,7 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
     // verified SOME valid token, but not the one belonging to the uid the
     // client believes is now signed in. Never trust it; never leave it.
     logAuthSessionClientEvent("session_identity_mismatch", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
-    await clearServerSession();
-    return { ok: false, reason: "uid_mismatch" };
+    return failClosed("uid_mismatch");
   }
 
   logAuthSessionClientEvent("session_sync_succeeded", { route: SESSION_ENDPOINT, operationGeneration: options.generation });

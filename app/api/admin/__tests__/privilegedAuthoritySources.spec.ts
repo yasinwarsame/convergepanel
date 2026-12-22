@@ -116,7 +116,9 @@ const CLAIM_READ_ALLOW: Record<string, { count: number; category: Category; reas
     count: 1, category: "write-log",
     reason: "logs the claim value this guarded SYSTEM_ADMIN route has just WRITTEN; authorizes nothing",
   },
-  "components/AuthProvider.tsx::AuthProvider::member": {
+  // The SAME single read (getIdTokenResult → claims.admin, after a confirmed server-session sync) moved from the
+  // onIdTokenChanged callback into AuthProvider's inner `syncWithServer`. Count, category and reason unchanged.
+  "components/AuthProvider.tsx::syncWithServer::member": {
     count: 1, category: "client-ui",
     reason: "browser-side menu affordance; every privileged API re-decides on the server from the live record",
   },
