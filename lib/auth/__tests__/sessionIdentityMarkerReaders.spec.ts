@@ -27,8 +27,15 @@ it("every reader of __session consults the marker", () => {
     "lib/firebase/auth-helpers.ts",
     ...NO_AUTHORITY,
   ]);
+  // Counted per read, not per file: a second reader in a file that already has one must not hide behind it.
+  const count = (f: string, re: RegExp) => (code(f).match(re) ?? []).length;
+  const EXEMPT: Record<string, number> = {
+    // verifyAdminToken: accepts ID tokens only (verifyIdToken), which a session cookie never is.
+    "lib/firebase/auth-helpers.ts": 1,
+  };
   for (const f of readers.filter((r) => !NO_AUTHORITY.includes(r))) {
-    expect([f, /get\(SESSION_IDENTITY_COOKIE\)/.test(code(f))]).toEqual([f, true]);
+    const sessionReads = count(f, /get\((?:"__session"|SESSION_COOKIE)\)/g);
+    expect([f, count(f, /get\(SESSION_IDENTITY_COOKIE\)/g)]).toEqual([f, sessionReads - (EXEMPT[f] ?? 0)]);
   }
 });
 

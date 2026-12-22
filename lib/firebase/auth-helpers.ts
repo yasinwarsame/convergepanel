@@ -259,11 +259,14 @@ export async function requireAdminPortalAccess(
 ): Promise<{ uid: string; email: string } | null> {
   if (!adminAuth) return null;
   const authHeader = request.headers.get("authorization");
-  const raw =
-    authHeader?.replace(/^Bearer\s+/i, "")?.trim() || request.cookies.get("__session")?.value;
+  const bearer = authHeader?.replace(/^Bearer\s+/i, "")?.trim();
+  const raw = bearer || request.cookies.get("__session")?.value;
   if (!raw) return null;
+  // P-1: consulted only when the cookie is the credential in use.
+  const identityMarker = bearer ? undefined : request.cookies.get(SESSION_IDENTITY_COOKIE)?.value;
 
   const allow = async (decoded: DecodedIdToken): Promise<{ uid: string; email: string } | null> => {
+    if (isSessionSuperseded(identityMarker, decoded.uid)) return null;
     // (1) Server-issued custom claim — independently sufficient, as before. The
     // returned email is descriptive only; it is not what granted access, so
     // falling back to the record for a display value cannot widen authority.
