@@ -31,7 +31,7 @@ export type SessionSyncOutcome =
 
 /**
  * P-1 — the session requests this tab still has open. The latest intent wins:
- * a clear cancels every pending sync, and a sync cancels a pending clear and
+ * a clear cancels every pending sync, and a sync cancels every pending clear and
  * any sync of another account. Syncs of ONE account leave each other alone:
  * either answer is right, and cancelling would starve a sync whose own token
  * refresh starts the next one. A cancelled request can no longer change the
@@ -39,7 +39,7 @@ export type SessionSyncOutcome =
  * the other tabs.
  */
 const pendingSyncs = new Map<AbortController, string>();
-let activeClear: AbortController | null = null;
+const pendingClears = new Set<AbortController>();
 
 export function cancelPendingSessionSync(exceptUid?: string): void {
   for (const [controller, uid] of pendingSyncs) {
@@ -91,7 +91,7 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
     return supersededOutcome(options);
   }
   cancelPendingSessionSync(user.uid);
-  activeClear?.abort();
+  for (const clear of pendingClears) clear.abort();
   claimSessionIdentity(user.uid);
   const controller = new AbortController();
   pendingSyncs.set(controller, user.uid);
@@ -192,7 +192,7 @@ export async function clearServerSession(): Promise<boolean> {
   markSessionSignedOut();
   cancelPendingSessionSync();
   const controller = new AbortController();
-  activeClear = controller;
+  pendingClears.add(controller);
   try {
     const res = await fetch(SESSION_ENDPOINT, { method: "DELETE", credentials: "same-origin", cache: "no-store", signal: controller.signal });
     if (res.ok) {
@@ -204,6 +204,8 @@ export async function clearServerSession(): Promise<boolean> {
   } catch {
     logAuthSessionClientEvent("logout_clear_failed", { route: SESSION_ENDPOINT, failureCategory: "network_error" });
     return false;
+  } finally {
+    pendingClears.delete(controller);
   }
 }
 

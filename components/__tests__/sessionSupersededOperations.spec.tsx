@@ -215,6 +215,20 @@ describe("P-1: superseded session operations", () => {
     expect(tab.state()).toBe("authenticated");
   });
 
+  it("3b. two unanswered sign-outs: neither removes the session of the next sign-in", async () => {
+    const tab = openTab();
+    await tab.emit(user("A"));
+    hold = (m) => m === "DELETE";
+    void tab.clear();
+    void tab.clear();
+    await flush();
+    expect(held.map((h) => h.method)).toEqual(["DELETE", "DELETE"]);
+    await tab.emit(user("B"));
+    for (const h of held) await h.deliver();
+    expect(jarOwner()).toBe("B");
+    expect(await servedAs()).toEqual(AS("B"));
+  });
+
   it("4. rapid A to B to A: the last A wins whatever lands afterwards", async () => {
     const tab = openTab();
     let first = true;
