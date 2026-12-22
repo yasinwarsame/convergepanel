@@ -287,13 +287,17 @@ describe("items beyond one model's own list limit (per_model_cap)", () => {
     expect(cutItems).toEqual({ redFlags: seven.slice(5) });
   });
 
-  it("no other schema is asked to keep cut items", () => {
-    let options: any;
-    jest.isolateModules(() => {
-      jest.doMock("@/lib/adaptiveSchema/evidenceReviewListAttributionRollout", () => ({ EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED: true }));
-      options = require("@/lib/adaptiveSchema/evidenceReviewAlignment").evidenceReviewValidationOptions;
-    });
-    expect(Object.keys(SCHEMA_REGISTRY).filter((id) => options(id) !== undefined)).toEqual(["evidence_review"]);
+  it("only evidence_review with the flag on asks the validator to keep cut items", () => {
+    const asked = (enabled: boolean) => {
+      let options: any;
+      jest.isolateModules(() => {
+        jest.doMock("@/lib/adaptiveSchema/evidenceReviewListAttributionRollout", () => ({ EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED: enabled }));
+        options = require("@/lib/adaptiveSchema/evidenceReviewAlignment").evidenceReviewValidationOptions;
+      });
+      return Object.keys(SCHEMA_REGISTRY).filter((id) => options(id) !== undefined);
+    };
+    expect(asked(true)).toEqual(["evidence_review"]);
+    expect(asked(false)).toEqual([]);
   });
 
   it("after a partial retry, cut items follow the attempt their field came from", () => {
