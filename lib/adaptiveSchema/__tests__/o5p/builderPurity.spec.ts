@@ -20,6 +20,11 @@
  *   3. it must not be more favourable than the oracle: per slot, overall, or grounding level.
  * Every other case is compared exactly as before, and must carry no attributionRule. builderHashes.json is never
  * re-captured.
+ *
+ * Quality INC-1 (owner-authorized local increment, 2026-12-22): the persisted legacy envelope carries the additive
+ * analysis-version stamp `analysisVersion` (analysisVersion.ts). It is an envelope label, not a computed value: it is
+ * asserted to equal CURRENT_ANALYSIS_VERSION on every envelope, then removed before comparison, exactly like the
+ * presentation marker. Every computed byte is still held to the unchanged 2c17feee hashes.
  */
 jest.mock("@/lib/env", () => ({ ADAPTIVE_VERIFICATION_ENABLED: true, GEMINI_API_KEY: "k" }));
 jest.mock("@/lib/connectors/gemini", () => ({ callGemini: jest.fn() }));
@@ -37,6 +42,7 @@ import { getResultSchema } from "@/lib/adaptiveSchema/schemaRegistry";
 import { isPersistedLegacyAdaptiveSchemaId } from "@/lib/adaptiveSchema/persistedOutput";
 import { AdaptiveRetryUsageSink } from "@/lib/adaptiveSchema/retryCorrection";
 import { CLASSIFICATION_BASE, DEFAULT_MODE, MockMode, SCENARIOS, SEEDED_SCHEMAS, SEEDS, geminiMockImpl, seededResults } from "./o5pScenarios";
+import { CURRENT_ANALYSIS_VERSION } from "@/lib/adaptiveSchema/analysisVersion";
 import { GROUNDING_RANK, claimTieReference, groundingTier, legacyTrust, oracleIsEligibleClaimTie } from "../o5c/claimTieOracle";
 
 const gem = callGemini as unknown as jest.Mock;
@@ -110,6 +116,12 @@ function comparable(res: any, schemaId: string): { value: any; markers: number[]
   const value = JSON.parse(JSON.stringify(res));
   const markers: number[] = [];
   if (value?.persistedLegacyOutput?.generatedAt) value.persistedLegacyOutput.generatedAt = "<normalized>";
+  // Quality INC-1: the envelope's analysis-version stamp — asserted, then removed (an envelope label, never computed).
+  if (value?.persistedLegacyOutput) {
+    expect(value.persistedLegacyOutput.analysisVersion).toBe(CURRENT_ANALYSIS_VERSION);
+    delete value.persistedLegacyOutput.analysisVersion;
+  }
+  expect("analysisVersion" in (value ?? {})).toBe(false);
   for (const p of [value?.synthesisReport?.presentation, value?.persistedLegacyOutput?.synthesisReport?.presentation]) {
     if (p && MARKER in p) {
       markers.push(p[MARKER]);
@@ -124,7 +136,7 @@ function comparable(res: any, schemaId: string): { value: any; markers: number[]
 function expectGenericEnvelopeIsACopy(res: any, classification: any) {
   const env = res.persistedLegacyOutput;
   expect(env).toBeDefined();
-  expect(Object.keys(env).sort()).toEqual(["alignedClaims", "classification", "gate", "generatedAt", "results", "schemaId", "synthesisReport", "trustSummary", "version"]);
+  expect(Object.keys(env).sort()).toEqual(["alignedClaims", "analysisVersion", "classification", "gate", "generatedAt", "results", "schemaId", "synthesisReport", "trustSummary", "version"]);
   expect(env.version).toBe(1);
   expect(env.schemaId).toBe("generic");
   expect(typeof env.generatedAt).toBe("string");

@@ -60,6 +60,7 @@ import { scoreClaimCertainty, computeRunCertainty } from "./scoring";
 import { computeAdaptiveGate, AdaptiveGateResult } from "./gate";
 import { buildAdaptiveSynthesisReport, AdaptiveSynthesisReport } from "./synthesisReport";
 import { buildAdaptiveTrustSummary } from "./trustSummary";
+import { AnalysisVersionStamp, CURRENT_ANALYSIS_VERSION } from "./analysisVersion";
 import {
   AdaptiveModelResult,
   AdaptiveTrustSummary,
@@ -132,6 +133,8 @@ function attachAdaptiveEnvelope(
     meta: commonResponseMeta,
     result: schemaResult,
     generatedAt: commonResponseMeta.generatedAt,
+    // Quality INC-1: the analysis-rules version, stamped once here at generation time (analysisVersion.ts).
+    analysisVersion: CURRENT_ANALYSIS_VERSION,
   } as unknown as PersistedAdaptiveOutputV1;
 
   return { commonResponseMeta, persistedOutput };
@@ -171,7 +174,7 @@ function attachLegacyAdaptiveEnvelope(
 ): { persistedLegacyOutput?: PersistedLegacyAdaptiveOutputV1 } {
   if (!classification) return {};
 
-  const persistedLegacyOutput: PersistedLegacyAdaptiveOutputV1 = {
+  const persistedLegacyOutput: PersistedLegacyAdaptiveOutputV1 & AnalysisVersionStamp = {
     version: 1,
     schemaId,
     classification,
@@ -181,6 +184,8 @@ function attachLegacyAdaptiveEnvelope(
     gate,
     synthesisReport,
     trustSummary,
+    // Quality INC-1: the analysis-rules version, stamped once here at generation time (analysisVersion.ts).
+    analysisVersion: CURRENT_ANALYSIS_VERSION,
   };
 
   return { persistedLegacyOutput };
