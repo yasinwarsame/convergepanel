@@ -272,7 +272,7 @@ describe("a sync that gets no answer", () => {
     expect(ctx.syncState).toBe("authenticated");
   });
 
-  it("the limits: longer than firebase-admin's two 25 s calls, and than the Firebase SDK's own 60 s", () => {
+  it("the limits: more than twice firebase-admin's 25 s call limit, and longer than the Firebase SDK's own 60 s", () => {
     expect([SESSION_POST_TIMEOUT_MS, ID_TOKEN_TIMEOUT_MS]).toEqual([60_000, 75_000]);
   });
 });

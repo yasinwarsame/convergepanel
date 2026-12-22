@@ -30,10 +30,11 @@ export type SessionSyncOutcome =
 
 /**
  * Longest wait for one session POST, answer body included. The route has no
- * deadline of its own; its slowest ordinary success is firebase-admin's token
- * exchange plus createSessionCookie, each limited to 25 s by the SDK, plus a
- * public-key fetch and a cold start. 60 s leaves room for all of that, so a
- * slow but healthy answer is not cut off.
+ * deadline of its own. Its slowest step, firebase-admin's createSessionCookie
+ * call, is limited to 25 s by that SDK; a cold instance also exchanges a token
+ * and fetches public keys, which have no limit but normally take well under a
+ * second. 60 s is more than twice the 25 s, so a slow but healthy answer is
+ * not cut off.
  */
 export const SESSION_POST_TIMEOUT_MS = 60_000;
 
