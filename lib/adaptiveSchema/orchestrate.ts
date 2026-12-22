@@ -61,6 +61,8 @@ import { computeAdaptiveGate, AdaptiveGateResult } from "./gate";
 import { buildAdaptiveSynthesisReport, AdaptiveSynthesisReport } from "./synthesisReport";
 import { buildAdaptiveTrustSummary } from "./trustSummary";
 import { AnalysisVersionStamp, CURRENT_ANALYSIS_VERSION } from "./analysisVersion";
+import { CITATION_NOT_APPLICABLE_ENABLED } from "./citationRollout";
+import { withCitationApplicability } from "./citationApplicability";
 import {
   AdaptiveModelResult,
   AdaptiveTrustSummary,
@@ -840,7 +842,12 @@ export async function finalizeAdaptiveRun(
   const runCertainty = computeRunCertainty(scored, schema.id);
   const gate = computeAdaptiveGate(scored, runCertainty, schema.id);
   const synthesisReport = await buildAdaptiveSynthesisReport(question || "", schema.id, scored, results);
-  const trustSummary = buildAdaptiveTrustSummary(schema, adaptiveResults, scored);
+  const builtTrustSummary = buildAdaptiveTrustSummary(schema, adaptiveResults, scored);
+  // Quality INC-3 (FA-2): off (default) → the trust summary exactly as built. On → the same summary plus the additive
+  // citationApplicability record. Computed after the gate, from the trust summary only: it feeds nothing above.
+  const trustSummary = CITATION_NOT_APPLICABLE_ENABLED
+    ? withCitationApplicability(schema, adaptiveResults, builtTrustSummary)
+    : builtTrustSummary;
 
   // Batch 3 persistence foundation (2C-1) — originally narrowly scoped to
   // schema.id === "procedural" only (Phase 2 pilot); now covers the full
