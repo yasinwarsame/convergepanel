@@ -20,8 +20,10 @@
 
 import "server-only";
 import { ModelId } from "@/lib/types";
-import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewResult } from "./types";
+import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewListField, EvidenceReviewResult } from "./types";
 import { dedupeTextList, textsAreNearDuplicates, UnionFind } from "./textSimilarity";
+import { aggregateAttributedList } from "./evidenceReviewListAttribution";
+import { EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED } from "./evidenceReviewListAttributionRollout";
 
 /** Short quality-dimension labels — same tight bar causalAlignment.ts uses for factor labels, to avoid merging distinct dimensions that merely share common vocabulary (e.g. "Sample size" and "Sample selection bias" must stay separate). */
 const DIMENSION_DEDUP_THRESHOLDS = { levenshteinMaxRatio: 0.25, tokenOverlapMin: 0.7 };
@@ -31,10 +33,8 @@ const LIST_DEDUP_THRESHOLDS = { levenshteinMaxRatio: 0.3, tokenOverlapMin: 0.5 }
 /** Below this coverage, a dimension moves to the low-confidence bucket — but only when the panel actually had more than 2 models. Identical rule to every other Milestone 2 schema's low-confidence bucket. */
 const LOW_CONFIDENCE_MAX_COVERAGE = 2;
 
-const RED_FLAGS_CAP = 5;
-const STRENGTHS_CAP = 5;
-const CAVEATS_CAP = 3;
-const CHECKS_CAP = 3;
+/** How many items each visible list shows. */
+const LIST_CAPS: Record<EvidenceReviewListField, number> = { redFlags: 5, strengths: 5, applicabilityCaveats: 3, recommendedChecks: 3 };
 
 /** evidenceReviewAlignment's per-model raw shape — mirrors schemaRegistry.ts's evidenceReviewFields keys after extraction from AdaptiveModelResult.data. */
 export interface EvidenceReviewFields {
@@ -91,6 +91,49 @@ function deriveOverallStrength(dimensions: AggregatedEvidenceDimension[]): Causa
   return signals[0];
 }
 
+type PerModelFields = { modelId: ModelId; fields: EvidenceReviewFields }[];
+type EvidenceReviewLists = Pick<EvidenceReviewResult, EvidenceReviewListField | "listAttribution" | "omittedListItems">;
+
+/** The unattributed list aggregation (flag off): pooled across models, cut at the cap. */
+function aggregateLists(perModel: PerModelFields): EvidenceReviewLists {
+  const list = (field: EvidenceReviewListField) =>
+    dedupeTextList(perModel.flatMap((p) => p.fields[field]), { ...LIST_DEDUP_THRESHOLDS, cap: LIST_CAPS[field] });
+  return {
+    redFlags: list("redFlags"),
+    strengths: list("strengths"),
+    applicabilityCaveats: list("applicabilityCaveats"),
+    recommendedChecks: list("recommendedChecks"),
+  };
+}
+
+/** Quality INC-5 (flag on): the same lists with model attribution, and every item not shown recorded. */
+function aggregateListsWithAttribution(perModel: PerModelFields): EvidenceReviewLists {
+  const list = (field: EvidenceReviewListField) =>
+    aggregateAttributedList(
+      field,
+      perModel.map((p) => ({ modelId: p.modelId, items: p.fields[field] })),
+      { ...LIST_DEDUP_THRESHOLDS, cap: LIST_CAPS[field] }
+    );
+  const redFlags = list("redFlags");
+  const strengths = list("strengths");
+  const applicabilityCaveats = list("applicabilityCaveats");
+  const recommendedChecks = list("recommendedChecks");
+  const texts = (l: typeof redFlags) => l.visible.map((item) => item.text);
+  return {
+    redFlags: texts(redFlags),
+    strengths: texts(strengths),
+    applicabilityCaveats: texts(applicabilityCaveats),
+    recommendedChecks: texts(recommendedChecks),
+    listAttribution: {
+      redFlags: redFlags.visible,
+      strengths: strengths.visible,
+      applicabilityCaveats: applicabilityCaveats.visible,
+      recommendedChecks: recommendedChecks.visible,
+    },
+    omittedListItems: [redFlags, strengths, applicabilityCaveats, recommendedChecks].flatMap((l) => l.omitted),
+  };
+}
+
 /**
  * Clusters every model's own EvidenceDimension[] list (plus the flat
  * redFlags/strengths/caveats/checks lists) into one merged evidence review —
@@ -112,16 +155,9 @@ export function buildEvidenceReviewResult(
     fields.dimensions.map((item) => ({ index: index++, modelId, item }))
   );
 
-  const redFlags = dedupeTextList(perModel.flatMap((p) => p.fields.redFlags), { ...LIST_DEDUP_THRESHOLDS, cap: RED_FLAGS_CAP });
-  const strengths = dedupeTextList(perModel.flatMap((p) => p.fields.strengths), { ...LIST_DEDUP_THRESHOLDS, cap: STRENGTHS_CAP });
-  const applicabilityCaveats = dedupeTextList(perModel.flatMap((p) => p.fields.applicabilityCaveats), {
-    ...LIST_DEDUP_THRESHOLDS,
-    cap: CAVEATS_CAP,
-  });
-  const recommendedChecks = dedupeTextList(perModel.flatMap((p) => p.fields.recommendedChecks), {
-    ...LIST_DEDUP_THRESHOLDS,
-    cap: CHECKS_CAP,
-  });
+  const { redFlags, strengths, applicabilityCaveats, recommendedChecks, ...listRecord } = EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED
+    ? aggregateListsWithAttribution(perModel)
+    : aggregateLists(perModel);
 
   if (entries.length === 0) {
     return {
@@ -133,6 +169,7 @@ export function buildEvidenceReviewResult(
       strengths,
       applicabilityCaveats,
       recommendedChecks,
+      ...listRecord,
       sourceBacked,
       sources,
       totalModels,
@@ -210,6 +247,7 @@ export function buildEvidenceReviewResult(
     strengths,
     applicabilityCaveats,
     recommendedChecks,
+    ...listRecord,
     sourceBacked,
     sources,
     totalModels,

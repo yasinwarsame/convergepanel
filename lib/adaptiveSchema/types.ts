@@ -737,6 +737,29 @@ export interface AggregatedEvidenceDimension {
   contributingModels: ModelId[];
 }
 
+export type EvidenceReviewListField = "redFlags" | "strengths" | "applicabilityCaveats" | "recommendedChecks";
+
+/** Quality INC-5 — where a list item came from: position `itemIndex` in that model's own validated `field` list. */
+export interface ListItemTextRef {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  itemIndex: number;
+}
+
+/** Quality INC-5 — one shown list item with the distinct models that raised it or a near-duplicate wording of it. */
+export interface AttributedListItem {
+  text: string;
+  modelIds: ModelId[];
+  textRef: ListItemTextRef;
+}
+
+/**
+ * Quality INC-5 — one list item not shown. "display_cap": a distinct finding beyond the visible list's length, kept in
+ * full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped under
+ * `duplicateOf`; `modelIds` names only the models that wrote this wording.
+ */
+export type OmittedListItem = AttributedListItem & ({ reason: "display_cap" } | { reason: "near_duplicate"; duplicateOf: ListItemTextRef });
+
 /**
  * Full evidence_review result — a standalone answer shape with its own
  * dimension-clustering aggregation, not funneled through AlignedClaim/gate/
@@ -755,6 +778,10 @@ export interface EvidenceReviewResult {
   strengths: string[];
   applicabilityCaveats: string[];
   recommendedChecks: string[];
+  /** Quality INC-5 — which models raised each shown list item, in the same order as the four lists above. Absent on records made before INC-5 or with its flag off: attribution was not recorded, which never means "no model". */
+  listAttribution?: Record<EvidenceReviewListField, AttributedListItem[]>;
+  /** Quality INC-5 — every list item a model wrote that the four lists above do not show verbatim. Present (possibly empty) whenever `listAttribution` is. */
+  omittedListItems?: OmittedListItem[];
   /** True when at least one contributing model cited a source anywhere in its response. Response-level, matching causal_explanation's/definition_explanation's approximation (the wire layer has no per-dimension source attribution). */
   sourceBacked: boolean;
   /** Phase 10D.1 — response-level union of every contributing model's own `sources` field, exact-string deduplicated, first-seen order. Plain labels AND URLs both survive here; URL-only filtering for display happens at the decision-receipt/UI boundary, never here. */

@@ -29,6 +29,7 @@ import {
   DecisionSupportResult,
   DeepResearchResult,
   DefinitionExplanationResult,
+  EvidenceReviewListField,
   EvidenceReviewResult,
   QueryClassification,
   QueryType,
@@ -193,6 +194,13 @@ export function getAdaptiveHumanReviewSignals(
 
 // ─── Limitation adapters ─────────────────────────────────────────────────
 
+const EVIDENCE_REVIEW_LIST_NAMES: [EvidenceReviewListField, string][] = [
+  ["redFlags", "red flags"],
+  ["strengths", "strengths"],
+  ["applicabilityCaveats", "applicability caveats"],
+  ["recommendedChecks", "recommended checks"],
+];
+
 /** Concrete, schema-specific statements about THIS result's own completeness/provenance — distinct from a schema's own self-reported uncertainties/caveats content. */
 export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, result: AdaptiveSchemaResult): string[] {
   const limitations: string[] = [];
@@ -251,8 +259,17 @@ export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, resu
     }
     case "evidence_review": {
       const r = result as EvidenceReviewResult;
-      if (r.redFlags.length > 0) {
-        limitations.push(`${r.redFlags.length} credibility red flag${r.redFlags.length === 1 ? "" : "s"} ${r.redFlags.length === 1 ? "was" : "were"} identified.`);
+      // Quality INC-5: distinct findings beyond a visible list's length are counted and disclosed, never silently left
+      // out. Records without `omittedListItems` (earlier records, or the flag off) read exactly as before.
+      const notListed = (field: EvidenceReviewListField) =>
+        (r.omittedListItems ?? []).filter((item) => item.reason === "display_cap" && item.textRef.field === field).length;
+      const redFlagCount = r.redFlags.length + notListed("redFlags");
+      if (redFlagCount > 0) {
+        limitations.push(`${redFlagCount} credibility red flag${redFlagCount === 1 ? "" : "s"} ${redFlagCount === 1 ? "was" : "were"} identified.`);
+      }
+      const unlisted = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (notListed(field) > 0 ? [`${name}: ${notListed(field)}`] : []));
+      if (unlisted.length > 0) {
+        limitations.push(`Further findings are recorded with the models that raised them but are not listed in this report (${unlisted.join(", ")}).`);
       }
       break;
     }

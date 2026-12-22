@@ -1,0 +1,254 @@
+/**
+ * Quality INC-5 (SC-01) — no evidence_review list finding is dropped silently. All fixture text is synthetic.
+ *
+ * The builder is loaded twice: flag ON (the INC-5 behaviour) and flag OFF (the behaviour of main 4570b783, which the
+ * `negative control` tests show failing the SC-01 requirement).
+ */
+
+import { execSync } from "child_process";
+import { AttributedListItem, EvidenceReviewListField, EvidenceReviewResult, OmittedListItem } from "@/lib/adaptiveSchema/types";
+import { EvidenceReviewFields } from "@/lib/adaptiveSchema/evidenceReviewAlignment";
+import { getAdaptiveLimitations } from "@/lib/adaptiveSchema/commonResponseMeta";
+import { ModelId, ModelResult } from "@/lib/types";
+
+function load(enabled: boolean): {
+  build: typeof import("@/lib/adaptiveSchema/evidenceReviewAlignment").buildEvidenceReviewResult;
+  finalize: typeof import("@/lib/adaptiveSchema/orchestrate").finalizeAdaptiveRun;
+} {
+  let out: any;
+  jest.isolateModules(() => {
+    jest.doMock("@/lib/adaptiveSchema/evidenceReviewListAttributionRollout", () => ({ EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED: enabled }));
+    out = {
+      build: require("@/lib/adaptiveSchema/evidenceReviewAlignment").buildEvidenceReviewResult,
+      finalize: require("@/lib/adaptiveSchema/orchestrate").finalizeAdaptiveRun,
+    };
+  });
+  return out;
+}
+const on = load(true);
+const off = load(false);
+
+const LIST_FIELDS: EvidenceReviewListField[] = ["redFlags", "strengths", "applicabilityCaveats", "recommendedChecks"];
+const CAPS = { redFlags: 5, strengths: 5, applicabilityCaveats: 3, recommendedChecks: 3 };
+const MODELS = ["chatgpt", "claude", "grok", "perplexity", "gemini"] as ModelId[];
+
+type Panel = { modelId: ModelId; fields: EvidenceReviewFields }[];
+function panel(lists: Partial<Pick<EvidenceReviewFields, EvidenceReviewListField>>[]): Panel {
+  return lists.map((l, i) => ({
+    modelId: MODELS[i],
+    fields: { overallAssessment: "", dimensions: [], redFlags: [], strengths: [], applicabilityCaveats: [], recommendedChecks: [], sources: [], ...l },
+  }));
+}
+
+/** Every (model, field, text) a model wrote that the result neither shows nor records under that model. */
+function unaccounted(input: Panel, r: EvidenceReviewResult): string[] {
+  return input.flatMap(({ modelId, fields }) =>
+    LIST_FIELDS.flatMap((field) =>
+      fields[field]
+        .filter((t) => t.trim())
+        .filter((t) => {
+          const shown = r[field].includes(t.trim()) && !!r.listAttribution?.[field].some((i) => i.text === t.trim() && i.modelIds.includes(modelId));
+          const recorded = !!r.omittedListItems?.some((i) => i.textRef.field === field && i.text === t.trim() && i.modelIds.includes(modelId));
+          return !shown && !recorded;
+        })
+        .map((t) => `${modelId}/${field}/${t}`)
+    )
+  );
+}
+
+/** Unrelated words, so no two generated flags are near-duplicates unless intended. */
+const WORDS = "amber basil cedar delta ember fjord grove heron indigo jasper kelp lilac maple nectar onyx pearl quartz raven sable tulip umber velvet willow xenon yarrow zephyr acorn birch comet dune eagle fern glade hazel iris juniper koala lotus mango nutmeg olive poppy quill reef sage thyme urchin violet wheat yucca zinnia anchor beacon canyon dagger engine falcon garnet harbor island jungle kernel lantern marble needle orchid pepper quiver ribbon saddle timber unicorn".split(" ");
+const distinctText = (i: number) => [0, 1, 2].map((k) => WORDS[(i * 3 + k) % WORDS.length]).join(" ");
+
+/** F-ER1: 5 models x 5 red flags; only model 4 raises the flag naming two ids; two flags are shared near-duplicates. */
+const MINORITY = "Entries TEST-11 and TEST-26 contradict each other";
+function fEr1(minority = MINORITY): Panel {
+  let n = 0;
+  return panel(
+    MODELS.map((_, m) => ({
+      redFlags: [
+        m % 2 ? "No control group was used" : "There was no control group",
+        ...Array.from({ length: m === 3 ? 3 : 4 }, () => distinctText(n++)),
+        ...(m === 3 ? [minority] : []),
+      ],
+    }))
+  );
+}
+
+describe("SC-01.1 — a single-model finding is kept with its attribution", () => {
+  it("flag on: model 4's flag naming two ids is shown and attributed to that model only", () => {
+    const r = on.build(fEr1(), 5);
+    expect(r.redFlags).toContain(MINORITY);
+    expect(r.listAttribution!.redFlags.find((i) => i.text === MINORITY)!.modelIds).toEqual(["perplexity"]);
+  });
+
+  it("flag on: a single-model flag with no number or id is recorded beyond the cap, with model, position and reason", () => {
+    const text = "Undisclosed sponsorship of the assessor";
+    const r = on.build(fEr1(text), 5);
+    expect(r.redFlags).not.toContain(text);
+    expect(r.omittedListItems).toContainEqual({
+      text,
+      modelIds: ["perplexity"],
+      textRef: { field: "redFlags", modelId: "perplexity", itemIndex: 4 },
+      reason: "display_cap",
+    });
+  });
+
+  it("negative control: with the flag off (= main) the same flag is in no output field", () => {
+    const r = off.build(fEr1(), 5);
+    expect(JSON.stringify(r)).not.toContain("TEST-11");
+    expect(unaccounted(fEr1(), r).length).toBeGreaterThan(0);
+  });
+});
+
+describe("no silent omission", () => {
+  it("accounts for every item of every list field, and shows no more than each cap", () => {
+    let n = 0;
+    const input = panel(MODELS.map(() => Object.fromEntries(LIST_FIELDS.map((f) => [f, Array.from({ length: CAPS[f] }, () => distinctText(n++ % 24))]))));
+    const r = on.build(input, 5);
+    expect(unaccounted(input, r)).toEqual([]);
+    for (const f of LIST_FIELDS) {
+      expect(r[f]).toHaveLength(CAPS[f]);
+      expect(r.omittedListItems!.some((i) => i.textRef.field === f && i.reason === "display_cap")).toBe(true);
+    }
+  });
+
+  it("property: over 400 random panels nothing is unaccounted for, no text is invented and attribution is exact", () => {
+    // mulberry32, fixed seed.
+    let seed = 7;
+    const rnd = (k: number) => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % k;
+    };
+    let capped = 0;
+    let merged = 0;
+    for (let run = 0; run < 400; run++) {
+      const item = () => {
+        const base = distinctText(rnd(12));
+        return [base, `${base} again`, `  ${base} `, `${base} ${rnd(30)}`, "", "数据不足"][rnd(6)];
+      };
+      const input = panel(MODELS.slice(0, 1 + rnd(5)).map(() => Object.fromEntries(LIST_FIELDS.map((f) => [f, Array.from({ length: rnd(6) }, item)]))));
+      const r = on.build(input, 5);
+      expect(unaccounted(input, r)).toEqual([]);
+      for (const f of LIST_FIELDS) {
+        expect(r.listAttribution![f].map((i) => i.text)).toEqual(r[f]);
+        expect(r[f].length).toBeLessThanOrEqual(CAPS[f]);
+      }
+      const all: (AttributedListItem | OmittedListItem)[] = [...LIST_FIELDS.flatMap((f) => r.listAttribution![f]), ...r.omittedListItems!];
+      for (const { text, modelIds, textRef } of all) {
+        const source = input.find((p) => p.modelId === textRef.modelId)!.fields[textRef.field][textRef.itemIndex];
+        expect(source.trim()).toBe(text);
+        expect(modelIds).toContain(textRef.modelId);
+        expect(new Set(modelIds).size).toBe(modelIds.length);
+      }
+      // A near-duplicate wording names exactly the models that wrote that wording.
+      for (const o of r.omittedListItems!) {
+        if (o.reason === "display_cap") capped++;
+        else {
+          merged++;
+          const writers = input.filter((p) => p.fields[o.textRef.field].some((t) => t.trim() === o.text)).map((p) => p.modelId);
+          expect(o.modelIds).toEqual(writers);
+          expect(all.some((i) => JSON.stringify(i.textRef) === JSON.stringify(o.duplicateOf))).toBe(true);
+        }
+      }
+    }
+    expect(capped).toBeGreaterThan(100);
+    expect(merged).toBeGreaterThan(100);
+  });
+});
+
+describe("SC-01.3 — merging and ranking", () => {
+  it("near-duplicates still merge; the other wording stays recorded under its own model", () => {
+    const r = on.build(panel([{ redFlags: ["No control group was used"] }, { redFlags: ["There was no control group"] }]));
+    expect(r.redFlags).toEqual(["There was no control group"]);
+    expect(r.listAttribution!.redFlags[0].modelIds).toEqual(["chatgpt", "claude"]);
+    expect(r.omittedListItems).toEqual([
+      {
+        text: "No control group was used",
+        modelIds: ["chatgpt"],
+        textRef: { field: "redFlags", modelId: "chatgpt", itemIndex: 0 },
+        reason: "near_duplicate",
+        duplicateOf: { field: "redFlags", modelId: "claude", itemIndex: 0 },
+      },
+    ]);
+  });
+
+  it("identical text from two models is one item with both models and leaves no omission record", () => {
+    const r = on.build(panel([{ strengths: ["数据公开"] }, { strengths: ["数据公开"] }]));
+    expect(r.listAttribution!.strengths).toEqual([{ text: "数据公开", modelIds: ["chatgpt", "claude"], textRef: { field: "strengths", modelId: "chatgpt", itemIndex: 0 } }]);
+    expect(r.omittedListItems).toEqual([]);
+  });
+
+  it("ranks by distinct models, so one model repeating itself cannot outrank two models", () => {
+    const r = on.build(panel([{ redFlags: ["No control group was used", "There was no control group", "No control group at all"] }, { redFlags: ["Small sample drawn"] }, { redFlags: ["Small sample drawn"] }]));
+    expect(r.redFlags[0]).toBe("Small sample drawn");
+  });
+
+  it("among equal support, a finding naming a number or id comes first, then first-seen order", () => {
+    const r = on.build(panel([{ redFlags: ["amber basil", "cedar delta", "ember 12% fjord"] }]));
+    expect(r.redFlags).toEqual(["ember 12% fjord", "amber basil", "cedar delta"]);
+  });
+});
+
+describe("the omission is disclosed, not only stored", () => {
+  it("the report limitations count every distinct red flag and say which lists are shortened", () => {
+    const r = on.build(fEr1(), 5);
+    const hidden = r.omittedListItems!.filter((i) => i.reason === "display_cap").length;
+    expect(hidden).toBeGreaterThan(0);
+    expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
+      `${5 + hidden} credibility red flags were identified.`,
+      `Further findings are recorded with the models that raised them but are not listed in this report (red flags: ${hidden}).`,
+    ]);
+  });
+
+  it("a merged wording is not counted as a further finding", () => {
+    const r = on.build(panel([{ redFlags: ["No control group was used"] }, { redFlags: ["There was no control group"] }]));
+    expect(getAdaptiveLimitations("evidence_review", r)).toEqual(["1 credibility red flag was identified."]);
+  });
+
+  it("a record without the omission list keeps its earlier limitations", () => {
+    expect(getAdaptiveLimitations("evidence_review", off.build(fEr1(), 5))).toEqual(["5 credibility red flags were identified."]);
+  });
+});
+
+describe("flag boundary and compatibility", () => {
+  const without = ({ listAttribution, omittedListItems, redFlags, strengths, applicabilityCaveats, recommendedChecks, ...rest }: EvidenceReviewResult) => rest;
+
+  it("the shipped flag is off, and off adds no key", () => {
+    expect(jest.requireActual("@/lib/adaptiveSchema/evidenceReviewListAttributionRollout").EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED).toBe(false);
+    const r = off.build(fEr1(), 5);
+    expect("listAttribution" in r || "omittedListItems" in r).toBe(false);
+  });
+
+  it("the flag changes only the four lists and the two new fields", () => {
+    const input = fEr1();
+    input[0].fields.dimensions = [{ id: "a", dimension: "Methodology", assessment: "x", strength: "weak" }];
+    input[0].fields.overallAssessment = "Weak overall.";
+    expect(without(on.build(input, 5))).toEqual(without(off.build(input, 5)));
+  });
+
+  it("end to end: the persisted envelope carries the record, stamped and free of undefined values (Firestore rejects them)", async () => {
+    const { SCHEMA_REGISTRY } = require("@/lib/adaptiveSchema/schemaRegistry");
+    const { parsePersistedAdaptiveOutput } = require("@/lib/adaptiveSchema/persistedOutput");
+    const input = fEr1();
+    const results: ModelResult[] = input.map(({ modelId, fields }) => ({ modelId, status: "ok", rawText: JSON.stringify({ ...fields, overallAssessment: "Weak." }), latencyMs: 1 }));
+    const classification: any = { queryType: "evidence_review", riskLevel: "professional", rationale: "synthetic", domain: "test", answerShape: "evidence_review_view", confidence: 0.9 };
+    const output = await on.finalize(SCHEMA_REGISTRY.evidence_review, results, "q", undefined, classification);
+    const persisted: any = output.persistedOutput!;
+    expect(persisted.analysisVersion).toBe(1);
+    expect(unaccounted(input, persisted.result)).toEqual([]);
+    expect(JSON.parse(JSON.stringify(persisted))).toEqual(persisted);
+    const noUndefined = (v: unknown): boolean => v !== undefined && (v === null || typeof v !== "object" || Object.values(v as object).every(noUndefined));
+    expect(noUndefined(persisted.result)).toBe(true);
+    const parsed = parsePersistedAdaptiveOutput(persisted);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.output.result.omittedListItems).toEqual(output.evidenceReview!.omittedListItems);
+  });
+
+  it("only evidence_review reads the flag, so no other user of the shared list helpers can change", () => {
+    const readers = execSync("git grep -l 'evidenceReviewListAttribution' -- 'lib/**/*.ts' 'components/**/*.tsx' 'app/**/*.ts' ':!*__tests__*'", { encoding: "utf8" }).trim().split("\n");
+    expect(readers).toEqual(["lib/adaptiveSchema/evidenceReviewAlignment.ts"]);
+  });
+});
