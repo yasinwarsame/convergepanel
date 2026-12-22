@@ -235,7 +235,7 @@ describe("a model is never credited with a text it did not write (review R1, F1)
     expect(getAdaptiveLimitations("evidence_review", r)).toEqual([
       "5 differently worded credibility red flags were identified, in 1 group of similar wording.",
       "Further items are recorded with the models that wrote them but are not listed in this report (red flags: 4).",
-      "4 of these were grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.",
+      "4 of these were grouped with another item because the wording is similar. Similar wording does not always mean the same thing.",
     ]);
   });
 
@@ -259,7 +259,7 @@ describe("a model is never credited with a text it did not write (review R1, F1)
   });
 });
 
-const GROUPED_ONE = "1 of these was grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.";
+const GROUPED_ONE = "1 of these was grouped with another item because the wording is similar. Similar wording does not always mean the same thing.";
 
 describe("the omission is disclosed, not only stored", () => {
   it("the report limitations count every distinct red flag and say which lists are shortened", () => {

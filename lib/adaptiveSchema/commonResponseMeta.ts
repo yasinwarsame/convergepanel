@@ -292,7 +292,7 @@ export function getAdaptiveLimitations(schemaId: PersistedAdaptiveSchemaId, resu
       }
       const grouped = EVIDENCE_REVIEW_LIST_NAMES.reduce((n, [field]) => n + r[field].length + unlisted(field) - groups(field), 0);
       if (grouped > 0) {
-        limitations.push(`${grouped} of these ${grouped === 1 ? "was" : "were"} grouped with another item because the wording is similar. Similar wording can still mean something different, or the opposite.`);
+        limitations.push(`${grouped} of these ${grouped === 1 ? "was" : "were"} grouped with another item because the wording is similar. Similar wording does not always mean the same thing.`);
       }
       const tooMany = EVIDENCE_REVIEW_LIST_NAMES.flatMap(([field, name]) => (unrecorded(field) > 0 ? [`${name}: ${unrecorded(field)}`] : []));
       if (tooMany.length > 0) {
