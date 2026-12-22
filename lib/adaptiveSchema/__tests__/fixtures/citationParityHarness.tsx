@@ -33,10 +33,17 @@ export interface SurfaceLabels {
   json: string;
 }
 
-export async function groundingLabelsOnEverySurface(schemaId: QueryType, results: AdaptiveModelResult[], trustSummary: AdaptiveTrustSummary): Promise<SurfaceLabels> {
-  const html = renderToStaticMarkup(createElement(TopSummaryBar, { schemaId, results, trustSummary } as any));
-  const web = labelIn(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), "web");
+/** The complete rendered output of each surface: the bar's markup, the PDF element tree, the DOCX text, the JSON export. */
+export interface SurfaceOutputs {
+  web: string;
+  pdfTree: string;
+  pdfText: string;
+  docx: string;
+  json: any;
+}
 
+/** One stored legacy-family export record, built by the real snapshot builder. */
+export function exportRecordFor(schemaId: QueryType, results: AdaptiveModelResult[], trustSummary: AdaptiveTrustSummary): any {
   const output = {
     version: 1,
     schemaId,
@@ -52,7 +59,7 @@ export async function groundingLabelsOnEverySurface(schemaId: QueryType, results
     runDocument: undefined,
     legacy: { output, governanceStatus: "needs_review", governanceMeta: undefined },
   });
-  const record = {
+  return {
     version: 1,
     exportId: "exp-inc3",
     runId: "run-inc3",
@@ -77,8 +84,36 @@ export async function groundingLabelsOnEverySurface(schemaId: QueryType, results
       finalReportVersion: 1,
     },
   } as any;
-  const pdf = labelIn(extractPdfElementText(AdaptiveResearchDocument({ record })), "pdf");
-  const docx = labelIn(await extractDocxText((await renderAdaptiveResearchDocxV1({ ...record, format: "docx" })).bytes), "docx");
-  const json = SOURCE_GROUNDING_LABELS[buildAdaptiveResearchJsonExport({ ...record, format: "json" }).panel.sourceGrounding.level];
-  return { web, pdf, docx, json };
+}
+
+/** Renders one export record (freshly built, or one stored earlier) in the three export formats. */
+export async function renderExports(record: any): Promise<Omit<SurfaceOutputs, "web">> {
+  const tree = AdaptiveResearchDocument({ record });
+  return {
+    pdfTree: JSON.stringify(tree),
+    pdfText: extractPdfElementText(tree),
+    docx: await extractDocxText((await renderAdaptiveResearchDocxV1({ ...record, format: "docx" })).bytes),
+    json: buildAdaptiveResearchJsonExport({ ...record, format: "json" }),
+  };
+}
+
+export async function renderEverySurface(schemaId: QueryType, results: AdaptiveModelResult[], trustSummary: AdaptiveTrustSummary): Promise<SurfaceOutputs> {
+  const web = renderToStaticMarkup(createElement(TopSummaryBar, { schemaId, results, trustSummary } as any));
+  return { web, ...(await renderExports(exportRecordFor(schemaId, results, trustSummary))) };
+}
+
+export function exportLabels(out: Omit<SurfaceOutputs, "web">): Omit<SurfaceLabels, "web"> {
+  return {
+    pdf: labelIn(out.pdfText, "pdf"),
+    docx: labelIn(out.docx, "docx"),
+    json: SOURCE_GROUNDING_LABELS[out.json.panel.sourceGrounding.level as keyof typeof SOURCE_GROUNDING_LABELS],
+  };
+}
+
+export function labelsOf(out: SurfaceOutputs): SurfaceLabels {
+  return { web: labelIn(out.web.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "), "web"), ...exportLabels(out) };
+}
+
+export async function groundingLabelsOnEverySurface(schemaId: QueryType, results: AdaptiveModelResult[], trustSummary: AdaptiveTrustSummary): Promise<SurfaceLabels> {
+  return labelsOf(await renderEverySurface(schemaId, results, trustSummary));
 }

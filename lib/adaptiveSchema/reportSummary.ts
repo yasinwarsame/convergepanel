@@ -269,6 +269,7 @@ export function deriveSourceGrounding(input: SourceGroundingInput): SourceGround
     return input.meta.sourceBacked ? "moderate" : "weak";
   }
   if (input.trustSummary) {
+    if (input.trustSummary.citationApplicability?.overall.groundingLevel === "unscored") return "unscored";
     return tierFromRatio(input.trustSummary.overallTrust, 0.6, 0.35);
   }
   return "unscored";
