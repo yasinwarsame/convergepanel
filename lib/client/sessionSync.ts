@@ -45,6 +45,13 @@ export const SESSION_POST_TIMEOUT_MS = 60_000;
  */
 export const ID_TOKEN_TIMEOUT_MS = 75_000;
 
+/**
+ * Longest wait for the cookie clear inside a sync. The DELETE does no work
+ * beyond expiring the cookie, and an unconfirmed clear ends in a sign-out,
+ * which sends another DELETE without a limit.
+ */
+export const SESSION_CLEAR_TIMEOUT_MS = 10_000;
+
 class SyncTimeoutError extends Error {}
 
 async function withTimeout<T>(work: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
@@ -108,7 +115,7 @@ function isValidSessionBody(body: unknown): body is { authenticated: true; uid: 
  * cookie in place just by forgetting to handle the failure branch.
  * Exceptions, none of which is evidence about the session: a network error
  * (pre-existing), a timeout (no answer within SESSION_POST_TIMEOUT_MS; the
- * POST is aborted), and an error status while the caller has a newer token to
+ * POST is aborted, and the caller decides about the cookie), and an error status while the caller has a newer token to
  * sync (`beforeFailClosed`).
  */
 export async function establishServerSession(user: MinimalAuthUser, options: SessionSyncOptions = {}): Promise<SessionSyncOutcome> {
@@ -139,7 +146,7 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
   };
   const failClosed = async (reason: "server_error" | "invalid_response" | "uid_mismatch"): Promise<SessionSyncOutcome> => {
     const newerTokenNext = (await options.beforeFailClosed?.(reason)) ?? false;
-    if (!(newerTokenNext && reason === "server_error")) await clearServerSession();
+    if (!(newerTokenNext && reason === "server_error")) await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
     return { ok: false, reason };
   };
 
@@ -188,10 +195,16 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
  * returns 2xx). Awaited by every caller (Step 6.7's core requirement):
  * logout, account switching, and every fail-closed path in
  * `establishServerSession` above.
+ *
+ * With `timeoutMs`, an unanswered DELETE is aborted and reported as not
+ * cleared. The abort matters: a late answer could otherwise remove the cookie
+ * a newer sync has set meanwhile.
  */
-export async function clearServerSession(): Promise<boolean> {
+export async function clearServerSession(timeoutMs?: number): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(SESSION_ENDPOINT, { method: "DELETE", credentials: "same-origin", cache: "no-store" });
+    const res = await fetch(SESSION_ENDPOINT, { method: "DELETE", credentials: "same-origin", cache: "no-store", signal: controller.signal });
     if (res.ok) {
       logAuthSessionClientEvent("session_cleared", { route: SESSION_ENDPOINT });
       return true;
@@ -199,8 +212,10 @@ export async function clearServerSession(): Promise<boolean> {
     logAuthSessionClientEvent("logout_clear_failed", { route: SESSION_ENDPOINT, failureCategory: `http_${res.status}` });
     return false;
   } catch {
-    logAuthSessionClientEvent("logout_clear_failed", { route: SESSION_ENDPOINT, failureCategory: "network_error" });
+    logAuthSessionClientEvent("logout_clear_failed", { route: SESSION_ENDPOINT, failureCategory: controller.signal.aborted ? "timeout" : "network_error" });
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

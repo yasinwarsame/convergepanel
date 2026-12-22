@@ -54,7 +54,7 @@ import { auth } from "@/lib/firebase/client";
 import { perf } from "@/lib/utils/performance";
 import { nextSessionSyncState, canPerformProtectedMutation, type SessionSyncState } from "@/lib/client/authSessionStateMachine";
 import { createGenerationGuard } from "@/lib/client/authGeneration";
-import { establishServerSession, clearServerSession } from "@/lib/client/sessionSync";
+import { establishServerSession, clearServerSession, SESSION_CLEAR_TIMEOUT_MS } from "@/lib/client/sessionSync";
 import { logAuthSessionClientEvent } from "@/lib/client/authSessionTelemetry";
 import { clearLocalPrivateDataOnSignOut, clearOtherAccountsLocalData } from "@/lib/client/localPrivateData";
 import posthog from "posthog-js";
@@ -147,6 +147,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     //   whether this sync succeeded or failed.
     // - A sync that gets no answer in time also gets one follow-up. A follow-up
     //   that fails gets none, so a failure costs at most one extra sync.
+    // - A sync of a NEW identity that gets no answer clears the cookie: it may
+    //   still be the previous account's, and routes read it before the token.
     // - Other tabs: only the first sync of a User object forces a new token.
     // Object identity, not uid: a new sign-in of the same account is a new
     // object and must supersede the old sync.
@@ -213,6 +215,12 @@ export function AuthProvider({ children }: AuthProviderProps) {
       if (!outcome.ok && !isFollowUp && (outcome.reason === "timeout" || outcome.reason === "network_error")) {
         followUp = outcome.reason === "timeout" || (await absorbedNewerToken());
         if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+        if (outcome.reason === "timeout" && isNewIdentity) {
+          // The tab is non-mutating (syncing_session) and still absorbs callbacks.
+          // Unconfirmed is fine here: the follow-up replaces the cookie or clears again.
+          await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
+          if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+        }
       }
       if (followUp) {
         // No sign-out and no state change yet: the follow-up decides.
@@ -249,13 +257,34 @@ export function AuthProvider({ children }: AuthProviderProps) {
           }
         }
       } else if (outcome.reason === "timeout") {
-        // Two syncs in a row got no answer. That says nothing about the session,
-        // so Firebase stays signed in and no cookie is cleared, but the tab is
-        // non-mutating until a sync succeeds. The next token change starts one.
+        // No answer again. Firebase stays signed in, but the tab is non-mutating
+        // until a sync succeeds; the next token change starts one.
         prevUidRef.current = null;
         dispatchSync({ type: isNewIdentity ? "session_sync_failed" : "token_refresh_failed" });
         setIsAdmin(false);
         setAdminResolved(true);
+        // A confirmed identity's refresh keeps its cookie: it is this user's own.
+        if (isNewIdentity) {
+          // Absorb callbacks while clearing, so no new cookie is set and then removed.
+          syncInFlight.user = nextUser;
+          syncInFlight.coalesced = false;
+          const cleared = await clearServerSession(SESSION_CLEAR_TIMEOUT_MS);
+          if (!isMounted || !generationGuard.isCurrent(myGeneration)) return;
+          syncInFlight.user = null;
+          if (!cleared) {
+            // Another account's cookie may still be there, so this user must not stay shown.
+            try {
+              await signOut(auth);
+            } catch {
+              // Already session_error, as below.
+            }
+          } else if (syncInFlight.coalesced) {
+            const nextGeneration = generationGuard.next();
+            dispatchSync({ type: "client_signed_in", uid: nextUser.uid });
+            dispatchSync({ type: "session_sync_started" });
+            await syncWithServer(nextUser, true, nextGeneration);
+          }
+        }
       } else {
         // Fail closed: `establishServerSession` already cleared the server
         // cookie. The previous identity must never be retained on the

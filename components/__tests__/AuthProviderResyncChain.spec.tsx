@@ -23,7 +23,7 @@ jest.mock("@/lib/client/authSessionTelemetry", () => ({ logAuthSessionClientEven
 jest.mock("posthog-js", () => ({ __esModule: true, default: { reset: () => undefined } }));
 
 import { AuthProvider, useAuth } from "@/components/AuthProvider";
-import { ID_TOKEN_TIMEOUT_MS, SESSION_POST_TIMEOUT_MS } from "@/lib/client/sessionSync";
+import { ID_TOKEN_TIMEOUT_MS, SESSION_CLEAR_TIMEOUT_MS, SESSION_POST_TIMEOUT_MS } from "@/lib/client/sessionSync";
 
 const REFRESH_MS = 1200;
 const POST_MS = 100;
@@ -53,14 +53,17 @@ class SdkUser {
 
 const g = globalThis as Record<string, unknown>;
 const SAVED = { window: g.window, fetch: g.fetch };
-type Answer = "ok" | "401" | "500" | "hang" | "hang-body" | "network" | "other-uid" | "slow";
+type Answer = "ok" | "401" | "500" | "hang" | "hang-body" | "network" | "other-uid" | "malformed" | "slow";
 /** What every POST gets, unless `plan` names an answer for that POST (in order). */
 let server: Answer;
 let plan: Answer[];
 let posts: string[];
 let aborted: number;
 let deletes: number;
+/** The browser's cookie: whose session the server would act on. */
+let cookie: string | null;
 let hangDelete: boolean;
+let abortedDeletes: number;
 let ctx: ReturnType<typeof useAuth>;
 let renderer: TestRenderer.ReactTestRenderer;
 function Probe() {
@@ -78,11 +81,21 @@ beforeEach(() => {
   aborted = 0;
   deletes = 0;
   hangDelete = false;
+  cookie = null;
+  abortedDeletes = 0;
   g.window = { localStorage: new FakeStorage(), sessionStorage: new FakeStorage() };
   g.fetch = async (_url: string, init: { method: string; body?: string; signal?: AbortSignal }) => {
     if (init.method === "DELETE") {
       deletes += 1;
-      if (hangDelete) return never();
+      if (hangDelete)
+        return new Promise<never>((_, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            abortedDeletes += 1;
+            reject(new Error("aborted"));
+          });
+        });
+      await sleep(POST_MS / 2);
+      cookie = null;
       return reply(200, { ok: true });
     }
     posts.push(JSON.parse(init.body!).idToken);
@@ -95,8 +108,10 @@ beforeEach(() => {
     if (answer === "500") return reply(500, { error: "x" });
     if (answer === "other-uid") return reply(200, { authenticated: true, uid: "uid-b" });
     if (answer === "hang-body") return { ...reply(200, {}), json: never } as unknown as Response;
+    if (answer === "malformed") return reply(200, { nonsense: true });
     if (answer === "401") return reply(401, {});
-    return reply(200, { authenticated: true, uid: "uid-a" });
+    cookie = currentUser!.uid;
+    return reply(200, { authenticated: true, uid: cookie });
   };
   act(() => {
     renderer = TestRenderer.create(createElement(AuthProvider, null, createElement(Probe)));
@@ -189,7 +204,7 @@ describe("what must still start a sync", () => {
     await run(REFRESH_MS + POST_MS / 2);
     await act(async () => {
       currentUser = null;
-      await tokenCallback!(null);
+      void tokenCallback!(null);
     });
     await run(5000);
     expect(ctx.syncState).toBe("signed_out");
@@ -214,7 +229,7 @@ async function signedIn() {
 }
 
 describe("a sync that gets no answer", () => {
-  it.each(["hang", "hang-body"] as const)("%s: aborted at the limit, then ONE follow-up signs the tab in; no sign-out, nothing cleared", async (answer) => {
+  it.each(["hang", "hang-body"] as const)("%s: aborted at the limit, then ONE follow-up signs the tab in; no sign-out", async (answer) => {
     server = "ok";
     plan = [answer];
     const u = new SdkUser("uid-a");
@@ -223,7 +238,8 @@ describe("a sync that gets no answer", () => {
     expect([posts.length, aborted, ctx.syncState]).toEqual([1, 0, "syncing_session"]);
     await run(5000);
     expect(posts).toEqual(["t1", "t1"]);
-    expect([aborted, u.forced, deletes, mockSignOut.mock.calls.length]).toEqual([1, 1, 0, 0]);
+    expect([aborted, u.forced, deletes, mockSignOut.mock.calls.length]).toEqual([1, 1, 1, 0]);
+    expect(cookie).toBe("uid-a");
     expect(ctx.syncState).toBe("authenticated");
   });
 
@@ -233,7 +249,7 @@ describe("a sync that gets no answer", () => {
     await emit(u, "signin");
     await run(HOUR);
     expect(posts).toHaveLength(2);
-    expect([ctx.syncState, ctx.canMutate, deletes, mockSignOut.mock.calls.length]).toEqual(["session_error", false, 0, 0]);
+    expect([ctx.syncState, ctx.canMutate, deletes, mockSignOut.mock.calls.length]).toEqual(["session_error", false, 2, 0]);
     expect(ctx.user).toBe(u);
     server = "ok";
     await emit(u, "hour1");
@@ -249,6 +265,7 @@ describe("a sync that gets no answer", () => {
     await run(SESSION_POST_TIMEOUT_MS + 1000);
     expect(ctx.syncState).toBe("authenticated"); // the follow-up is still pending
     await run(SESSION_POST_TIMEOUT_MS + 1000);
+    expect(cookie).toBe("uid-a"); // its own, confirmed session
     expect(posts).toEqual(["hour1", "hour1"]);
     expect([ctx.syncState, ctx.canMutate, deletes, mockSignOut.mock.calls.length]).toEqual(["session_error", false, 0, 0]);
   });
@@ -340,5 +357,113 @@ describe("a sync that fails after absorbing a newer token", () => {
     await run(5000);
     expect(posts).toEqual(["old", "next"]);
     expect(ctx.syncState).toBe("authenticated");
+  });
+});
+
+describe("a timeout never leaves another account's cookie in use (standalone review R1, M-1)", () => {
+  /** A's cookie is still there and B is now the user; every POST hangs. */
+  async function switchToB() {
+    cookie = "uid-old";
+    server = "hang";
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin");
+    await run(REFRESH_MS + SESSION_POST_TIMEOUT_MS - 500);
+    expect([cookie, ctx.syncState]).toEqual(["uid-old", "syncing_session"]);
+    return b;
+  }
+  const FIRST_TIMEOUT = 1000;
+  const SECOND_TIMEOUT = SESSION_POST_TIMEOUT_MS + 1000;
+
+  it("the old cookie is gone right after the FIRST timeout, and still gone when the follow-up times out; signed in, non-mutating", async () => {
+    const b = await switchToB();
+    await run(FIRST_TIMEOUT);
+    expect([cookie, ctx.syncState]).toEqual([null, "syncing_session"]);
+    await run(SECOND_TIMEOUT);
+    expect([cookie, ctx.syncState, ctx.canMutate, mockSignOut.mock.calls.length]).toEqual([null, "session_error", false, 0]);
+    expect(ctx.user).toBe(b);
+    server = "ok";
+    await emit(b, "later");
+    await run(5000);
+    expect([cookie, ctx.syncState]).toEqual(["uid-b", "authenticated"]);
+  });
+
+  it("a first failure that kept the cookie (500, newer token), then a follow-up timeout: cleared at the end", async () => {
+    cookie = "uid-old";
+    server = "hang";
+    plan = ["500"];
+    const b = new SdkUser("uid-b");
+    await emit(b, "signin");
+    await run(REFRESH_MS + POST_MS / 2);
+    await emit(b, "newer");
+    await run(POST_MS);
+    expect([posts, cookie]).toEqual([["t1", "newer"], "uid-old"]);
+    await run(SESSION_POST_TIMEOUT_MS + 1000);
+    expect([cookie, ctx.syncState, mockSignOut.mock.calls.length]).toEqual([null, "session_error", 0]);
+  });
+
+  it("the clear never gets an answer either: given up after its limit, the tab non-mutating before that, then signed out", async () => {
+    await switchToB();
+    hangDelete = true;
+    await run(1000 + SESSION_CLEAR_TIMEOUT_MS); // first clear given up, follow-up posted
+    expect([posts.length, abortedDeletes, mockSignOut.mock.calls.length]).toEqual([2, 1, 0]);
+    await run(SESSION_POST_TIMEOUT_MS);
+    expect([ctx.syncState, ctx.canMutate, mockSignOut.mock.calls.length]).toEqual(["session_error", false, 0]);
+    await run(SESSION_CLEAR_TIMEOUT_MS);
+    expect([posts.length, abortedDeletes, mockSignOut.mock.calls.length]).toEqual([2, 2, 1]);
+    await run(HOUR);
+    expect(posts).toHaveLength(2);
+  });
+
+  it("a hung first clear does not stop a follow-up that succeeds", async () => {
+    await switchToB();
+    hangDelete = true;
+    server = "ok";
+    await run(1000 + SESSION_CLEAR_TIMEOUT_MS);
+    expect([cookie, ctx.syncState, mockSignOut.mock.calls.length]).toEqual(["uid-b", "authenticated", 0]);
+  });
+
+  it("a newer token during the last clear is synced after it, so the new cookie survives", async () => {
+    const b = await switchToB();
+    await run(500 + POST_MS / 2 + SESSION_POST_TIMEOUT_MS + 10); // inside the last clear
+    expect([ctx.syncState, deletes, posts.length]).toEqual(["session_error", 2, 2]);
+    server = "ok";
+    await emit(b, "during-clear");
+    expect(posts).toHaveLength(2);
+    await run(5000);
+    expect(posts.slice(2)).toEqual(["during-clear"]);
+    expect([cookie, ctx.syncState]).toEqual(["uid-b", "authenticated"]);
+  });
+
+  it.each(["first", "last"] as const)("another account signing in while the %s clear hangs takes over; it is not signed out", async (which) => {
+    await switchToB();
+    hangDelete = true;
+    await run(1000 + (which === "last" ? SESSION_CLEAR_TIMEOUT_MS + SESSION_POST_TIMEOUT_MS : 0));
+    server = "ok";
+    const c = new SdkUser("uid-c");
+    await emit(c, "signin-c");
+    await run(HOUR);
+    expect(ctx.user).toBe(c);
+    expect([cookie, ctx.syncState, mockSignOut.mock.calls.length, posts.length]).toEqual(["uid-c", "authenticated", 0, which === "last" ? 3 : 2]);
+  });
+
+  it("a page reload of a signed-in user with one hung POST ends authenticated with its own cookie", async () => {
+    cookie = "uid-a";
+    server = "ok";
+    plan = ["hang"];
+    await emit(new SdkUser("uid-a"), "restored");
+    await run(REFRESH_MS + SESSION_POST_TIMEOUT_MS + 1000);
+    expect([cookie, ctx.syncState, mockSignOut.mock.calls.length]).toEqual(["uid-a", "authenticated", 0]);
+  });
+
+  it("malformed answer, newer token, hung clear (R1, m-1): the newer token is synced after the clear's limit", async () => {
+    const u = await signedIn();
+    plan = ["malformed"];
+    hangDelete = true;
+    await emit(u, "old");
+    await run(POST_MS / 2);
+    await emit(u, "fresh");
+    await run(SESSION_CLEAR_TIMEOUT_MS + 5000);
+    expect(posts).toEqual(["old", "fresh"]);
+    expect([ctx.syncState, mockSignOut.mock.calls.length]).toEqual(["authenticated", 0]);
   });
 });
