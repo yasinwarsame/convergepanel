@@ -20,7 +20,8 @@
 
 import "server-only";
 import { ModelId } from "@/lib/types";
-import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewResult } from "./types";
+import { dimensionRatingAgreement, overallDirectionAgreement, Panel } from "./evidenceReviewAgreement";
+import { AggregatedEvidenceDimension, CausalEvidenceStrength, EvidenceDimension, EvidenceReviewResult, OverallDirection } from "./types";
 import { dedupeTextList, textsAreNearDuplicates, UnionFind } from "./textSimilarity";
 import { aggregateAttributedList, recordCutItems } from "./evidenceReviewListAttribution";
 import { EVIDENCE_REVIEW_LIST_ATTRIBUTION_ENABLED } from "./evidenceReviewListAttributionRollout";
@@ -40,6 +41,8 @@ const LIST_CAPS: Record<EvidenceReviewListField, number> = { redFlags: 5, streng
 /** evidenceReviewAlignment's per-model raw shape — mirrors schemaRegistry.ts's evidenceReviewFields keys after extraction from AdaptiveModelResult.data. */
 export interface EvidenceReviewFields {
   overallAssessment: string;
+  /** Quality INC-6 — a structured overall direction. No prompt field asks for it, so extraction never sets it (and never derives it from `overallAssessment`). */
+  overallDirection?: OverallDirection;
   dimensions: EvidenceDimension[];
   redFlags: string[];
   strengths: string[];
@@ -163,11 +166,22 @@ function aggregateListsWithAttribution(perModel: PerModelFields): EvidenceReview
  * redFlags/strengths/caveats/checks lists) into one merged evidence review —
  * this schema's equivalent of buildCausalExplanationResult(). Never throws;
  * empty `perModel` yields an empty result, not an error.
+ *
+ * `perModel` holds only models with usable output; `attemptedModels` names every model asked, so the ones that did
+ * not respond can be attributed.
  */
 export function buildEvidenceReviewResult(
   perModel: { modelId: ModelId; fields: EvidenceReviewFields }[],
-  totalModels: number = perModel.length
+  totalModels: number = perModel.length,
+  attemptedModels: ModelId[] = perModel.map((p) => p.modelId)
 ): EvidenceReviewResult {
+  const participatingModels = Array.from(new Set(perModel.map((p) => p.modelId)));
+  const panel: Panel = { participatingModels, attempted: totalModels };
+  const agreementRecord = {
+    participatingModels,
+    nonRespondingModels: Array.from(new Set(attemptedModels)).filter((m) => !participatingModels.includes(m)),
+    overallDirectionAgreement: overallDirectionAgreement(panel, perModel.map((p) => ({ modelId: p.modelId, direction: p.fields.overallDirection }))),
+  };
   const overallAssessment = modeOrLongest(perModel.map((p) => p.fields.overallAssessment).filter((s) => s.trim().length > 0)) || "";
   const modelsWithSources = new Set(perModel.filter((p) => p.fields.sources.length > 0).map((p) => p.modelId));
   const sourceBacked = modelsWithSources.size > 0;
@@ -197,6 +211,7 @@ export function buildEvidenceReviewResult(
       sourceBacked,
       sources,
       totalModels,
+      ...agreementRecord,
     };
   }
 
@@ -243,6 +258,7 @@ export function buildEvidenceReviewResult(
       totalModels,
       coverageRatio: totalModels > 0 ? contributingModels.length / totalModels : 0,
       contributingModels,
+      ratingAgreement: dimensionRatingAgreement(panel, group.map((e) => ({ modelId: e.modelId, strength: e.item.strength }))),
       firstSeenIndex: Math.min(...group.map((e) => e.index)),
     };
   });
@@ -275,5 +291,6 @@ export function buildEvidenceReviewResult(
     sourceBacked,
     sources,
     totalModels,
+    ...agreementRecord,
   };
 }

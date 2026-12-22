@@ -291,6 +291,24 @@ const RESULT_KEY: Record<string, string> = {
   decision_support: "decisionSupport",
 };
 
+/**
+ * Quality INC-6 (SC-04, owner-authorized local increment, 2026-12-22): a new evidence_review result also records who
+ * participated and how each dimension's ratings agree (absent at 35933c8). Exactly those keys are removed, so the
+ * 35933c8 golden is unchanged; each is first asserted against the run's own adaptive results.
+ */
+function withoutInc6Agreement(result: any, results: any[], adaptiveResults: any[]): any {
+  const usable = adaptiveResults.filter((r) => r.ok && r.data).map((r) => r.modelId);
+  const { participatingModels, nonRespondingModels, overallDirectionAgreement, ...rest } = result;
+  expect(participatingModels).toEqual(usable);
+  expect(nonRespondingModels).toEqual(results.map((r) => r.modelId).filter((m) => !usable.includes(m)));
+  expect([overallDirectionAgreement.direction, overallDirectionAgreement.status]).toEqual(["unknown", "unrated"]);
+  const strip = ({ ratingAgreement, ...d }: any) => {
+    expect([ratingAgreement.counts.attempted, ratingAgreement.counts.participating, ratingAgreement.counts.addressing]).toEqual([d.totalModels, usable.length, d.coverageCount]);
+    return d;
+  };
+  return { ...rest, dimensions: result.dimensions.map(strip), lowConfidenceDimensions: result.lowConfidenceDimensions.map(strip) };
+}
+
 it("every family record's decision projection equals 35933c8", async () => {
   const families = Object.keys(SCHEMA_REGISTRY).filter((id) => {
     const s: any = (SCHEMA_REGISTRY as any)[id];
@@ -308,7 +326,7 @@ it("every family record's decision projection equals 35933c8", async () => {
           const rec: any = { id, family, n, exec: exec.id, variant, adaptiveResultsOk: out.adaptiveResults.map((r: any) => r.ok) };
           if (M2.includes(family)) {
             const po = out.persistedOutput;
-            rec.result = out[RESULT_KEY[family]];
+            rec.result = family === "evidence_review" ? withoutInc6Agreement(out.evidenceReview, results, out.adaptiveResults) : out[RESULT_KEY[family]];
             rec.meta = po?.meta ?? null;
             rec.receipt = po ? buildAdaptiveDecisionReceipt(po) : null;
             const gov: any = po ? buildAdaptiveGovernanceRecord({ runId: "run-c19", adaptiveOutput: po, now: FIXED }) : null;
