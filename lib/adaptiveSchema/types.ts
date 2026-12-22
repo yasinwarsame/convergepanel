@@ -1606,6 +1606,61 @@ export interface AdaptiveTrustSummary {
    * Never added on read.
    */
   attributionRule?: TrustAttributionRule;
+  /**
+   * Quality INC-3 (FA-2): citation applicability, computed at generation time ONLY when CITATION_NOT_APPLICABLE_ENABLED
+   * (citationRollout.ts) is on. Additive and optional: absent on every summary computed with the flag off and on every
+   * record persisted before INC-3; never added on read. The fields above keep the earlier rule's values unchanged (a
+   * schema with nothing to source still scores citation 1 there); this record is the rule that does not count a
+   * not-applicable citation component as full credit. See citationApplicability.ts for the scoring semantics.
+   */
+  citationApplicability?: CitationApplicabilityRecord;
+}
+
+/** Quality INC-3 (FA-2): one model's citation state under citation_not_applicable_v1. */
+export type CitationState =
+  /** Nothing to cite: the schema asks for no source, or this response held no sourceable value. Never scored. */
+  | "not_applicable"
+  /** Sourceable values were returned and none names a source (score 0). */
+  | "missing"
+  /** Some but not all sourceable values name a source (0 < score < 1). Presence only: source quality is not assessed. */
+  | "weak"
+  /** Every sourceable value names a source (score 1). Presence only: source quality is not assessed. */
+  | "supported"
+  /** The response failed to parse: citations were not evaluated. */
+  | "not_evaluated";
+
+export type CitationNotApplicableReason = "schema_has_no_sourceable_fields" | "no_sourceable_values_returned";
+
+export interface ModelCitationApplicability {
+  modelId: ModelId;
+  state: CitationState;
+  /** Set only when state is "not_applicable". */
+  reason?: CitationNotApplicableReason;
+  /** How many values this schema asks to source were present in the response, and how many of them name a source. */
+  sourceableValues: number;
+  sourcedValues: number;
+  /** sourcedValues / sourceableValues when state is missing / weak / supported; null otherwise (never a default 1). */
+  citationScore: number | null;
+  /** The earlier composite (same weights, same caps) when citation applies; null when it does not (never renormalised). */
+  trustScore: number | null;
+}
+
+export interface CitationApplicabilityRecord {
+  rule: "citation_not_applicable_v1";
+  /** Whether this schema asks models to source anything at all (a metric[] field, or factual_lookup's source). */
+  schemaRequestsSources: boolean;
+  perModel: ModelCitationApplicability[];
+  overall: {
+    /** Mean trustScore over parsed models when citation applies to every one of them; null when it applies to any fewer. */
+    trust: number | null;
+    /** Source-grounding tier of `trust` (same thresholds as the earlier rule), or "unscored" when `trust` is null. */
+    groundingLevel: "strong" | "moderate" | "weak" | "unscored";
+    /** Why the overall is unscored: no parsed model had anything to cite, or only some did. */
+    unscoredReason?: "citation_not_applicable" | "partial_citation_applicability";
+    parsedModels: number;
+    applicableModels: number;
+    notApplicableModels: number;
+  };
 }
 
 // ─── Common response envelope (query-routing redesign, Milestone 1) ────────
