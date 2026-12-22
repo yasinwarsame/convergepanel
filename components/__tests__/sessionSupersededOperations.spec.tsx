@@ -362,6 +362,23 @@ describe("P-1: superseded session operations", () => {
     expect(sent.filter((s) => s === "POSTA")).toHaveLength(4);
   });
 
+  it("11b. a refresh that starts the next sync of the same account does not starve the first one", async () => {
+    const tab = openTab();
+    const give: ((t: string) => void)[] = [];
+    const a: User = { uid: "A", getIdToken: () => new Promise((r) => give.push(r)) };
+    await tab.emit(a);
+    await tab.emit(a); // the sign-in loop on main: the first sync's own token refresh
+    give[0]("t#A#1");
+    await flush();
+    expect(sent).toContain("POSTA");
+    expect(await servedAs()).toEqual(AS("A"));
+    await tab.clear();
+    give.slice(1).forEach((g) => g("t#A#2"));
+    await flush();
+    expect(await servedAs()).toEqual(AS(null)); // a logout still cancels every one of them
+    expect(jarOwner()).toBeUndefined();
+  });
+
   it("12. A's cookie with B as the user: API calls and server-rendered pages both refuse; a client without the marker is unchanged", async () => {
     const tab = openTab();
     await tab.emit(user("B"));

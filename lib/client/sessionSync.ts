@@ -31,16 +31,20 @@ export type SessionSyncOutcome =
 
 /**
  * P-1 — the session requests this tab still has open. The latest intent wins:
- * a clear cancels a pending sync, and a sync cancels a pending sync or clear.
- * A cancelled request can no longer change the cookie in this tab; the marker
- * (`lib/auth/sessionIdentityMarker.ts`) covers the other tabs.
+ * a clear cancels every pending sync, and a sync cancels a pending clear and
+ * any sync of another account. Syncs of ONE account leave each other alone:
+ * either answer is right, and cancelling would starve a sync whose own token
+ * refresh starts the next one. A cancelled request can no longer change the
+ * cookie in this tab; the marker (`lib/auth/sessionIdentityMarker.ts`) covers
+ * the other tabs.
  */
-let activeSync: AbortController | null = null;
+const pendingSyncs = new Map<AbortController, string>();
 let activeClear: AbortController | null = null;
 
-export function cancelPendingSessionSync(): void {
-  activeSync?.abort();
-  activeSync = null;
+export function cancelPendingSessionSync(exceptUid?: string): void {
+  for (const [controller, uid] of pendingSyncs) {
+    if (uid !== exceptUid) controller.abort();
+  }
 }
 
 interface SessionSyncOptions {
@@ -82,16 +86,28 @@ function isValidSessionBody(body: unknown): body is { authenticated: true; uid: 
  * so nothing is cleared and the caller must leave all state alone.
  */
 export async function establishServerSession(user: MinimalAuthUser, options: SessionSyncOptions = {}): Promise<SessionSyncOutcome> {
-  cancelPendingSessionSync();
-  const supersededOutcome = (): SessionSyncOutcome => {
-    logAuthSessionClientEvent("stale_auth_operation_discarded", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
-    return { ok: false, reason: "superseded" };
-  };
-  if (options.newIdentity === false && isNoLongerCurrentIdentity(user.uid)) return supersededOutcome();
+  if (options.newIdentity === false && isNoLongerCurrentIdentity(user.uid)) {
+    cancelPendingSessionSync();
+    return supersededOutcome(options);
+  }
+  cancelPendingSessionSync(user.uid);
   activeClear?.abort();
-  const controller = new AbortController();
-  activeSync = controller;
   claimSessionIdentity(user.uid);
+  const controller = new AbortController();
+  pendingSyncs.set(controller, user.uid);
+  try {
+    return await runSync(user, options, controller);
+  } finally {
+    pendingSyncs.delete(controller);
+  }
+}
+
+function supersededOutcome(options: SessionSyncOptions): SessionSyncOutcome {
+  logAuthSessionClientEvent("stale_auth_operation_discarded", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
+  return { ok: false, reason: "superseded" };
+}
+
+async function runSync(user: MinimalAuthUser, options: SessionSyncOptions, controller: AbortController): Promise<SessionSyncOutcome> {
   const isSuperseded = () => controller.signal.aborted || isClaimedByAnotherIdentity(user.uid);
 
   logAuthSessionClientEvent("session_sync_started", { route: SESSION_ENDPOINT, operationGeneration: options.generation });
@@ -118,12 +134,12 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
       res = await attempt();
     }
   } catch {
-    if (isSuperseded()) return supersededOutcome();
+    if (isSuperseded()) return supersededOutcome(options);
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "network_error", operationGeneration: options.generation });
     return { ok: false, reason: "network_error" };
   }
 
-  if (isSuperseded()) return supersededOutcome();
+  if (isSuperseded()) return supersededOutcome(options);
 
   if (!res.ok) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: `http_${res.status}`, operationGeneration: options.generation });
@@ -135,13 +151,13 @@ export async function establishServerSession(user: MinimalAuthUser, options: Ses
   try {
     body = await res.json();
   } catch {
-    if (isSuperseded()) return supersededOutcome();
+    if (isSuperseded()) return supersededOutcome(options);
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
     await clearServerSession();
     return { ok: false, reason: "invalid_response" };
   }
 
-  if (isSuperseded()) return supersededOutcome();
+  if (isSuperseded()) return supersededOutcome(options);
 
   if (!isValidSessionBody(body)) {
     logAuthSessionClientEvent("session_sync_failed", { route: SESSION_ENDPOINT, failureCategory: "invalid_response", operationGeneration: options.generation });
