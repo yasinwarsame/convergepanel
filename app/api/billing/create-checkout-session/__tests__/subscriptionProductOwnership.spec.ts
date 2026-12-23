@@ -5,7 +5,7 @@
  *
  * The Stripe double rejects any method, parameter or item id the real API would
  * not accept, returns copies rather than live references, merges metadata as
- * Stripe does, and raises an invoice when an update asks for one. Every write to
+ * Stripe does, sets the quantity to 1 on a price change without one, and raises an invoice when an update asks for one. Every write to
  * either double lands in a ledger, so a refusal is checked against all writes.
  */
 
@@ -93,15 +93,18 @@ jest.mock("@/lib/stripe/client", () => {
               const idOf = (s: Sub) => (typeof s.customer === "string" ? s.customer : s.customer.id);
               return { data: copy(S.subs.filter((s) => idOf(s) === p.customer && (p.status === "all" || s.status !== "canceled"))), has_more: false };
             },
-            update: async (id: string, p: { items?: Array<{ id?: string; price: string }>; metadata?: Meta; proration_behavior?: string }) => {
+            update: async (id: string, p: { items?: Array<{ id?: string; price: string; quantity?: number }>; metadata?: Meta; proration_behavior?: string }) => {
               S.stripeWrites.push({ method: "subscriptions.update", args: [id, copy(p)] });
               mockOnlyKeys("subscriptions.update", p, ["items", "metadata", "proration_behavior"]);
               const s = S.subs.find((x) => x.id === id);
               if (!s) throw missing("subscription");
               for (const change of p.items ?? []) {
+                mockOnlyKeys("subscriptions.update items", change, ["id", "price", "quantity"]);
                 const item = s.items!.data.find((i) => i.id === change.id);
                 if (!item) throw missing("subscription item");
                 const changed = item.price?.id !== change.price;
+                // As documented by Stripe: a price change sets the quantity to 1 unless one is sent.
+                item.quantity = change.quantity ?? (changed ? 1 : item.quantity);
                 item.price = { id: change.price, recurring: { interval: intervalOf(change.price), interval_count: 1 } };
                 if (changed && p.proration_behavior === "always_invoice") S.invoices.push({ subscription: id, reason: "subscription_update" });
               }
@@ -374,6 +377,12 @@ describe("case 4: missing or inconsistent product information", () => {
     delete STRIPE_PRICE_TO_PLAN.price_full_m;
     await refusedAs("price_list_unavailable");
   });
+
+  it.each(BINDINGS)("the price list maps the requested price to our other plan (%s): refused", async (binding) => {
+    given([ours("price_lite_m")], binding);
+    STRIPE_PRICE_TO_PLAN.price_full_m = "lite";
+    await refusedAs("price_list_unavailable");
+  });
 });
 
 describe("case 5: incorrect subscription identifiers", () => {
@@ -401,6 +410,12 @@ describe("case 6: another customer's or user's subscription", () => {
   it.each([["as an id", "cus_other"], ["as an object", { id: "cus_other" }]])("a returned subscription that names another customer (%s): refused", async (_n, customer) => {
     given([], "unbound");
     mockState.listOverride = [ours("price_lite_m", { customer })];
+    await refusedAs("customer_mismatch");
+  });
+
+  it.each([["null", null], ["absent", undefined], ["an object without an id", {}]])("a returned subscription whose customer is %s: refused", async (_n, customer) => {
+    given([], "unbound");
+    mockState.listOverride = [{ ...ours("price_lite_m"), customer } as unknown as Sub];
     await refusedAs("customer_mismatch");
   });
 
@@ -511,6 +526,15 @@ describe("case 9: genuine ConvergePanel plan changes still work", () => {
     given([ours("price_lite_m")], "unbound");
     await changedTo("price_full_m", "full", "month");
     expect(mockState.docs[USER].stripeCustomerId).toBe(CUS);
+  });
+});
+
+describe("known older defect, not fixed here", () => {
+  it("CHARACTERIZATION (L-1): a plan change sends no quantity, so a quantity of 3 becomes 1", async () => {
+    given([ours("price_lite_m", { items: { data: [{ ...item("price_lite_m"), quantity: 3 }], has_more: false } })]);
+    await changedTo("price_full_m", "full", "month");
+    expect((updates()[0].args[1] as { items: unknown }).items).toEqual([{ id: "si_1", price: "price_full_m" }]);
+    expect(mockState.subs[0].items!.data[0].quantity).toBe(1);
   });
 });
 
