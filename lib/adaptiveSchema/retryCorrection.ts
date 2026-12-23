@@ -133,6 +133,13 @@ export function mergeAdaptiveRetry(
   const itemsOverLimit: Record<string, number> = {};
   for (const [key, n] of Object.entries(first.itemsOverLimit || {})) if (keptFromFirst.has(key) && !adoptedSet.has(key)) itemsOverLimit[key] = n;
   for (const [key, n] of Object.entries(retried.itemsOverLimit || {})) if (adoptedSet.has(key)) itemsOverLimit[key] = n;
+  // Quality INC-5: the cut items themselves follow the same attempt as their count.
+  const cutItems = Object.fromEntries(
+    Object.keys(itemsOverLimit).flatMap((key) => {
+      const items = (adoptedSet.has(key) ? retried : first).cutItems?.[key];
+      return items ? [[key, items]] : [];
+    })
+  );
   const coercions = [
     ...(first.coercions || []).filter((c) => keptFromFirst.has(rootFieldKey(c.path))),
     ...(retried.coercions || []).filter((c) => adoptedSet.has(rootFieldKey(c.path))),
@@ -152,6 +159,7 @@ export function mergeAdaptiveRetry(
       ...(stillInvalid.length > 0 ? { invalidFields: stillInvalid } : {}),
       ...(Object.keys(droppedItems).length > 0 ? { droppedItems } : {}),
       ...(Object.keys(itemsOverLimit).length > 0 ? { itemsOverLimit } : {}),
+      ...(Object.keys(cutItems).length > 0 ? { cutItems } : {}),
       ...(coercions.length > 0 ? { coercions } : {}),
     },
   };

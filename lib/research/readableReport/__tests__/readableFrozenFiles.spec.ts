@@ -46,7 +46,12 @@ const UNCHANGED_AT_35933C8: Record<string, string> = {
   "components/adaptive/TopSummaryBar.tsx": "0617d5ca9a3be1e6768655107de2b38a512f72eb",
   "components/adaptive/PrimarySynthesisStrip.tsx": "6c9ef7c8f6a4ee5b0137b943d9c16938ea9cd586",
   "components/adaptive/AnalysisAvailabilityNotice.tsx": "0886deb1b4828f5ea0d1995fe8efc4eaec2a5892",
-  "lib/adaptiveSchema/reportSummary.ts": "3ba976c88335c289f335d94776061d765d5a9361",
+  // INC3-REPIN lib/adaptiveSchema/reportSummary.ts: 3ba976c88335c289f335d94776061d765d5a9361 → f15e419fca600927a6839b3bb10433394c7df271.
+  // Quality INC-3 (owner-authorized frozen-file exception 2026-12-22, this file only): ONE added line in
+  // deriveSourceGrounding's trustSummary branch, returning "unscored" when the stored citationApplicability record says
+  // so. A summary without that record (every legacy record; every run with the flag off) derives exactly as before.
+  // lib/adaptiveSchema/__tests__/citationGroundingException.spec.ts removes that line and requires the original blob.
+  "lib/adaptiveSchema/reportSummary.ts": "f15e419fca600927a6839b3bb10433394c7df271",
   "lib/adaptiveSchema/reportStatus.ts": "52f0de27b3a7a790854b27c50e948e39dc73dde7",
   "lib/adaptiveSchema/agreementNarrative.ts": "98e8ecf75fc1e147e3a40f7e134fb63caa64f83a",
   "lib/adaptiveSchema/reportPresentation.ts": "7982bddd87377876ea8e53935547a5ba14a5801b",

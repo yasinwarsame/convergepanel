@@ -48,11 +48,29 @@ const PRESENTATION_ONLY = /^\.synthesisReport\.(unifiedAnswer|executiveSummary)$
  * key as the only differing path.
  */
 const ITEM6A_MARKER_PATH = ".result.criteriaProvenance";
+/**
+ * Quality INC-2 (GC-1, owner-authorized local increment, 2026-12-22): a computed gate also records `cause` / `causes`
+ * (which rule condition decided its status; absent at 35933c8). Both are excluded from the projection so the 35933c8
+ * golden is unchanged; every gate's cause record is asserted separately below against the rule over its own stored
+ * inputs (gateCausesOracle). The status, certainty, split count and load-bearing claims stay in the projection.
+ */
+const INC2_GATE_CAUSE_PATH = /^\.gate\.(cause|causes(\.\d+)?)$/;
+function gateCausesOracle(gate: any, rows: any[], schemaId: string): string[] {
+  const c = gate.runCertainty;
+  const splits = gate.loadBearingSplitCount;
+  if (splits >= 2 || c < 0.45) return [...(splits >= 2 ? ["load_bearing_splits"] : []), ...(c < 0.45 ? ["certainty_below_caution"] : [])];
+  if (c >= 0.7 && splits === 0) return schemaId === "factual_lookup" && rows.some((r: any) => r.status === "split") ? ["factual_lookup_split_cap"] : ["pass"];
+  const out: string[] = [];
+  if (c >= 0.45 && c < 0.7) out.push("certainty_in_caution_band");
+  if (splits === 1) out.push("single_split_caution");
+  return out.length ? out : ["certainty_not_comparable"];
+}
 function decisionProjection(rec: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const walk = (o: unknown, p: string) => {
     if (PRESENTATION_ONLY.test(p.replace(/\.\d+(?=\.|$)/g, ""))) return;
     if (p === ITEM6A_MARKER_PATH && o === "request_text_v1") return;
+    if (INC2_GATE_CAUSE_PATH.test(p)) return;
     if (o && typeof o === "object") {
       const entries = Object.entries(o as Record<string, unknown>);
       if (entries.length === 0) out[p] = Array.isArray(o) ? "[]" : "{}";
@@ -273,6 +291,24 @@ const RESULT_KEY: Record<string, string> = {
   decision_support: "decisionSupport",
 };
 
+/**
+ * Quality INC-6 (SC-04, owner-authorized local increment, 2026-12-22): a new evidence_review result also records who
+ * participated and how each dimension's ratings agree (absent at 35933c8). Exactly those keys are removed, so the
+ * 35933c8 golden is unchanged; each is first asserted against the run's own adaptive results.
+ */
+function withoutInc6Agreement(result: any, results: any[], adaptiveResults: any[]): any {
+  const usable = adaptiveResults.filter((r) => r.ok && r.data).map((r) => r.modelId);
+  const { participatingModels, nonRespondingModels, overallDirectionAgreement, ...rest } = result;
+  expect(participatingModels).toEqual(usable);
+  expect(nonRespondingModels).toEqual(results.map((r) => r.modelId).filter((m) => !usable.includes(m)));
+  expect([overallDirectionAgreement.direction, overallDirectionAgreement.status]).toEqual(["unknown", "unrated"]);
+  const strip = ({ ratingAgreement, ...d }: any) => {
+    expect([ratingAgreement.counts.attempted, ratingAgreement.counts.participating, ratingAgreement.counts.addressing]).toEqual([d.totalModels, usable.length, d.coverageCount]);
+    return d;
+  };
+  return { ...rest, dimensions: result.dimensions.map(strip), lowConfidenceDimensions: result.lowConfidenceDimensions.map(strip) };
+}
+
 it("every family record's decision projection equals 35933c8", async () => {
   const families = Object.keys(SCHEMA_REGISTRY).filter((id) => {
     const s: any = (SCHEMA_REGISTRY as any)[id];
@@ -290,7 +326,7 @@ it("every family record's decision projection equals 35933c8", async () => {
           const rec: any = { id, family, n, exec: exec.id, variant, adaptiveResultsOk: out.adaptiveResults.map((r: any) => r.ok) };
           if (M2.includes(family)) {
             const po = out.persistedOutput;
-            rec.result = out[RESULT_KEY[family]];
+            rec.result = family === "evidence_review" ? withoutInc6Agreement(out.evidenceReview, results, out.adaptiveResults) : out[RESULT_KEY[family]];
             rec.meta = po?.meta ?? null;
             rec.receipt = po ? buildAdaptiveDecisionReceipt(po) : null;
             const gov: any = po ? buildAdaptiveGovernanceRecord({ runId: "run-c19", adaptiveOutput: po, now: FIXED }) : null;
@@ -352,6 +388,16 @@ it("every family record's decision projection equals 35933c8", async () => {
     writeFileSync(GOLDEN_OUT, JSON.stringify(digests, null, 1) + "\n");
     return;
   }
+  // Quality INC-2: every computed gate carries a cause record equal to the rule over its own stored inputs.
+  let gatesWithCause = 0;
+  for (const [id, rec] of Object.entries(byId)) {
+    const gate = (rec as any).gate;
+    if (!gate) continue;
+    const expected = gateCausesOracle(gate, (rec as any).alignedClaims ?? [], id.split("|")[0]);
+    expect([id, gate.causes, gate.cause]).toEqual([id, expected, expected[0]]);
+    gatesWithCause += 1;
+  }
+  expect(gatesWithCause).toBeGreaterThan(0);
   const golden = JSON.parse(readFileSync(GOLDEN, "utf8")).digests as Record<string, string>;
   expect(Object.keys(digests).sort()).toEqual(Object.keys(golden).sort());
   const differing = Object.keys(golden).filter((id) => digests[id] !== golden[id]);

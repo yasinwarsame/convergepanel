@@ -128,8 +128,8 @@ export default function HelpPage() {
           <FaqQ>What do the confidence labels mean?</FaqQ>
           <FaqA>
             You will see <strong className="text-cp-text">High</strong>, <strong className="text-cp-text">Medium</strong>, or <strong className="text-cp-text">Low</strong> next
-            to the score. High indicates a stronger score with enough models successfully contributing;
-            Low flags a weak score and/or too few usable model rows. Medium is everything in between.
+            to the score. High indicates a stronger score with enough models successfully contributing,
+            and for a claim verification it also requires a Confirmed verdict; Low flags a weak score and/or too few usable model rows. Medium is everything in between.
             Exact thresholds are fixed in the product logic so the same inputs yield the same label.
           </FaqA>
 

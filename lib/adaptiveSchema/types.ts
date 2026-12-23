@@ -724,6 +724,54 @@ export interface EvidenceDimension {
   strength?: CausalEvidenceStrength;
 }
 
+/** Quality INC-6 — a model that addressed a point without giving one usable rating. */
+export interface UncertainModel {
+  modelId: ModelId;
+  reason: "no_rating" | "rated_unknown" | "conflicting_own_ratings";
+}
+
+/**
+ * Quality INC-6 — how the panel's models stand on one structured rating. Every participating model is in exactly one of
+ * agreeing / disagreeing / uncertain / not addressing, except the lone rater of a "single_rating", who is only in
+ * `ratings` (one model is never agreement). Attribution is by panel slot, like `contributingModels`.
+ */
+export interface StructuredAgreement<T extends string> {
+  /** "raters_agree" covers only the models that gave a rating: read it with `counts`, never as the whole panel. */
+  status: "raters_agree" | "divergent" | "single_rating" | "unrated";
+  /** The rating at least two models share and no other rating matches; null on a tie, a single rating or none. */
+  value: T | null;
+  /** Every rating given, with the models that gave it. */
+  ratings: { value: T; modelIds: ModelId[] }[];
+  agreeingModels: ModelId[];
+  /** Rated differently from `value`; on a tie, every rater. */
+  disagreeingModels: ModelId[];
+  uncertainModels: UncertainModel[];
+  /** Produced usable output but did not raise this point. Silence is neither agreement nor disagreement. */
+  notAddressingModels: ModelId[];
+  /** Denominators, always explicit. attempted = participating + nonResponding. */
+  counts: {
+    attempted: number;
+    participating: number;
+    addressing: number;
+    rated: number;
+    agreeing: number;
+    disagreeing: number;
+    uncertain: number;
+    nonResponding: number;
+  };
+}
+
+export type RatingAgreement = StructuredAgreement<Exclude<CausalEvidenceStrength, "unknown">>;
+
+export type OverallDirection = "favorable" | "unfavorable" | "mixed";
+
+/** Quality INC-6 — agreement on the overall direction; "unknown" unless models gave a structured direction. */
+export interface OverallDirectionAgreement extends Omit<StructuredAgreement<OverallDirection>, "value" | "status"> {
+  direction: OverallDirection | "unknown";
+  /** "contested": at least one favorable and one unfavorable direction. */
+  status: StructuredAgreement<OverallDirection>["status"] | "contested";
+}
+
 /** One merged, cross-model evidence-quality dimension. Client-safe (rendered directly by EvidenceReviewView.tsx). */
 export interface AggregatedEvidenceDimension {
   id: string;
@@ -731,10 +779,54 @@ export interface AggregatedEvidenceDimension {
   assessment: string;
   /** Mode of contributing models' own self-reported strength for this dimension — "contested" when models' own judgments genuinely conflict (e.g. some say "strong", others "weak"), "unknown" when no model reported one. Never inferred from coverage count. */
   strength: CausalEvidenceStrength;
+  /** Models that ADDRESSED this dimension — never how many agree (see `ratingAgreement`). */
   coverageCount: number;
   totalModels: number;
   coverageRatio: number;
   contributingModels: ModelId[];
+  /** Quality INC-6 — who agreed, disagreed, was uncertain or silent on this dimension's strength rating. Absent on records made before INC-6. Descriptive: never an input to `strength`. */
+  ratingAgreement?: RatingAgreement;
+}
+
+export type EvidenceReviewListField = "redFlags" | "strengths" | "applicabilityCaveats" | "recommendedChecks";
+
+/** Quality INC-5 — where a list item came from: position `itemIndex` in that model's own `field` list, as returned (after any invalid item was discarded, before the schema's item limit). */
+export interface ListItemTextRef {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  itemIndex: number;
+}
+
+/**
+ * Quality INC-5 — one list item and the models that wrote it. `modelIds` names only models that wrote exactly this text
+ * (after trimming). `similarWordingModelIds` names the other models whose DIFFERENT wording was grouped with it by text
+ * similarity. It does not say they agree: similar wording can carry another number or the opposite meaning. What each of
+ * them wrote is in `omittedListItems`. Absent when there are none.
+ */
+export interface AttributedListItem {
+  text: string;
+  modelIds: ModelId[];
+  similarWordingModelIds?: ModelId[];
+  textRef: ListItemTextRef;
+}
+
+/**
+ * Quality INC-5 — one list item not shown. "display_cap": the representative of a group beyond the visible list's
+ * length, kept in full (a presentation limit, not an analytical judgment). "near_duplicate": another wording grouped
+ * under `duplicateOf` by text similarity, which does not establish the same meaning. "per_model_cap": an item beyond the schema's
+ * limit on that one model's own list, so it never entered ranking or the shown lists; `duplicateOf` is set when
+ * its text equals or resembles a recorded item, and absent otherwise.
+ */
+export type OmittedListItem = AttributedListItem & {
+  /** Set only when `text` was shortened for storage: the original length in characters. */
+  originalLength?: number;
+} & ({ reason: "display_cap" } | { reason: "near_duplicate"; duplicateOf: ListItemTextRef } | { reason: "per_model_cap"; duplicateOf?: ListItemTextRef });
+
+/** Quality INC-5 — items of one model's list that exceeded the storage bounds: counted, their text not kept. */
+export interface UnrecordedListItems {
+  field: EvidenceReviewListField;
+  modelId: ModelId;
+  count: number;
 }
 
 /**
@@ -755,11 +847,22 @@ export interface EvidenceReviewResult {
   strengths: string[];
   applicabilityCaveats: string[];
   recommendedChecks: string[];
+  /** Quality INC-5 — which models wrote each shown list item, in the same order as the four lists above. Absent on records made before INC-5 or with its flag off: attribution was not recorded, which never means "no model". */
+  listAttribution?: Record<EvidenceReviewListField, AttributedListItem[]>;
+  /** Quality INC-5 — every list item a model wrote that the four lists above do not show verbatim. Present (possibly empty) whenever `listAttribution` is. */
+  omittedListItems?: OmittedListItem[];
+  /** Quality INC-5 — present only when a model returned so many items that the storage bounds were reached. */
+  unrecordedListItems?: UnrecordedListItems[];
   /** True when at least one contributing model cited a source anywhere in its response. Response-level, matching causal_explanation's/definition_explanation's approximation (the wire layer has no per-dimension source attribution). */
   sourceBacked: boolean;
   /** Phase 10D.1 — response-level union of every contributing model's own `sources` field, exact-string deduplicated, first-seen order. Plain labels AND URLs both survive here; URL-only filtering for display happens at the decision-receipt/UI boundary, never here. */
   sources: string[];
   totalModels: number;
+  /** Quality INC-6 — models that produced usable output / were attempted without any. Absent on records made before INC-6. */
+  participatingModels?: ModelId[];
+  nonRespondingModels?: ModelId[];
+  /** Quality INC-6 — never an input to `overallStrength`. Absent on records made before INC-6. */
+  overallDirectionAgreement?: OverallDirectionAgreement;
 }
 
 // ─── bias_blindspot_audit atomic units (Milestone 2) ────────────────────────
@@ -1133,6 +1236,12 @@ export interface AdaptiveModelResult {
    * only. Text trimmed to a word cap is not counted here; `truncatedFields` lists every field shortened by either cap.
    */
   itemsOverLimit?: Record<string, number>;
+  /**
+   * Quality INC-5: the items counted in `itemsOverLimit`, for the fields the caller asked the validator to keep
+   * (evidence_review's lists, flag on). In process only, between validation and aggregation: finalizeAdaptiveRun
+   * removes it, so it is never returned, persisted or shown as part of a model's validated data.
+   */
+  cutItems?: Record<string, unknown[]>;
   /** Enum coercions applied before validation, across every claim[]-shaped field. Empty/absent when the raw response already used exact enum vocabulary. */
   coercions?: AdaptiveEnumCoercion[];
   /** True when this result reflects the one-shot retry call (original response failed validation, model was re-prompted with the errors). */
@@ -1321,11 +1430,45 @@ export interface AlignedClaim {
 
 export type AdaptiveGateStatus = "pass" | "caution" | "fail";
 
+/**
+ * Quality INC-2 (GC-1) — which condition of computeAdaptiveGate's rule decided the stored status. Recorded at execution
+ * time from the gate rule that actually fired; never derived on read. Thresholds are GATE_THRESHOLDS (config.ts).
+ *   - certainty_below_caution: runCertainty < cautionMin → fail.
+ *   - load_bearing_splits: ≥ 2 of the top-N load-bearing claims are split → fail.
+ *   - pass: runCertainty ≥ passMin and no load-bearing split.
+ *   - certainty_in_caution_band: cautionMin ≤ runCertainty < passMin → caution.
+ *   - single_split_caution: exactly one load-bearing split at otherwise-passing certainty → caution.
+ *   - certainty_not_comparable: runCertainty fails every threshold comparison (NaN, or a missing value in a malformed
+ *     input), so the rule's final branch returns caution. Recorded so a reader never presents it as a certainty-band
+ *     result.
+ *   - factual_lookup_split_cap: factual_lookup only — a row split anywhere capped an otherwise-passing gate at caution.
+ */
+export type AdaptiveGateCause =
+  | "certainty_below_caution"
+  | "load_bearing_splits"
+  | "pass"
+  | "certainty_in_caution_band"
+  | "single_split_caution"
+  | "certainty_not_comparable"
+  | "factual_lookup_split_cap";
+
 export interface AdaptiveGateResult {
   status: AdaptiveGateStatus;
   runCertainty: number;
   loadBearingSplitCount: number;
   loadBearingClaims: AlignedClaim[];
+  /**
+   * Quality INC-2 (GC-1): the PRIMARY cause — the condition whose branch set the stored status, in the rule's own
+   * evaluation order (the first disjunct that held). Additive and optional: absent on every gate computed before
+   * INC-2. A reader must treat an absent cause as unknown and never reconstruct one from the stored numbers.
+   */
+  cause?: AdaptiveGateCause;
+  /**
+   * Quality INC-2 (GC-1): EVERY condition that held for the decided status, in the rule's fixed evaluation order
+   * (the primary cause is always causes[0]). Lists simultaneous causes, e.g. a fail with both ≥ 2 load-bearing splits
+   * and certainty below the caution floor is ["load_bearing_splits", "certainty_below_caution"]. Absent with `cause`.
+   */
+  causes?: AdaptiveGateCause[];
 }
 
 /** Decision-impact tier — mirrors lib/verificationGate/claimSeverity.ts's ClaimSeverity vocabulary. */
@@ -1606,6 +1749,61 @@ export interface AdaptiveTrustSummary {
    * Never added on read.
    */
   attributionRule?: TrustAttributionRule;
+  /**
+   * Quality INC-3 (FA-2): citation applicability, computed at generation time ONLY when CITATION_NOT_APPLICABLE_ENABLED
+   * (citationRollout.ts) is on. Additive and optional: absent on every summary computed with the flag off and on every
+   * record persisted before INC-3; never added on read. The fields above keep the earlier rule's values unchanged (a
+   * schema with nothing to source still scores citation 1 there); this record is the rule that does not count a
+   * not-applicable citation component as full credit. See citationApplicability.ts for the scoring semantics.
+   */
+  citationApplicability?: CitationApplicabilityRecord;
+}
+
+/** Quality INC-3 (FA-2): one model's citation state under citation_not_applicable_v1. */
+export type CitationState =
+  /** Nothing to cite: the schema asks for no source, or this response held no sourceable value. Never scored. */
+  | "not_applicable"
+  /** Sourceable values were returned and none names a source (score 0). */
+  | "missing"
+  /** Some but not all sourceable values name a source (0 < score < 1). Presence only: source quality is not assessed. */
+  | "weak"
+  /** Every sourceable value names a source (score 1). Presence only: source quality is not assessed. */
+  | "supported"
+  /** The response failed to parse: citations were not evaluated. */
+  | "not_evaluated";
+
+export type CitationNotApplicableReason = "schema_has_no_sourceable_fields" | "no_sourceable_values_returned";
+
+export interface ModelCitationApplicability {
+  modelId: ModelId;
+  state: CitationState;
+  /** Set only when state is "not_applicable". */
+  reason?: CitationNotApplicableReason;
+  /** How many values this schema asks to source were present in the response, and how many of them name a source. */
+  sourceableValues: number;
+  sourcedValues: number;
+  /** sourcedValues / sourceableValues when state is missing / weak / supported; null otherwise (never a default 1). */
+  citationScore: number | null;
+  /** The earlier composite (same weights, same caps) when citation applies; null when it does not (never renormalised). */
+  trustScore: number | null;
+}
+
+export interface CitationApplicabilityRecord {
+  rule: "citation_not_applicable_v1";
+  /** Whether this schema asks models to source anything at all (a metric[] field, or factual_lookup's source). */
+  schemaRequestsSources: boolean;
+  perModel: ModelCitationApplicability[];
+  overall: {
+    /** Mean trustScore over parsed models when citation applies to every one of them; null when it applies to any fewer. */
+    trust: number | null;
+    /** Source-grounding tier of `trust` (same thresholds as the earlier rule), or "unscored" when `trust` is null. */
+    groundingLevel: "strong" | "moderate" | "weak" | "unscored";
+    /** Why the overall is unscored: no parsed model had anything to cite, or only some did. */
+    unscoredReason?: "citation_not_applicable" | "partial_citation_applicability";
+    parsedModels: number;
+    applicableModels: number;
+    notApplicableModels: number;
+  };
 }
 
 // ─── Common response envelope (query-routing redesign, Milestone 1) ────────

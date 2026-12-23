@@ -42,7 +42,7 @@ import { buildDefinitionExplanationResult, extractDefinitionFields } from "./def
 import { buildCausalExplanationResult, extractCausalFields } from "./causalAlignment";
 import { buildChecklistTaxonomyResult, extractChecklistFields } from "./checklistAlignment";
 import { buildDeepResearchResult, extractDeepResearchFields } from "./deepResearchAlignment";
-import { buildEvidenceReviewResult, extractEvidenceReviewFields } from "./evidenceReviewAlignment";
+import { buildEvidenceReviewResult, evidenceReviewValidationOptions, extractEvidenceReviewFields, separateCutItems } from "./evidenceReviewAlignment";
 import { buildBiasBlindspotAuditResult, extractBiasBlindspotFields } from "./biasBlindspotAlignment";
 import { buildDecisionSupportResult, extractDecisionSupportFields } from "./decisionSupportAlignment";
 import { AdaptiveSchemaResult, buildCommonResponseMeta } from "./commonResponseMeta";
@@ -60,6 +60,9 @@ import { scoreClaimCertainty, computeRunCertainty } from "./scoring";
 import { computeAdaptiveGate, AdaptiveGateResult } from "./gate";
 import { buildAdaptiveSynthesisReport, AdaptiveSynthesisReport } from "./synthesisReport";
 import { buildAdaptiveTrustSummary } from "./trustSummary";
+import { AnalysisVersionStamp, CURRENT_ANALYSIS_VERSION } from "./analysisVersion";
+import { CITATION_NOT_APPLICABLE_ENABLED } from "./citationRollout";
+import { withCitationApplicability } from "./citationApplicability";
 import {
   AdaptiveModelResult,
   AdaptiveTrustSummary,
@@ -132,6 +135,8 @@ function attachAdaptiveEnvelope(
     meta: commonResponseMeta,
     result: schemaResult,
     generatedAt: commonResponseMeta.generatedAt,
+    // Quality INC-1: the analysis-rules version, stamped once here at generation time (analysisVersion.ts).
+    analysisVersion: CURRENT_ANALYSIS_VERSION,
   } as unknown as PersistedAdaptiveOutputV1;
 
   return { commonResponseMeta, persistedOutput };
@@ -171,7 +176,7 @@ function attachLegacyAdaptiveEnvelope(
 ): { persistedLegacyOutput?: PersistedLegacyAdaptiveOutputV1 } {
   if (!classification) return {};
 
-  const persistedLegacyOutput: PersistedLegacyAdaptiveOutputV1 = {
+  const persistedLegacyOutput: PersistedLegacyAdaptiveOutputV1 & AnalysisVersionStamp = {
     version: 1,
     schemaId,
     classification,
@@ -181,6 +186,8 @@ function attachLegacyAdaptiveEnvelope(
     gate,
     synthesisReport,
     trustSummary,
+    // Quality INC-1: the analysis-rules version, stamped once here at generation time (analysisVersion.ts).
+    analysisVersion: CURRENT_ANALYSIS_VERSION,
   };
 
   return { persistedLegacyOutput };
@@ -350,7 +357,7 @@ async function retryModelOnce(
       return { ...firstAttempt, retryOutcome: "no_change" };
     }
 
-    const revalidated = validateAdaptiveResponse(modelId, schema, retryModelResult.rawText);
+    const revalidated = validateAdaptiveResponse(modelId, schema, retryModelResult.rawText, evidenceReviewValidationOptions(schema.id));
     const { result, outcome } = mergeAdaptiveRetry(firstAttempt, revalidated);
     logger.warn(outputBudgetRepair ? "[adaptiveSchema] Output-budget repair completed" : "[adaptiveSchema] Retried model after validation failure", {
       modelId,
@@ -605,7 +612,7 @@ export async function finalizeAdaptiveRun(
   classification?: QueryClassification
 ): Promise<AdaptivePanelResult> {
   let adaptiveResults: AdaptiveModelResult[] = results.map((r) => ({
-    ...validateAdaptiveResponse(r.modelId, schema, r.status === "ok" || r.status === "substituted" ? r.rawText : null),
+    ...validateAdaptiveResponse(r.modelId, schema, r.status === "ok" || r.status === "substituted" ? r.rawText : null, evidenceReviewValidationOptions(schema.id)),
     latencyMs: r.latencyMs,
   }));
 
@@ -732,10 +739,13 @@ export async function finalizeAdaptiveRun(
   // constructing here; matches definition_explanation/causal_explanation's
   // convention instead).
   if (schema.id === "evidence_review") {
-    const perModelFields = adaptiveResults
+    // Quality INC-5: cut items go to the aggregation only; the returned and saved per-model results never hold them.
+    const separated = separateCutItems(adaptiveResults);
+    adaptiveResults = separated.adaptiveResults;
+    const perModelFields = separated.inputs
       .filter((r) => r.ok && r.data)
       .map((r) => ({ modelId: r.modelId, fields: extractEvidenceReviewFields(r.data!) }));
-    const evidenceReview = buildEvidenceReviewResult(perModelFields, adaptiveResults.length);
+    const evidenceReview = buildEvidenceReviewResult(perModelFields, adaptiveResults.length, adaptiveResults.map((r) => r.modelId));
     const envelope = attachAdaptiveEnvelope("evidence_review", schema, classification, results, adaptiveResults, evidenceReview);
     return { schemaId: schema.id, adaptiveResults, evidenceReview, ...envelope };
   }
@@ -835,7 +845,12 @@ export async function finalizeAdaptiveRun(
   const runCertainty = computeRunCertainty(scored, schema.id);
   const gate = computeAdaptiveGate(scored, runCertainty, schema.id);
   const synthesisReport = await buildAdaptiveSynthesisReport(question || "", schema.id, scored, results);
-  const trustSummary = buildAdaptiveTrustSummary(schema, adaptiveResults, scored);
+  const builtTrustSummary = buildAdaptiveTrustSummary(schema, adaptiveResults, scored);
+  // Quality INC-3 (FA-2): off (default) → the trust summary exactly as built. On → the same summary plus the additive
+  // citationApplicability record. Computed after the gate, from the trust summary only: it feeds nothing above.
+  const trustSummary = CITATION_NOT_APPLICABLE_ENABLED
+    ? withCitationApplicability(schema, adaptiveResults, builtTrustSummary)
+    : builtTrustSummary;
 
   // Batch 3 persistence foundation (2C-1) — originally narrowly scoped to
   // schema.id === "procedural" only (Phase 2 pilot); now covers the full

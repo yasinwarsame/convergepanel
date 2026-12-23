@@ -334,7 +334,11 @@ export function validateAdaptiveResponse(
    * `silent` (Ruling B, 2026-11-02): emit no log lines. Used ONLY when a saved run is re-read to rebuild per-model
    * results. A read must not log, and the parse-error message can quote model text. Live validation is unchanged.
    */
-  opts?: { silent?: boolean }
+  opts?: {
+    silent?: boolean;
+    /** Quality INC-5: array fields whose over-limit items are returned in `cutItems` instead of only being counted. */
+    keepCutItemsOf?: readonly string[];
+  }
 ): AdaptiveModelResult {
   const warn = (message: string, data?: Record<string, unknown>) => {
     if (!opts?.silent) logger.warn(message, data);
@@ -422,6 +426,7 @@ export function validateAdaptiveResponse(
   const truncatedFields: string[] = [];
   // Item 7A: per array field, how many whole items were cut by the schema's item cap (counts only).
   const itemsOverLimit: Record<string, number> = {};
+  const cutItems: Record<string, unknown[]> = {};
 
   const markTruncated = (fieldKey: string) => {
     if (!truncatedFields.includes(fieldKey)) truncatedFields.push(fieldKey);
@@ -449,6 +454,7 @@ export function validateAdaptiveResponse(
       if (field.maxItems && value.length > field.maxItems) {
         data[field.key] = value.slice(0, field.maxItems);
         itemsOverLimit[field.key] = value.length - field.maxItems;
+        if (opts?.keepCutItemsOf?.includes(field.key)) cutItems[field.key] = value.slice(field.maxItems);
         markTruncated(field.key);
         warn("[adaptiveSchema] Truncated array field over item cap", {
           modelId,
@@ -584,6 +590,7 @@ export function validateAdaptiveResponse(
     ...(invalidFields.length > 0 ? { invalidFields } : {}),
     ...(Object.keys(droppedItems).length > 0 ? { droppedItems } : {}),
     ...(Object.keys(itemsOverLimit).length > 0 ? { itemsOverLimit } : {}),
+    ...(Object.keys(cutItems).length > 0 ? { cutItems } : {}),
     ...(coercions.length > 0 ? { coercions } : {}),
   };
 }
