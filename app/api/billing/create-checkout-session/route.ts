@@ -19,6 +19,7 @@ import {
   reportMultipleEntitlementSubscriptions,
 } from "@/lib/billing/customerSubscriptionAuthority";
 import { selectPlanBearingItem } from "@/lib/billing/subscriptionBillingState";
+import { verifyCheckoutSubscriptionOwnership } from "@/lib/billing/checkoutSubscriptionOwnership";
 import { resolveUidCustomerAuthority } from "@/lib/billing/uidCustomerAuthority";
 import { withCheckoutIdentityLease, bindStripeCustomerIfAbsent, isCheckoutLeaseStillHeld, type LeaseOutcome } from "@/lib/billing/checkoutIdentityLease";
 import { resolvePendingCheckoutAuthority } from "@/lib/billing/pendingCheckoutAuthority";
@@ -178,6 +179,21 @@ export async function POST(req: NextRequest) {
           case "reuse_customer":
           case "exactly_one":
             break;
+        }
+
+        // The one live subscription must be this user's ConvergePanel subscription.
+        // Checked before the customer id is stored below, so a refusal writes nothing.
+        if (authority.kind === "exactly_one") {
+          const ownership = verifyCheckoutSubscriptionOwnership({
+            subscription: authority.subscription,
+            uid,
+            customerId: authority.customerId,
+            requested: { planId, priceId },
+          });
+          if (!ownership.ok) {
+            logger.error("[billing] checkout_subscription_ownership_unverified", { code: "subscription_ownership_unverified", path: "checkout_session_create", uid, customerId: authority.customerId, subscriptionId: authority.subscription.id, reason: ownership.reason, resolution: "no_mutation_ownership_not_proven" });
+            return NextResponse.json({ error: "We couldn't confirm that the subscription on your billing account is a ConvergePanel subscription, so we've made no changes. Please contact support.", code: "subscription_ownership_unverified" }, { status: 409 });
+          }
         }
 
         let customerId: string;
