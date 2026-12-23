@@ -21,7 +21,8 @@ export type AuthSessionClientOperation =
   | "session_identity_mismatch"
   | "session_cleared"
   | "logout_clear_failed"
-  | "stale_auth_operation_discarded";
+  | "stale_auth_operation_discarded"
+  | "sync_callback_coalesced";
 
 export type AuthSessionClientTelemetryMetadata = {
   route?: string;

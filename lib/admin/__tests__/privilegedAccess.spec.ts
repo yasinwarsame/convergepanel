@@ -14,6 +14,7 @@ import { join, relative } from "node:path";
 import { AuthClientErrorCode, FirebaseAuthError } from "firebase-admin/auth";
 /** The SDK marks the real `(info, message)` constructor `@internal`, so the public typings hide it. */
 const SdkAuthError = FirebaseAuthError as unknown as new (info: { code: string; message: string }, message?: string) => FirebaseAuthError;
+import { SESSION_IDENTITY_COOKIE, sessionIdentityMarkerFor } from "@/lib/auth/sessionIdentityMarker";
 import { NextRequest } from "next/server";
 
 const __PRIVILEGED_ENV_SNAPSHOT = {
@@ -157,10 +158,14 @@ function record(over: Rec = {}): Rec {
   };
 }
 
-function req(opts: { authorization?: string; cookie?: string } = {}): NextRequest {
+function req(opts: { authorization?: string; cookie?: string; marker?: string | null } = {}): NextRequest {
   const headers: Record<string, string> = {};
   if (opts.authorization !== undefined) headers.authorization = opts.authorization;
-  if (opts.cookie !== undefined) headers.cookie = `__session=${opts.cookie}`;
+  if (opts.cookie !== undefined) {
+    // As a current browser sends it: the marker of the account the cookie was issued to. `null` leaves it out.
+    const marker = opts.marker === undefined ? sessionIdentityMarkerFor(String((mockState.cookies[opts.cookie] as { uid?: unknown } | undefined)?.uid ?? UID)) : opts.marker;
+    headers.cookie = `__session=${opts.cookie}${marker === null ? "" : `; ${SESSION_IDENTITY_COOKIE}=${marker}`}`;
+  }
   return new NextRequest("http://localhost/api/admin/example", { headers });
 }
 const bearer = (t = TOK_A) => req({ authorization: `Bearer ${t}` });
@@ -212,6 +217,23 @@ describe("call contract", () => {
     expect(verifySessionCookie.mock.calls).toEqual([[COOKIE_A, false]]);
     expect(verifyIdToken).not.toHaveBeenCalled();
     expect(getUser.mock.calls).toEqual([[UID]]);
+  });
+
+  it.each([["signed out", "0"], ["another account", `1${OTHER_UID}`]])("P-1: refuses a genuine cookie once the browser is marked %s, with or without a token", async (_n, marker) => {
+    for (const r of [req({ cookie: COOKIE_A, marker }), req({ cookie: COOKIE_A, marker, authorization: `Bearer ${TOK_A}` })]) {
+      expect(await check(r, "ADMIN_PORTAL")).toMatchObject({ ok: false, status: 401, reason: "invalid_credential" });
+    }
+    expect(getUser).not.toHaveBeenCalled();
+    expectGranted(await check(req({ cookie: COOKIE_A, marker: `1${UID}` }), "ADMIN_PORTAL"));
+  });
+
+  it("P-1: without a marker the cookie alone is refused, and so is any request whose token does not verify; both together are granted", async () => {
+    expectDenied(await check(req({ cookie: COOKIE_A, marker: null }), "ADMIN_PORTAL"), 401, "invalid_credential");
+    for (const authorization of ["Bearer junk", "Bearer ", "Basic x"]) {
+      expectDenied(await check(req({ cookie: COOKIE_A, marker: null, authorization }), "ADMIN_PORTAL"), 401, "invalid_credential");
+    }
+    expect(getUser).not.toHaveBeenCalled();
+    expectGranted(await check(req({ cookie: COOKIE_A, marker: null, authorization: `Bearer ${TOK_A}` }), "ADMIN_PORTAL"));
   });
 
   it("when both credentials are present, verifies BOTH and still reads the record once", async () => {

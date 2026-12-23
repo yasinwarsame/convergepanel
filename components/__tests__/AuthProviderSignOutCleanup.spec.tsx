@@ -26,6 +26,7 @@ jest.mock("@/lib/utils/performance", () => ({ perf: { mark: () => undefined, mea
 jest.mock("@/lib/client/sessionSync", () => ({
   establishServerSession: async (user: any) => (mockSyncOk ? { ok: true, uid: user.uid } : { ok: false, reason: "synthetic" }),
   clearServerSession: async () => true,
+  clearSessionCookie: async () => true,
 }));
 jest.mock("@/lib/client/authSessionTelemetry", () => ({ logAuthSessionClientEvent: () => undefined }));
 const mockReset = jest.fn();

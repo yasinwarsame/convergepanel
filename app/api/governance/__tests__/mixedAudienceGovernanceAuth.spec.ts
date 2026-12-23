@@ -47,6 +47,7 @@ import {
   dbWrites,
   installPrivilegedHarness,
   mintCredential,
+  withIdentityMarker,
   signInAs,
   type Credentials,
 } from "@/lib/admin/__tests__/privilegedRouteHarness";
@@ -76,7 +77,7 @@ function headers(creds: Credentials): Record<string, string> {
   const h: Record<string, string> = {};
   if (creds.authorization !== undefined) h.authorization = creds.authorization;
   else if (creds.bearer !== undefined) h.authorization = `Bearer ${creds.bearer}`;
-  if (creds.cookie !== undefined) h.cookie = `__session=${creds.cookie}`;
+  if (creds.cookie !== undefined) h.cookie = withIdentityMarker(creds.cookie);
   return h;
 }
 const get = (path: string, creds: Credentials) => new NextRequest(`http://localhost${path}`, { headers: headers(creds) });

@@ -124,11 +124,11 @@ describe("verifySessionCookieValue — the isAdmin field must honour the same co
    */
   it("admin === true -> isAdmin true", async () => {
     decoded = { uid: "u", admin: true };
-    await expect(verifySessionCookieValue("c")).resolves.toEqual({ uid: "u", isAdmin: true });
+    await expect(verifySessionCookieValue("c", "1u")).resolves.toEqual({ uid: "u", isAdmin: true });
   });
 
   it.each(DENIED)("admin %s -> isAdmin false", async (_label, value) => {
     decoded = value === undefined ? { uid: "u" } : { uid: "u", admin: value };
-    await expect(verifySessionCookieValue("c")).resolves.toEqual({ uid: "u", isAdmin: false });
+    await expect(verifySessionCookieValue("c", "1u")).resolves.toEqual({ uid: "u", isAdmin: false });
   });
 });

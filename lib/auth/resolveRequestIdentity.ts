@@ -97,9 +97,9 @@ function classifyVerificationError(err: unknown, kind: "cookie" | "bearer"): Req
  * function's own return) diverge from what every existing caller already
  * mocks `verifySessionCookie` to represent.
  */
-async function checkCookie(request: NextRequest): Promise<CredentialCheck> {
+async function checkCookie(request: NextRequest, bearerPresent: boolean): Promise<CredentialCheck> {
   try {
-    const auth = await verifySessionCookie(request);
+    const auth = await verifySessionCookie(request, bearerPresent);
     if (auth) return { present: true, ok: true, uid: auth.uid };
     return { present: false };
   } catch (err) {
@@ -138,6 +138,10 @@ async function checkBearer(request: NextRequest): Promise<CredentialCheck> {
  * | invalid/expired/revoked | valid | unauthenticated (cookie's own reason) — no bearer fallback |
  * | invalid/expired/revoked | invalid/expired/revoked | unauthenticated (cookie's own reason) |
  *
+ * P-1: a cookie is "valid" here only if the browser's identity marker also
+ * agrees (lib/auth/sessionIdentityMarker.ts): alone, it must name the cookie's
+ * account; beside a bearer it may be absent, but not name another account.
+ *
  * Both credential checks run independently (cookie first, then bearer) —
  * whenever BOTH are present, BOTH must be inspected before a decision is
  * made; neither is ever skipped merely because the other already failed
@@ -148,7 +152,8 @@ async function checkBearer(request: NextRequest): Promise<CredentialCheck> {
  * to silently discard.
  */
 export async function resolveRequestIdentity(request: NextRequest): Promise<RequestIdentityResult> {
-  const cookie = await checkCookie(request);
+  // P-1: with a bearer present, the table below accepts nothing unless it verifies for the cookie's account.
+  const cookie = await checkCookie(request, extractBearerToken(request).present);
   const bearer = await checkBearer(request);
 
   if (!cookie.present && !bearer.present) {

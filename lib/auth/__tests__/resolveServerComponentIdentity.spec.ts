@@ -7,9 +7,13 @@
  */
 
 let cookieValue: string | undefined;
+let markerValue: string | undefined;
 jest.mock("next/headers", () => ({
   cookies: () => ({
-    get: (name: string) => (name === "__session" && cookieValue !== undefined ? { value: cookieValue } : undefined),
+    get: (name: string) => {
+      const value = name === "__session" ? cookieValue : name === "__Host-cp_session_identity" ? markerValue : undefined;
+      return value !== undefined ? { value } : undefined;
+    },
   }),
 }));
 
@@ -22,6 +26,7 @@ import { resolveServerComponentIdentity } from "@/lib/auth/resolveServerComponen
 
 beforeEach(() => {
   cookieValue = undefined;
+  markerValue = undefined;
   jest.clearAllMocks();
 });
 
@@ -30,7 +35,7 @@ describe("resolveServerComponentIdentity", () => {
     mockedVerifySessionCookieValue.mockResolvedValue(null);
     const result = await resolveServerComponentIdentity();
     expect(result).toBeNull();
-    expect(mockedVerifySessionCookieValue).toHaveBeenCalledWith(undefined);
+    expect(mockedVerifySessionCookieValue).toHaveBeenCalledWith(undefined, undefined);
   });
 
   it("valid credential -> resolves the uid via the SAME verification function resolveRequestIdentity() uses", async () => {
@@ -38,7 +43,15 @@ describe("resolveServerComponentIdentity", () => {
     mockedVerifySessionCookieValue.mockResolvedValue({ uid: "owner-1", isAdmin: false });
     const result = await resolveServerComponentIdentity();
     expect(result).toEqual({ uid: "owner-1" });
-    expect(mockedVerifySessionCookieValue).toHaveBeenCalledWith("a-real-session-cookie-value");
+    expect(mockedVerifySessionCookieValue).toHaveBeenCalledWith("a-real-session-cookie-value", undefined);
+  });
+
+  it("P-1: hands the identity marker to the verifier, which refuses a superseded cookie", async () => {
+    cookieValue = "a-real-session-cookie-value";
+    markerValue = "1owner-2";
+    mockedVerifySessionCookieValue.mockResolvedValue(null);
+    await resolveServerComponentIdentity();
+    expect(mockedVerifySessionCookieValue).toHaveBeenCalledWith("a-real-session-cookie-value", "1owner-2");
   });
 
   it("expired/invalid/revoked credential (verifier throws) -> null, never propagates the raw error", async () => {

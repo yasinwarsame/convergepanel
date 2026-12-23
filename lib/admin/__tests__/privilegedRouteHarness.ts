@@ -24,6 +24,7 @@
  *     require("@/lib/admin/__tests__/privilegedRouteHarness").firebaseAdminModuleDouble());
  */
 
+import { SESSION_IDENTITY_COOKIE, sessionIdentityMarkerFor } from "@/lib/auth/sessionIdentityMarker";
 import { AuthClientErrorCode, FirebaseAuthError } from "firebase-admin/auth";
 import { NextRequest } from "next/server";
 
@@ -332,6 +333,12 @@ export function signInAs(persona: Persona, opts: { record?: AuthRecord; tokenCla
   return { uid, bearer, cookie };
 }
 
+/** The Cookie header a current browser sends: the session plus the marker of the account it was issued to. */
+export function withIdentityMarker(cookie: string): string {
+  const uid = (authState.cookies.get(cookie) as { uid?: string } | undefined)?.uid;
+  return `__session=${cookie}${uid ? `; ${SESSION_IDENTITY_COOKIE}=${sessionIdentityMarkerFor(uid)}` : ""}`;
+}
+
 export type Credentials = { bearer?: string; cookie?: string; authorization?: string };
 
 export function routeRequest(url: string, init: { method?: string; body?: unknown; creds?: Credentials } = {}): NextRequest {
@@ -339,7 +346,7 @@ export function routeRequest(url: string, init: { method?: string; body?: unknow
   const creds = init.creds ?? {};
   if (creds.authorization !== undefined) headers.authorization = creds.authorization;
   else if (creds.bearer !== undefined) headers.authorization = `Bearer ${creds.bearer}`;
-  if (creds.cookie !== undefined) headers.cookie = `__session=${creds.cookie}`;
+  if (creds.cookie !== undefined) headers.cookie = withIdentityMarker(creds.cookie);
   if (init.body !== undefined) headers["content-type"] = "application/json";
   return new NextRequest(new URL(url, "http://localhost"), {
     method: init.method ?? "GET",

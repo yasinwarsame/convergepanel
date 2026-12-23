@@ -58,6 +58,7 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { adminAuth, getInitializedFirebaseProjectId } from "@/lib/firebase/admin";
 import { logger } from "@/lib/logger";
+import { SESSION_IDENTITY_COOKIE, isSessionSuperseded } from "@/lib/auth/sessionIdentityMarker";
 import {
   errorCodeOf,
   verifyPrevalidatedCredential,
@@ -168,6 +169,12 @@ async function verifyCredential(
   }
 }
 
+/** P-1: a genuine cookie of an account this browser has since left is a presented credential that failed. */
+function refuseSuperseded(outcome: CredentialOutcome, identityMarker: string | undefined, bearerPresent: boolean): CredentialOutcome {
+  if (!outcome.present || !outcome.ok || !isSessionSuperseded(identityMarker, outcome.value.uid, bearerPresent)) return outcome;
+  return { present: true, ok: false, unavailable: false, errorCode: "session_superseded" };
+}
+
 /** `auth_time` must be a finite positive integer number of seconds. */
 function validAuthTime(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v > 0;
@@ -258,7 +265,11 @@ async function authenticate(
     ? { present: false }
     : cookieRaw === ""
       ? { present: true, ok: false, unavailable: false, errorCode: "empty_session_cookie" }
-      : await verifyCredential("cookie", cookieRaw, auth, projectId);
+      : refuseSuperseded(
+          await verifyCredential("cookie", cookieRaw, auth, projectId),
+          request.cookies.get(SESSION_IDENTITY_COOKIE)?.value,
+          bearerSlot.present
+        );
 
   const presented = [bearer, cookie].filter((c): c is Exclude<CredentialOutcome, { present: false }> => c.present);
   const failed = presented.filter((c): c is Extract<CredentialOutcome, { ok: false }> => !c.ok);

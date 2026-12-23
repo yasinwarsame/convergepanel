@@ -5,6 +5,7 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { SESSION_IDENTITY_COOKIE, sessionIdentityMarkerFor } from "@/lib/auth/sessionIdentityMarker";
 import { NextRequest } from "next/server";
 
 const mockVerifySessionCookie = jest.fn();
@@ -97,7 +98,8 @@ class FakeAuth implements ManagementAuthPort {
 
 function req(opts: { cookie?: string; authorization?: string } = {}): NextRequest {
   const headers: Record<string, string> = {};
-  if (opts.cookie !== undefined) headers.cookie = `__session=${opts.cookie}`;
+  // As a current browser sends it: the marker of the account the cookie was issued to (uA unless its name ends in B).
+  if (opts.cookie !== undefined) headers.cookie = `__session=${opts.cookie}; ${SESSION_IDENTITY_COOKIE}=${sessionIdentityMarkerFor(/B$/.test(opts.cookie) ? "uB" : "uA")}`;
   if (opts.authorization !== undefined) headers.authorization = opts.authorization;
   return new NextRequest("http://localhost/api/developer/x", { headers });
 }
@@ -160,6 +162,31 @@ describe("resolveManagementIdentity: accepted credentials", () => {
     const { auth } = world();
     const t = auth.token("cookie-skew", { kind: "cookie", uid: "uA", auth_time: NOW + AUTH_TIME_FUTURE_SKEW_SECONDS });
     expect((await resolveManagementIdentity(req({ cookie: t }), auth, now)).ok).toBe(true);
+  });
+});
+
+describe("resolveManagementIdentity: P-1 superseded session", () => {
+  const withMarker = (marker: string | null, authorization?: string) =>
+    new NextRequest("http://localhost/api/developer/x", {
+      headers: { cookie: marker === null ? "__session=cookie-a" : `__session=cookie-a; ${SESSION_IDENTITY_COOKIE}=${marker}`, ...(authorization ? { authorization } : {}) },
+    });
+
+  it.each([["signed out", "0"], ["another account", "1uB"]])("a genuine cookie is refused once the browser is marked %s", async (_n, marker) => {
+    const { auth, bearerA } = world();
+    expect(await resolveManagementIdentity(withMarker(marker), auth, now)).toEqual(failed("invalid_session_cookie", "session_required"));
+    expect(await resolveManagementIdentity(withMarker(marker, `Bearer ${bearerA}`), auth, now)).toEqual(failed("invalid_session_cookie", "session_required"));
+  });
+
+  it("without a marker the cookie alone is refused; with an ID token, that token must verify for the same account", async () => {
+    const { auth, bearerA, bearerB } = world();
+    expect(await resolveManagementIdentity(withMarker(null), auth, now)).toEqual(failed("invalid_session_cookie", "session_required"));
+    expect((await resolveManagementIdentity(withMarker(null, `Bearer ${bearerA}`), auth, now)).ok).toBe(true);
+    expect(await resolveManagementIdentity(withMarker(null, `Bearer ${bearerB}`), auth, now)).toEqual(failed("credential_mismatch", "session_required"));
+    for (const junk of ["Bearer nonsense", "Bearer ", "Basic x"]) expect((await resolveManagementIdentity(withMarker(null, junk), auth, now)).ok).toBe(false);
+  });
+
+  it("the marker of the same account changes nothing", async () => {
+    expect((await resolveManagementIdentity(withMarker("1uA"), world().auth, now)).ok).toBe(true);
   });
 });
 
@@ -452,9 +479,9 @@ describe("boundaries", () => {
   const src = readFileSync(path.join(ROOT, FILE), "utf8");
   const specifiers = (s: string) => [...s.matchAll(/\b(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
 
-  it("first statement is server-only; imports only lib/firebase/admin (lazily) — never lib/apiPlatform", () => {
+  it("first statement is server-only; imports only the pure P-1 marker helper and lib/firebase/admin (lazily) — never lib/apiPlatform", () => {
     expect(src.split("\n").find((l) => l.trim() !== "")).toBe('import "server-only";');
-    expect(specifiers(src).sort()).toEqual(["@/lib/firebase/admin", "server-only"]);
+    expect(specifiers(src).sort()).toEqual(["@/lib/auth/sessionIdentityMarker", "@/lib/firebase/admin", "server-only"]);
     expect(src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")).not.toMatch(/apiPlatform/);
   });
 
