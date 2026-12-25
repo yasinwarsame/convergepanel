@@ -12,7 +12,7 @@
  */
 
 import { initializeApp, getApps, FirebaseApp } from "firebase/app";
-import { getAuth, Auth } from "firebase/auth";
+import { createBrowserAuth } from "./browserAuth";
 import { getFirestore, Firestore } from "firebase/firestore";
 import { resolveBrowserFirebaseConfig } from "./projectIsolation";
 
@@ -74,7 +74,7 @@ if (getApps().length === 0) {
  * - db: Firestore database instance for reading/writing data
  * - app: The Firebase app instance (rarely needed directly)
  */
-export const auth = getAuth(app);
+export const auth = createBrowserAuth(app);
 export const db = getFirestore(app);
 export default app;
 

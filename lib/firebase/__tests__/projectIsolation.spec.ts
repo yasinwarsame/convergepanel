@@ -205,7 +205,9 @@ function loadClient(web: Record<string, string> | null, buildEnv: string | undef
   const initializeApp = jest.fn((cfg: { projectId: string }) => ({ options: cfg }));
   jest.isolateModules(() => {
     jest.doMock("firebase/app", () => ({ initializeApp, getApps: () => [] }));
-    jest.doMock("firebase/auth", () => ({ getAuth: () => ({}) }));
+    // What a browser build uses besides getAuth (lib/firebase/browserAuth.ts).
+    const inBrowser = { initializeAuth: () => ({ signOut: () => undefined }), beforeAuthStateChanged: () => undefined, indexedDBLocalPersistence: class {}, browserLocalPersistence: class {} };
+    jest.doMock("firebase/auth", () => ({ getAuth: () => ({}), ...inBrowser }));
     jest.doMock("firebase/firestore", () => ({ getFirestore: () => ({}) }));
     require("../client");
   });
