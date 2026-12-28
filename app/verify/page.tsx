@@ -225,7 +225,7 @@ function VerifyPageBody({ viewer }: { viewer: string | null | undefined }) {
 
         {/* Footer note */}
         <p className="mt-8 text-center text-xs text-cp-faint">
-          ConvergePanel sends your text to multiple AI models for independent verification.
+          ConvergePanel sends your text to multiple AI models and compares their answers. It does not check them against primary sources.
           Results include consensus scoring and governance signals.
         </p>
       </div>
