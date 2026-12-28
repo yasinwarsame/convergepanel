@@ -5,6 +5,8 @@ import { PILLARS, getPillarBySlug } from "@/lib/solutions/pages";
 import { LEARN_PAGES } from "@/lib/learn/pages";
 
 export const dynamic = "force-static";
+// Every address is known at build time; any other one is a 404 (app/loading.tsx would otherwise have answered 200).
+export const dynamicParams = false;
 
 const BASE = "https://convergepanel.com";
 const DEFAULT_OG_IMAGE = { path: "/claim-verification.png", width: 2004, height: 1842 };
