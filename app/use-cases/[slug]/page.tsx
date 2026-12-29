@@ -4,6 +4,8 @@ import Link from "next/link";
 import { PAGES, CATEGORIES, getPageBySlug } from "@/lib/pseo/pages";
 
 export const dynamic = "force-static";
+// Every address is known at build time; any other one is a 404 (app/loading.tsx would otherwise have answered 200).
+export const dynamicParams = false;
 
 const BASE = "https://convergepanel.com";
 
