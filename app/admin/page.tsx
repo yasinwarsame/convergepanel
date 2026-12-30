@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useAuth } from "@/components/AuthProvider";
 import AdminRunsTab from "@/components/admin/AdminRunsTab";
 import { useAdminPortalAccess } from "@/hooks/useAdminPortalAccess";
+import { PANEL_PROVIDERS, parseProviderKeyStatus, type ProviderKeyStatus } from "@/lib/admin/providerKeyStatus";
 
 type AdminTab = "users" | "runs";
 
@@ -20,8 +21,9 @@ export default function AdminDashboard() {
     totalUsers: 0,
     activeUsers: 0,
     disabledUsers: 0,
-    modelsConfigured: 0,
   });
+  // G-15: null = provider key status UNAVAILABLE (request failed, or the response was empty/incomplete). Never 0/N.
+  const [keyStatus, setKeyStatus] = useState<ProviderKeyStatus | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -83,21 +85,19 @@ export default function AdminDashboard() {
           user,
           authReady,
         });
-        let modelsConfigured = 0;
+        // G-15: presence of a key in the deployment environment only (not proof the key is valid).
+        let parsedKeys: ProviderKeyStatus | null = null;
         if (keysRes !== null && keysRes.ok) {
-          const { status } = await keysRes.json();
-          modelsConfigured = Object.values(status).filter(
-            (s: any) => s.configured
-          ).length;
+          parsedKeys = parseProviderKeyStatus(await keysRes.json().catch(() => null));
         }
+        setKeyStatus(parsedKeys);
 
-        console.log("[admin] Stats loaded:", { total, active, disabled, modelsConfigured });
+        console.log("[admin] Stats loaded:", { total, active, disabled, keysPresent: parsedKeys?.present ?? null });
 
         setStats({
           totalUsers: total,
           activeUsers: active,
           disabledUsers: disabled,
-          modelsConfigured,
         });
       } catch (error) {
         console.error("[admin] Error fetching stats:", error);
@@ -187,8 +187,17 @@ export default function AdminDashboard() {
               */}
               {isSystemAdmin && (
                 <div className="bg-white rounded-lg shadow p-6">
-                  <h3 className="text-sm font-medium text-gray-500 mb-2">Models Configured</h3>
-                  <p className="text-3xl font-bold text-primary-600">{stats.modelsConfigured}/4</p>
+                  <h3 className="text-sm font-medium text-gray-500 mb-2">Provider keys present</h3>
+                  {keyStatus ? (
+                    <>
+                      <p className="text-3xl font-bold text-primary-600">{keyStatus.present}/{PANEL_PROVIDERS.length}</p>
+                      {keyStatus.unknown > 0 && (
+                        <p className="mt-1 text-xs text-cp-muted">{keyStatus.unknown} with status unavailable</p>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-sm font-medium text-orange-700">Status unavailable</p>
+                  )}
                 </div>
               )}
             </div>

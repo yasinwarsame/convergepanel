@@ -589,7 +589,7 @@ const TAINTED_EXPORTS: Record<string, string> = {
   // Route handlers (leaves: Next.js invokes them; nothing imports them).
   ...Object.fromEntries(
     [
-      "app/api/admin/access/route.ts#GET", "app/api/admin/keys/route.ts#GET", "app/api/admin/keys/route.ts#POST",
+      "app/api/admin/access/route.ts#GET", "app/api/admin/keys/route.ts#GET",
       "app/api/admin/purge-runs/route.ts#POST", "app/api/admin/runs/[runId]/route.ts#DELETE", "app/api/admin/runs/[runId]/route.ts#GET",
       "app/api/admin/runs/[runId]/route.ts#PATCH", "app/api/admin/runs/route.ts#GET", "app/api/admin/set-role/route.ts#POST",
       "app/api/admin/sync-subscription/route.ts#POST", "app/api/admin/test-webhook/route.ts#POST",

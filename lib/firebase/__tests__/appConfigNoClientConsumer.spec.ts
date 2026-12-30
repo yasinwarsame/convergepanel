@@ -4,8 +4,8 @@
  * `firestore.rules` denies every client principal the whole `appConfig`
  * subtree. That is safe only while no browser code depends on reading or
  * writing it: provider keys and the governance policy are reached through the
- * Admin SDK on the server (`lib/keyStore.firestore.ts`, `app/api/admin/keys`,
- * `lib/governance/governanceFirestore.ts`). This pins that, so a future client
+ * Admin SDK on the server (`lib/governance/governanceFirestore.ts`; G-15 retired the
+ * provider-key store, so `app/api/admin/keys` now only names it in its history note). This pins that, so a future client
  * consumer fails here instead of failing silently in the browser.
  *
  * A module is a CLIENT module if any of these holds:
@@ -82,7 +82,7 @@ describe("no client module references appConfig", () => {
   });
 
   it("positive control: the matcher sees the server consumers, which are not client modules", () => {
-    for (const p of ["lib/keyStore.firestore.ts", "app/api/admin/keys/route.ts", "lib/governance/governanceFirestore.ts"]) {
+    for (const p of ["app/api/admin/keys/route.ts", "lib/governance/governanceFirestore.ts"]) {
       expect(ALL).toContain(p);
       expect(references(readFileSync(join(ROOT, p), "utf8")).length).toBeGreaterThan(0);
       expect(CLIENT).not.toContain(p);

@@ -94,10 +94,10 @@ DeepSeek is a fallback provider (not in CONNECTOR_MAP directly) — enabled via 
 
 ### Data persistence
 
-- **Firestore** is the primary database (user profiles, runs, verifications, API keys)
+- **Firestore** is the primary database (user profiles, runs, verifications)
 - **Firestore Admin SDK** (`lib/firebase/admin.ts`) is server-only; import with `"server-only"`
 - **Prisma/PostgreSQL** exists in `prisma/` but is secondary — used for specific features, not user auth or billing
-- API keys stored in `appConfig/modelKeys` Firestore document; runtime falls back to env vars if missing
+- Provider API keys live ONLY in the deployment environment (`lib/env.ts`). There is no Firestore key store: G-15 retired the `appConfig/modelKeys` write path (it was never read at runtime). `GET /api/admin/keys` (SYSTEM_ADMIN) reports presence only — present is not proof the key is valid
 - User quota tracked in `users/{uid}` with `runsThisMonth` + `usageMonth` (YYYY-MM); `FieldValue.increment` for atomic updates
 
 ### Billing
